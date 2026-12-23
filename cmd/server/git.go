@@ -52,6 +52,8 @@ type gitArgs struct {
 	// trusted are the proxies in front of the transport, the ones whose X-Forwarded-For and X-Forwarded-Proto are believed; serve sets it
 	// from -trusted-proxies, so a request that a trusted proxy carried over TLS counts as secure and is not refused for its Basic credential.
 	trusted [][]netip.Prefix
+	// marks are the headers the furthest of them writes about who connected to it; serve sets them as it does trusted.
+	marks forwarded.Marks
 	// ssh is Git over SSH, which is served beside the transport in the same Git role.
 	ssh sshArgs
 	// publicURL is the address clients reach the server's own Git at, with its prefix if it has one (-git-public-url); a pipeline is linked
@@ -291,7 +293,7 @@ func startGit(base context.Context, log *slog.Logger, clk clock.Clock, g gitArgs
 	audit, endAudit := context.WithCancel(base)
 	// The storage root is held by this process until the transport has stopped; a second process on the volume is refused at open.
 	srv, err := role.NewServer(role.Config{Storage: storage, Authorizer: gitAuthorizer{}, Gate: role.NewNameGate(storage),
-		Context: life, AuditContext: audit, Clock: clk, Logger: log, Network: network, Observer: gitObserver{log: log}})
+		Context: life, AuditContext: audit, Clock: clk, Logger: log, Network: network.With(g.marks), Observer: gitObserver{log: log}})
 	if err != nil {
 		endLife()
 		endAudit()

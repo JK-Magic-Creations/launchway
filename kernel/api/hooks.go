@@ -116,6 +116,13 @@ type StationBodyChecker interface {
 	CheckStationBody(ctx context.Context, r *http.Request, who Principal, body []byte) error
 }
 
+// RequestSigner is what an Authenticator may add for a credential that is made afresh for each request (a Station's signature): who a
+// request says signed it. It is read before anything is verified, so it names nobody for certain; it is only what the refused
+// credentials of such a request are counted under, beside its address.
+type RequestSigner interface {
+	Signer(r *http.Request) (string, bool)
+}
+
 // refuseAll is the authenticator a server has when none is configured: nobody is let in.
 type refuseAll struct{}
 

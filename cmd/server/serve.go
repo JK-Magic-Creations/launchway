@@ -348,6 +348,8 @@ type serveArgs struct {
 	origin                        string
 	// trusted are the proxies in front of the server, in order, the one that connects to it first.
 	trusted [][]netip.Prefix
+	// marks are the headers the furthest of them writes about who connected to it.
+	marks forwarded.Marks
 	// dbConns is the most connections the server's own pool opens; zero is the default.
 	dbConns   int
 	providers []access.PrivateProvider
@@ -373,6 +375,8 @@ func configure(args []string) (serveArgs, error) {
 		proxies = append(proxies, v)
 		return nil
 	})
+	fs.StringVar(&a.marks.Client, "proxy-client-header", "", "a header in which the public proxy, the furthest one named with -trusted-proxies, writes the address of who connected to it; a request where it differs from the address read is counted under one shared address")
+	fs.StringVar(&a.marks.Relayed, "proxy-relayed-header", "", "a header the public proxy puts on a request made by a program on its own platform; a request that carries it is counted under one shared address")
 	providers := fs.String("identity-provider-networks", "", "hosts inside your network that an Organization's OpenID Connect provider may be on, each with its port and the network its address is in, host:port=cidr, separated by commas; @ and the ids of Organizations joined by + after one lets only those use it; empty allows public addresses only")
 	fs.IntVar(&a.dbConns, "database-max-connections", 0, fmt.Sprintf("the most connections the server opens to the database as the application login, at least %d; 0 is %d", minDBConns, data.DefaultMaxConns))
 	a.more.register(fs)
@@ -844,7 +848,7 @@ func serve(ctx, base context.Context, log *slog.Logger, a serveArgs, w wiring, o
 	srv, err := api.NewServer(base, api.Config{
 		Modules: append(p.started.API(), trailModule, p.orgs, p.places), Units: p.units, Identity: p.access, Organizations: api.CellOrganizations(p.cell), Platform: api.CellPlatform(p.cell), Authenticator: authn, Authorizer: authz,
 		Recorder: p.rec, Crypt: p.keys, Jobs: jobs.QueueOf(p.queue), Web: web, MCP: a.more.mcp.endpoint(mcp.Options{Clock: clk, Origins: []string{a.origin}}),
-		Ready: ready, ReadyCacheFor: readyCacheFor, Logger: log, Clock: clk, CursorKeys: [][]byte{key}, TrustedProxies: a.trusted, MaxAnonymousInFlight: a.anonymousAtOnce(),
+		Ready: ready, ReadyCacheFor: readyCacheFor, Logger: log, Clock: clk, CursorKeys: [][]byte{key}, TrustedProxies: a.trusted, ProxyMarks: a.marks, MaxAnonymousInFlight: a.anonymousAtOnce(),
 	})
 	if err != nil {
 		return fmt.Errorf("build the server: %w", err)
@@ -881,11 +885,11 @@ func startAuxiliary(ctx, base context.Context, log *slog.Logger, clk clock.Clock
 	ready []api.ReadyCheck, schema *schemaWatch, watch *records.SearchWatch, w wiring,
 ) (auxiliary, error) {
 	gitLaunch := a.more.git
-	gitLaunch.trusted = a.trusted
+	gitLaunch.trusted, gitLaunch.marks = a.trusted, a.marks
 	gitLaunch.ssh.access = p.access
 	gitLaunch.pool = p.pool
 	gitLaunch.census = &gitCensus{cell: p.cell, clock: clk, log: log}
-	stopGit, err := startGit(base, log, clk, gitLaunch, w.gitRunner, bindBrowser(a.more.git.disk, gitDoorFactory(p, authz, clk, log, a.more.git.addressPrefixes(), a.trusted, a.anonymousAtOnce())))
+	stopGit, err := startGit(base, log, clk, gitLaunch, w.gitRunner, bindBrowser(a.more.git.disk, gitDoorFactory(p, authz, clk, log, a.more.git.addressPrefixes(), a.trusted, a.marks, a.anonymousAtOnce())))
 	if err != nil {
 		return auxiliary{}, err
 	}
