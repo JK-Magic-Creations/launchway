@@ -175,7 +175,7 @@ describe("running a run again", () => {
     expect(would.textContent).toContain("Runs scan.");
     expect(would.textContent).toContain("Taken over as they ended, with their logs and files: test.");
     expect(would.textContent).toContain("asked to stop");
-    expect(would.textContent).toContain("no longer in the history");
+    expect(would.textContent).toContain("its branch no longer has the commit, or its tag was moved or deleted");
     choose("What to run", "all");
     const says = (words: string) =>
       waitFor(() =>
