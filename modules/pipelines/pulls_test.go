@@ -115,10 +115,20 @@ func TestAPullRequestRunsTheMergeByTheTargetsDefinitionWithoutSecrets(t *testing
 		w.mustEnd(t, h, okResult(h))
 		if f.RerunOf == nil {
 			f = w.mustRerun(t, f.ID, pipelines.RerunSelection{})
-			if f.Pull == nil || *f.Pull != want {
-				t.Errorf("the repeat is for %+v", f.Pull)
+			if f.Pull == nil || *f.Pull != want || f.SecretsWithheld != pipelines.WithheldPull {
+				t.Errorf("the repeat is for %+v, its secrets withheld for %q", f.Pull, f.SecretsWithheld)
 			}
 		}
+	}
+}
+
+// A Flight for a pull request is given no secret even when nothing was kept on it that says so.
+func TestTheEventAloneKeepsAPullRequestFromSecrets(t *testing.T) {
+	if got := pipelines.WithheldForEvent(pipelines.EventPullRequest); got != pipelines.WithheldPull {
+		t.Errorf("a pull request: withheld for %q", got)
+	}
+	if got := pipelines.WithheldForEvent(pipelines.EventPush); got == pipelines.WithheldPull {
+		t.Errorf("a push: withheld for %q", got)
 	}
 }
 

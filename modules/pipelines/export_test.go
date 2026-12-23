@@ -70,3 +70,8 @@ func StepAsShown(s Step) StepBody { return stepBodyOf(s) }
 
 // FlightAsShown is a Flight as the API answers it.
 func FlightAsShown(f Flight) FlightBody { return flightBodyOf(f) }
+
+// WithheldForEvent is why a Flight that an event started, and that has nothing kept about its secrets, is given none.
+func WithheldForEvent(event string) string {
+	return secretsWithheldFor(pipelinesdb.PipelinesPipeline{}, pipelinesdb.PipelinesFlight{Event: &event}, defaultBranch{})
+}
