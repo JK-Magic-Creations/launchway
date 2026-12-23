@@ -11,9 +11,9 @@ import { Loading } from "../kit/Loading.tsx";
 import { Pill } from "../kit/Pill.tsx";
 import { ShowMore } from "../kit/ShowMore.tsx";
 import { Time } from "../kit/Time.tsx";
-import { Failed } from "./Failed.tsx";
 import { Name } from "./Name.tsx";
 import { Confirm, Refused } from "./settingsShared.tsx";
+import { Failed } from "./shared.tsx";
 
 /** DeployKeys says which deploy keys reach this repository; they are added and removed on their own page. */
 export function DeployKeys({ slug, id }: { readonly slug: string; readonly id: string }) {

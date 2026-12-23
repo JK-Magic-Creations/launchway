@@ -22,27 +22,27 @@ Decisions that affect a row, made on 2026-12-13, are on [decisions](../open-deci
 <!-- status:areas -->
 | Area | Rows | Built | Building | Planned |
 |---|---|---|---|---|
-| [Image build, scanning and signing](features/build-scan-and-sign.md) | 24 | 0 | 0 | 24 |
+| [Image build, scanning and signing](features/build-scan-and-sign.md) | 26 | 2 | 0 | 24 |
 | [Command line, MCP server and skills](features/command-line-mcp-and-skills.md) | 23 | 9 | 0 | 14 |
 | [Delivery](features/delivery.md) | 30 | 4 | 3 | 23 |
 | [Device management](features/devices.md) | 19 | 3 | 0 | 16 |
 | [Fan-out, services and caches](features/fan-out-services-and-caches.md) | 13 | 0 | 0 | 13 |
 | [Git access and integration](features/git-access-and-integration.md) | 21 | 0 | 4 | 17 |
-| [Git hosting](features/git-hosting.md) | 43 | 10 | 10 | 23 |
+| [Git hosting](features/git-hosting.md) | 43 | 10 | 11 | 22 |
 | [Git: SSH, mirrors, import and large files](features/git-ssh-mirrors-and-large-files.md) | 21 | 5 | 7 | 9 |
 | [Kernel parts](features/kernel-parts.md) | 45 | 16 | 20 | 9 |
 | [Install, operations and migration](features/operations-and-migration.md) | 12 | 3 | 1 | 8 |
 | [Pipeline definition](features/pipeline-definition.md) | 36 | 15 | 5 | 16 |
 | [Pipeline execution](features/pipeline-execution.md) | 91 | 22 | 12 | 57 |
-| [Pipelines](features/pipelines.md) | 26 | 7 | 6 | 13 |
-| [Pull requests and review](features/pull-requests.md) | 28 | 4 | 0 | 24 |
+| [Pipelines](features/pipelines.md) | 27 | 8 | 6 | 13 |
+| [Pull requests and review](features/pull-requests.md) | 28 | 12 | 0 | 16 |
 | [Graph reads, events and notifications](features/records-events-and-notifications.md) | 17 | 3 | 0 | 14 |
 | [Registry, Helm and packages](features/registry-and-packages.md) | 38 | 6 | 10 | 22 |
 | [Shared pipeline library](features/shared-library.md) | 16 | 0 | 0 | 16 |
 | [Triggers and schedules](features/triggers-and-schedules.md) | 15 | 4 | 1 | 10 |
 | [Vault and secret connectors](features/vault.md) | 15 | 2 | 5 | 8 |
 | [Work tracking and dashboards](features/work-tracking-and-dashboards.md) | 16 | 0 | 0 | 16 |
-| **All areas** | **549** | **113** | **84** | **352** |
+| **All areas** | **552** | **124** | **85** | **343** |
 <!-- /status:areas -->
 
 There are no rows yet for extensions or for machines and images. Their design is on the [Architecture](../architecture/index.md) pages.

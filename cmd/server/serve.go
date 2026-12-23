@@ -16,6 +16,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/jk-magic-creations/launchway-kernel/kernel/awsauth"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/forwarded"
 
 	"github.com/jk-magic-creations/launchway-kernel/kernel/access"
@@ -108,6 +109,8 @@ var (
 
 // wiring is what a test puts in place of the defaults: the identity part authenticates and authorizes unless it says otherwise.
 type wiring struct {
+	// aws is the AWS identity the environment gives, for -blob-s3-role.
+	aws           awsauth.Config
 	authenticator api.Authenticator
 	authorizer    api.UnitAuthorizer
 	// ready, when set, receives the address the server listens on, once it does.
@@ -268,6 +271,7 @@ func run(ctx, base context.Context, args []string, out, errOut io.Writer, w wiri
 		return fail(errOut, "server: will not start", err)
 	}
 	a.more.extra = w.extraModules
+	a.more.store.identity = w.aws
 	log := slog.New(observe.Scrub(slog.NewJSONHandler(errOut, nil)))
 	if err = serve(ctx, base, log, a, w, out); err != nil {
 		return fail(errOut, "server: stopped", err)
@@ -299,6 +303,8 @@ func hostCommand(ctx context.Context, args []string, out, errOut io.Writer, w wi
 		return hostCode(ctx, args[0], args[1:], out, errOut, w), true
 	case "owner-token":
 		return ownerToken(ctx, args[1:], out, errOut, w), true
+	case "branch-rights-report":
+		return branchRightsReport(ctx, args[1:], out, errOut, w), true
 	case "create-organization":
 		return createOrganization(ctx, args[1:], out, errOut, w), true
 	}
@@ -770,6 +776,15 @@ func configuredModules(values map[string]string, g gitArgs, extra []module.Modul
 			}
 			mods[i] = hosting
 		}
+		if runs, ok := mods[i].(pipelines.Module); ok {
+			switch {
+			case g.disk != nil:
+				runs.Covered = coveredRefs(g.disk.Browser)
+			case g.peer != nil:
+				runs.Covered = coveredRefs(func() (git.Browser, bool) { return g.peer, true })
+			}
+			mods[i] = runs
+		}
 	}
 	set, err := module.Load(mods...)
 	if err != nil {
@@ -783,7 +798,7 @@ func configuredModules(values map[string]string, g gitArgs, extra []module.Modul
 
 // loadInputs reads what the server is made from before it opens a connection: the modules with the cell's values of their
 // settings, the web application and the blob stores.
-func loadInputs(a *serveArgs, log *slog.Logger, clk clock.Clock) (*module.Set, *site, *blob.Stores, error) {
+func loadInputs(ctx context.Context, a *serveArgs, log *slog.Logger, clk clock.Clock) (*module.Set, *site, *blob.Stores, error) {
 	if err := a.more.git.makeLinks(log); err != nil {
 		return nil, nil, nil, err
 	}
@@ -798,19 +813,27 @@ func loadInputs(a *serveArgs, log *slog.Logger, clk clock.Clock) (*module.Set, *
 	if err != nil {
 		return nil, nil, nil, err
 	}
-	stores, err := openStores(a.more.store, clk)
+	stores, err := openStores(ctx, a.more.store, log, clk)
 	if err != nil {
 		return nil, nil, nil, err
 	}
 	return set, web, stores, nil
 }
 
-func serve(ctx, base context.Context, log *slog.Logger, a serveArgs, w wiring, out io.Writer) error {
-	clk := w.clock
-	if clk == nil {
-		clk = clock.Real()
+// wallClock is the clock the server is wired with, or the machine's.
+func (w wiring) wallClock() clock.Clock {
+	if w.clock == nil {
+		return clock.Real()
 	}
-	set, web, stores, err := loadInputs(&a, log, clk)
+	return w.clock
+}
+
+func serve(ctx, base context.Context, log *slog.Logger, a serveArgs, w wiring, out io.Writer) error {
+	clk := w.wallClock()
+	// The stores last while the server serves, through its drain: what they ask for on their own, as the credentials of a role, ends with it.
+	storeLife, endStores := context.WithCancel(base)
+	defer endStores()
+	set, web, stores, err := loadInputs(storeLife, &a, log, clk)
 	if err != nil {
 		return err
 	}

@@ -94,12 +94,24 @@ flowchart LR
 | Symptom | Cause | Fix |
 |---|---|---|
 | A force push to the default branch is refused. | The default branch refuses force pushes and deletion with no setup. | Push a new commit instead ([GIT-2, GIT-3](../architecture/git/index.md#invariants)). |
-| "This repository is archived and takes no pushes." | The repository is archived: it can be read and cloned, not written. | Take it out of the archive, then push. A push that is running when the repository is archived is stopped. |
-| A tag push is refused. | Tags cannot be moved once pushed, and only branches and tags are accepted. | Push a new tag ([GIT-4, GIT-5](../architecture/git/index.md#invariants)). |
+| A push to the default branch is refused, and the words name maintainers and Owners. | Your role is Developer, or you push with a deploy key. | Push another branch and open a pull request, or ask an Owner to open the default branch of this repository ([the default branch](../architecture/git/transport.md#the-default-branch)). |
+| A push of a ref under `refs/launchway/` is refused. | That namespace is the server's own: it alone writes there. | Push another name. The rest of the push is written; with `--atomic` the whole push is refused with a sentence that says so. |
+| An agent's push of a name that is no branch, tag or note is refused. | Agents write `refs/heads/`, `refs/tags/` and `refs/notes/` only. | Push a branch ([GIT-4](../architecture/git/index.md#invariants)). |
+| "This repository has reached its size limit." | The server holds repositories to `-git-max-repository-mib`. | Ask an administrator to raise the limit. Deleting branches or tags does not free room yet: what they held is kept, because pull requests and runs may still name it. |
+| "This Organization holds as many repositories as it may." | The setting `repositories_max` (10,000 unless changed). A minute allows `repositories_per_minute` new ones (60). | Remove a repository, or raise the setting. |
+| "This repository is archived and takes no pushes." | The repository is archived: it can be read and cloned, not written. | Take it out of the archive, then push. A push that is running when the repository is archived is stopped within a few seconds. |
+| A tag push is refused. | Tags cannot be moved once pushed. | Push a new tag ([GIT-4, GIT-5](../architecture/git/index.md#invariants)). |
 | A pipeline or agent push is refused by a rule. | Automated credentials cannot push past a rule. | Open a pull request ([GIT-6](../architecture/git/index.md#invariants)). |
 | Merge is refused although checks passed. | The head moved after the checks ran. | Let the checks run on the new head ([GIT-21](../architecture/git/review.md#invariants)). |
 | A clone or push answers "This repository is not on the Git server". | It is still being made, or its making failed. | Read the repository: `storage` says which, and `storage_detail` why. For `failed`, press **Try again** or run `launchway git prepare-repository NAME`. |
 | A new token cannot be created. | Every credential must have an expiry. | Set one ([GIT-41](../architecture/git/access.md#invariants)). |
+
+## Remove a secret from the history
+
+1. Change the secret first: make the old one useless where it is used. Do this even if the rest is not finished.
+2. Rewrite the commits that hold it, and force push each branch and tag that has them. A rule of the branch may refuse the force push until it is changed.
+3. Run `git ls-remote origin` and read every ref, not only branches and tags: another ref may still hold the old commit.
+4. Treat the secret as known. The old commit can still be fetched by its full id for as long as its objects are on the server's disk, and in this release the server never removes objects.
 
 ## What an enterprise adds
 

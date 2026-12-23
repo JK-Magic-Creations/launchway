@@ -11,6 +11,7 @@ import (
 	"github.com/jk-magic-creations/launchway-kernel/kernel/access/internal/actor"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/access/internal/roledb"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/access/stationkey"
+	"github.com/jk-magic-creations/launchway-kernel/kernel/access/stationrule"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/crypt"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/records/entry"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/tenancy"
@@ -219,7 +220,7 @@ func lockedServer(ctx context.Context, q *roledb.Queries, owner, id uuid.UUID) (
 // very same moment by one owner may pass the limit by as many as were in flight; the name is held exactly, by the table's unique index.
 func (o roleOps) register(ctx context.Context, role, name, runBy string) (RoleServer, error) {
 	s, owner := o.s, o.owner
-	if !poolName.MatchString(role) || !poolName.MatchString(name) || (runBy != RunByPlatform && runBy != RunByCustomer) || (runBy == RunByPlatform) != (owner == uuid.Nil) {
+	if !stationrule.Pool(role) || !stationrule.Pool(name) || (runBy != RunByPlatform && runBy != RunByCustomer) || (runBy == RunByPlatform) != (owner == uuid.Nil) {
 		return RoleServer{}, ErrRoleRequest
 	}
 	id, err := uuid.NewV7()
@@ -520,7 +521,7 @@ func (s *Service) JoinRole(ctx context.Context, address, code, publicKey, proof,
 		return RoleJoined{}, errRefused
 	}
 	key, kerr := stationkey.DecodeKey(publicKey)
-	if !ok || kerr != nil || !stationkey.VerifyJoinProof(key, code, proof) || !poolName.MatchString(role) || !validRoleVersions(versions) {
+	if !ok || kerr != nil || !stationkey.VerifyJoinProof(key, code, proof) || !stationrule.Pool(role) || !validRoleVersions(versions) {
 		sameVerifier(verifier(purposeRoleJoin, make([]byte, secretBytes)), s.dummyVerifier)
 		s.refuse(ctx, "role_join")
 		return RoleJoined{}, errRefused

@@ -46,7 +46,9 @@ type Limits struct {
 	PatternBytes int
 	// ImageBytes is the longest image reference.
 	ImageBytes int
-	// Services is the most services a file may define, and the most one step may name.
+	// Containers is the most containers a file may name, its services included.
+	Containers int
+	// Services is the most services among them, and the most one step may name.
 	Services int
 	// MinTimeout, DefaultTimeout and MaxTimeout bound a step's timeout.
 	MinTimeout, DefaultTimeout, MaxTimeout time.Duration
@@ -78,6 +80,7 @@ func DefaultLimits() Limits {
 		Patterns:           100,
 		PatternBytes:       256,
 		ImageBytes:         512,
+		Containers:         20,
 		Services:           10,
 		MinTimeout:         time.Second,
 		DefaultTimeout:     time.Hour,
@@ -118,6 +121,7 @@ func (l Limits) filled() Limits {
 	fill(&l.Patterns, d.Patterns)
 	fill(&l.PatternBytes, d.PatternBytes)
 	fill(&l.ImageBytes, d.ImageBytes)
+	fill(&l.Containers, d.Containers)
 	fill(&l.Services, d.Services)
 	fill(&l.NormalizedBytes, d.NormalizedBytes)
 	fillTime(&l.MinTimeout, d.MinTimeout)

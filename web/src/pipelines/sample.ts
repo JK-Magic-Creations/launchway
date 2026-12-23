@@ -16,7 +16,6 @@ function fileFor(title: string, deploy: boolean): string {
   return `# ${title}: every push builds, tests, scans and, on main, pushes the image.
 on:
   push: {}
-  pull_request: {}
 defaults:
   image: ${image}
 steps:
@@ -53,7 +52,7 @@ const seeds: readonly Seed[] = [
     name: "checkout-build",
     repo: "checkout",
     project: "Checkout",
-    starts: "every push and pull request",
+    starts: "every push",
     latestNumber: 214,
     statuses: ["running", "passed", "passed", "passed", "failed", "passed", "passed", "passed", "passed", "passed"],
     mine: true,
@@ -75,7 +74,7 @@ const seeds: readonly Seed[] = [
     name: "delivery-build",
     repo: "delivery-config",
     project: "Delivery",
-    starts: "every push and pull request",
+    starts: "every push",
     latestNumber: 412,
     statuses: ["passed", "passed", "failed", "passed", "passed", "passed", "passed", "passed", "passed", "passed"],
     mine: true,

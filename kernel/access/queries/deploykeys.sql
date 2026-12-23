@@ -44,6 +44,12 @@ WHERE organization_id = @organization_id
 ORDER BY created_at, id
 LIMIT 100;
 
+-- name: ListDeployKeysThatPush :many
+-- The deploy keys of an Organization that may write and are not over, by id after the one given.
+SELECT id FROM kernel.deploy_keys
+WHERE organization_id = @organization_id AND id > @after AND allow_write AND (expires_at IS NULL OR expires_at > @now::timestamptz)
+ORDER BY id LIMIT @page_size;
+
 -- name: ListOrganizationDeployKeyRepositories :many
 -- The repositories the deploy keys of an Organization name: at most 100 for each of at most 100 keys.
 SELECT r.key_id, r.repository_id

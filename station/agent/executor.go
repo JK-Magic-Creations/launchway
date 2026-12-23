@@ -19,6 +19,9 @@ type Step struct {
 	Workspace string
 	Timeout   time.Duration
 	Secrets   []string
+	// Files are directories of files the step finds under FilesAt, read-only, such as a registry sign-in. An executor that cannot
+	// give them refuses the step.
+	Files []StepFiles
 	// Notes are lines the handler writes at the head of the step's log, for what the reader must know about how the step was made (a
 	// secret that was withheld, and what to grant). They hold names and instructions, never a value.
 	Notes []string
@@ -27,6 +30,28 @@ type Step struct {
 	RoomLeft time.Duration
 	// Stop is closed when this step must stop: the executor does for it what Cancel does for every step. Nil is never closed.
 	Stop <-chan struct{}
+	// Size is what the step asks for of CPU and memory; its zero parts are the executor's own.
+	Size Size
+	// Services run beside the step while it runs, and the step reaches them on localhost.
+	Services []Service
+}
+
+// Size is the CPU and memory of a container: what it is promised and the most it may use. A zero part was not asked for. The executor holds
+// a size to the most its operator allows, and refuses a step that asks for more: it never runs one with less than it asked for.
+type Size struct {
+	CPUMillis        int
+	CPULimitMillis   int
+	MemoryBytes      int64
+	MemoryLimitBytes int64
+}
+
+// FilesAt is the directory of a step's container that the directories of Step.Files are in.
+const FilesAt = "/run/launchway/files"
+
+// StepFiles is one directory of files: its name, one path element, and each file's content by its name.
+type StepFiles struct {
+	Name  string
+	Files map[string]string
 }
 
 // NoExit is the Exit of an outcome whose step had no exit status: it was stopped before it ran, or how it ended could not be seen.

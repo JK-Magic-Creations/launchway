@@ -23,6 +23,9 @@ import (
 type PullFileBody struct {
 	gitview.FileChange
 	Owners []string `json:"owners"`
+	// Change is the id of this change to the file, for a mark that it was viewed, and Viewed what the file is to the person who asks.
+	Change string `json:"change,omitempty"`
+	Viewed string `json:"viewed"`
 }
 
 // OwnersProblemBody is one thing wrong with the owners file.
@@ -136,7 +139,7 @@ func (o pullOwners) ofPath(path string) []string {
 func pullFilesOf(files []gitview.FileChange, o pullOwners) []PullFileBody {
 	out := make([]PullFileBody, 0, len(files))
 	for _, f := range files {
-		out = append(out, PullFileBody{FileChange: f, Owners: o.ofPath(f.Path)})
+		out = append(out, PullFileBody{FileChange: f, Owners: o.ofPath(f.Path), Change: f.ChangeID})
 	}
 	return out
 }
@@ -181,9 +184,13 @@ func (h *Hosting) pullFiles(ctx context.Context, call *api.OrgCall, _ api.None) 
 	if err != nil {
 		return PullChangesBody{}, err
 	}
+	files := pullFilesOf(cmp.Files, o)
+	if err = viewedOf(ctx, call.Unit, row.ID, files); err != nil {
+		return PullChangesBody{}, err
+	}
 	return PullChangesBody{
 		Base: cmp.Base, Head: cmp.Head, MergeBase: cmp.MergeBase, Ahead: cmp.Ahead, Behind: cmp.Behind, CountsBounded: cmp.CountsBounded,
-		Commits: entriesOf(cmp.Commits), CommitsCut: cmp.CommitsCut, Files: pullFilesOf(cmp.Files, o), FilesCut: cmp.FilesCut,
+		Commits: entriesOf(cmp.Commits), CommitsCut: cmp.CommitsCut, Files: files, FilesCut: cmp.FilesCut,
 		Additions: cmp.Additions, Deletions: cmp.Deletions, Owners: o.body(),
 	}, nil
 }

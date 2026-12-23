@@ -63,9 +63,11 @@ const commandTimeout = time.Minute
 // programs, checks on pushed objects, other places to fetch from), and the command line can pin only what the server thinks of.
 // Anything that puts a repository on disk later (an import, a restore) has to produce one that passes inspect.
 type Storage struct {
-	root string
-	dirs *os.Root
-	git  *git
+	// maintaining are the repositories a run of maintenance is at work on, under mu.
+	maintaining map[repoKey]bool
+	root        string
+	dirs        *os.Root
+	git         *git
 
 	version string
 
@@ -77,6 +79,7 @@ type Storage struct {
 	retention  time.Duration
 	syncer     func(rel string) error
 	statfs     func(fd int) (int64, error)
+	free       func(dir string) (float64, error) // the room left on the disk of a directory (a seam for tests)
 	trustDate  string
 	warnings   []string
 	untrusted  error     // why the clock cannot be trusted since the storage opened (clockguard.go)

@@ -11,6 +11,7 @@ import (
 const (
 	clockHome = "package clock\n\ntype Clock interface{}\n\nfunc Real() Clock { return nil }\n"
 	spawnHome = "package spawn\n\ntype Task struct{}\n\nfunc Go() *Task { return &Task{} }\n"
+	peerHome  = "package httpclient\n\nfunc WithPeer() {}\n"
 	procHome  = "package proc\n\ntype Script string\n\nfunc RunLong() {}\n\nfunc Stream() {}\n"
 )
 
@@ -23,6 +24,8 @@ func files(kv ...string) map[string]string {
 }
 
 var crossFixtures = []treeFixture{
+	{"a peer's client made by a module", files("kernel/httpclient/h.go", peerHome, "modules/m/a.go", imp(fx+"/kernel/httpclient")+"func f() { httpclient.WithPeer() }\n"), "[peer-client]"},
+	{"a peer's client made where the certificates are", files("kernel/httpclient/h.go", peerHome, "kernel/cellpeer/a.go", imp(fx+"/kernel/httpclient")+"func f() { httpclient.WithPeer() }\n"), ""},
 	{"the real clock in a library", files("kernel/clock/c.go", clockHome, "kernel/a/a.go", imp(fx+"/kernel/clock")+"func f() clock.Clock { return clock.Real() }\n"), "[clock-real]"},
 	{"the real clock in a test", files("kernel/clock/c.go", clockHome, "kernel/a/a_test.go", imp(fx+"/kernel/clock")+"func f() clock.Clock { return clock.Real() }\n"), "[clock-real]"},
 	{"the real clock in main", files("kernel/clock/c.go", clockHome, "cmd/x/main.go", "package main\n\nimport \""+fx+"/kernel/clock\"\n\nfunc main() { _ = clock.Real() }\n"), ""},

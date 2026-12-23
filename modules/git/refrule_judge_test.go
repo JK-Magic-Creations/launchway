@@ -31,8 +31,10 @@ type judgeWorld struct {
 	units worktest.Units
 	scope tenancy.Scope
 	rec   *recordtest.MemoryRecorder
-	repo  uuid.UUID
-	h     *git.Hosting
+	// refusals takes the entries of refused pushes apart, so that a test that reads the whole trail reads what the judge world did.
+	refusals *recordtest.MemoryRecorder
+	repo     uuid.UUID
+	h        *git.Hosting
 }
 
 func newJudgeWorld(t *testing.T) *judgeWorld {
@@ -40,8 +42,10 @@ func newJudgeWorld(t *testing.T) *judgeWorld {
 	man := git.Module{}.Manifest()
 	cell, _ := wall.NewCellAt(t, wall.SourceOf(man.Name, wall.Migrations{FS: man.Migrations.FS, Dir: man.Migrations.Dir}))
 	h, _ := onDisk(t, git.Config{})
+	h.SetHoldsForTest(func(context.Context, entry.Actor, string, string) (bool, error) { return true, nil })
 	w := &judgeWorld{h: h, scope: wall.NewOrganization(t, cell, "judge"), rec: recordtest.Memory()}
-	if err := w.rec.Registry().Declare(man.Name, man.Records...); err != nil {
+	w.refusals = recordtest.Memory()
+	if err := errors.Join(w.rec.Registry().Declare(man.Name, man.Records...), w.refusals.Registry().Declare(man.Name, man.Records...)); err != nil {
 		t.Fatal(err)
 	}
 	w.units = worktest.Units{Module: man.Name, Recorder: w.rec, Checker: wall.Checker(t, cell, man.Bookkeeping...)}
@@ -83,6 +87,14 @@ func (w *judgeWorld) judge(t *testing.T, who uuid.UUID, changes ...api.RefChange
 		return nil
 	}); e != nil {
 		t.Fatal(e)
+	}
+	var r *api.RefusedPush
+	if errors.As(err, &r) && r.Record != nil { // as the server does: a refusal that cannot be recorded is answered as an error of the server
+		apart := w.units
+		apart.Recorder = w.refusals
+		if e := apart.Do(actortest.User(t.Context(), who, uuid.New()), w.scope, false, func(ctx context.Context, u *work.Unit) error { return u.Record(ctx, *r.Record) }); e != nil {
+			t.Fatal(e)
+		}
 	}
 	return plan, err
 }
@@ -274,6 +286,9 @@ func TestTheLookupOfARepositoryNamesTheProtectedPatternsOfItsRefs(t *testing.T) 
 		}
 		return err
 	})
+	if last := found.Attributes[git.AttributeLastPush]; last != "0" {
+		t.Errorf("before the first push the last one has the number %q, want 0", last)
+	}
 	got := append([]string(nil), found.ProtectedRefs...)
 	slices.Sort(got)
 	want := []string{"refs/heads/release/**", "refs/heads/trunk", "refs/tags/**"}
@@ -329,13 +344,12 @@ func TestAStationOnWhoseBehalfAnItemActsIsNotWhoBypasses(t *testing.T) {
 	}
 }
 
-// The default rule made with a repository is the whole of its protection at the judge: take it away and the default branch may be
-// deleted there; the judge has no other reason to refuse it (the storage's floor, before the judge, is another).
-func TestTheDefaultRuleAloneProtectsTheDefaultBranchAtTheJudge(t *testing.T) {
+// The default branch is never deleted: the rule made with a repository says so, and the judge says so by itself when that rule is gone.
+func TestTheDefaultBranchIsNotDeletedWithOrWithoutItsRule(t *testing.T) {
 	w := newJudgeWorld(t)
 	person := uuid.New()
 	_, err := w.judge(t, person, del("refs/heads/trunk"))
-	if m := refused(t, err); !strings.Contains(m, "refs/heads/trunk: it may not be deleted") {
+	if m := refused(t, err); !strings.Contains(m, "it may not be deleted (the rule") || !strings.Contains(m, "which is never deleted") {
 		t.Errorf("the default branch deleted: %q", m)
 	}
 	var id uuid.UUID
@@ -350,8 +364,9 @@ func TestTheDefaultRuleAloneProtectsTheDefaultBranchAtTheJudge(t *testing.T) {
 		t.Fatal("the repository has no default rule")
 	}
 	w.do(t, person, false, func(ctx context.Context, u *work.Unit) error { return w.h.DeleteRefRule(ctx, u, w.repo, id) })
-	if _, err = w.judge(t, person, del("refs/heads/trunk")); err != nil {
-		t.Errorf("the default branch deleted with its rule removed: %v", err)
+	_, err = w.judge(t, person, del("refs/heads/trunk"))
+	if m := refused(t, err); strings.Contains(m, "(the rule") || !strings.Contains(m, "which is never deleted") {
+		t.Errorf("the default branch deleted with its rule removed: %q", m)
 	}
 	if plan, err := w.judge(t, person, update("refs/heads/other")); err != nil || !plan.DenyNonFastForward {
 		t.Errorf("a branch no rule covers is held to a fast-forward by the default floor alone: %+v %v", plan, err)

@@ -31,7 +31,7 @@ func (w *gitDoorWorld) archive(parent context.Context, r gitmodule.Repository) e
 
 func pushOverHTTP(t *testing.T, h http.Handler, repo string) (int, string) {
 	t.Helper()
-	return transportRequest(t, h, http.MethodPost, host+"/acme/"+repo+"/git-receive-pack", pushBody("refs/heads/main"),
+	return transportRequest(t, h, http.MethodPost, host+"/acme/"+repo+"/git-receive-pack", pushBody("refs/heads/topic"),
 		map[string]string{"Content-Type": "application/x-git-receive-pack-request", "Authorization": "test-only-not-a-secret"})
 }
 
@@ -59,7 +59,7 @@ func TestAPushRunningWhenItsRepositoryIsArchivedIsStopped(t *testing.T) {
 		defer cancel()
 		<-ended.Done()
 		if ctx.Err() == nil {
-			_, err := io.WriteString(p.Stdout, packet("unpack ok\n")+packet("ok refs/heads/main\n")+"0000")
+			_, err := io.WriteString(p.Stdout, packet("unpack ok\n")+packet("ok refs/heads/topic\n")+"0000")
 			return err
 		}
 		return ctx.Err()

@@ -47,6 +47,32 @@ func (s *Storage) Ensure(ctx context.Context, org, repo uuid.UUID, defaultBranch
 	return errors.Join(s.syncTree(rel), s.syncParents(rel, "repositories"))
 }
 
+// Head is the branch HEAD of the repository names, without refs/heads/, and empty when it names none.
+func (s *Storage) Head(org, repo uuid.UUID) (string, error) {
+	path, err := s.path(org, repo)
+	if err != nil {
+		return "", err
+	}
+	ref, err := s.defaultRef(path)
+	return strings.TrimPrefix(ref, headBranch), err
+}
+
+// SetHead makes HEAD of the repository name the branch, which need not be there yet, as in a new repository. Git writes it as one move of a
+// file, so a clone beside it sees the one or the other.
+func (s *Storage) SetHead(ctx context.Context, org, repo uuid.UUID, branch string) error {
+	ref := headBranch + branch
+	if !validRefName(ref) {
+		return fmt.Errorf("role: %q is not the name of a branch", branch)
+	}
+	l, err := s.acquire(org, repo)
+	if err != nil {
+		return err
+	}
+	defer l.release()
+	_, err = s.readCommand(ctx, l, "symbolic-ref", "HEAD", ref)
+	return err
+}
+
 // Remove deletes the repository from its address, and does nothing if it is not there. Its directory is kept under .removed for the
 // retention (see Delete).
 func (s *Storage) Remove(ctx context.Context, org, repo uuid.UUID) error {

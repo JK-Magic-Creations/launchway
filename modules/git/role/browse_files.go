@@ -3,7 +3,9 @@ package role
 import (
 	"bytes"
 	"context"
+	"crypto/sha256"
 	"encoding/base64"
+	"encoding/hex"
 	"regexp"
 	"slices"
 	"sort"
@@ -108,11 +110,11 @@ func (r reader) changes(ctx context.Context, base, head, path string) (files []g
 	if err != nil {
 		return nil, false, err
 	}
-	status, cutStatus, err := r.runCut(ctx, r.lim.MaxOutput, "", args("--name-status")...)
+	status, cutStatus, err := r.runCut(ctx, r.lim.MaxOutput, "", args("--raw")...)
 	if err != nil {
 		return nil, false, err
 	}
-	files, truncated = mergeChanges(parseNumstat(stat), parseNameStatus(status), r.lim.MaxFiles)
+	files, truncated = mergeChanges(parseNumstat(stat), parseRaw(status), r.lim.MaxFiles)
 	return files, truncated || cutStat || cutStatus, nil
 }
 
@@ -156,31 +158,37 @@ func parseNumstat(raw []byte) []statLine {
 	return out
 }
 
-type statusLine struct{ status, path, oldp string }
+type statusLine struct{ status, path, oldp, change string }
 
-// parseNameStatus reads `--name-status -z`: "M\0path\0", and for a rename "R100\0old\0new\0".
-func parseNameStatus(raw []byte) []statusLine {
+// parseRaw reads `--raw -z`: ":oldmode newmode oldid newid M\0path\0", and for a rename "... R100\0old\0new\0".
+func parseRaw(raw []byte) []statusLine {
 	var out []statusLine
 	parts := strings.Split(string(raw), "\x00")
 	for i := 0; i < len(parts); i++ {
-		code := parts[i]
-		if code == "" {
+		head := strings.Fields(strings.TrimPrefix(parts[i], ":"))
+		if len(head) != 5 {
 			continue
 		}
+		code, versions := head[4], strings.Join(head[:4], " ")
 		switch code[0] {
 		case 'R', 'C':
 			if i+2 < len(parts) {
-				out = append(out, statusLine{status: code[:1], oldp: parts[i+1], path: parts[i+2]})
+				out = append(out, statusLine{status: code[:1], oldp: parts[i+1], path: parts[i+2], change: changeID(versions, parts[i+1])})
 				i += 2
 			}
 		default:
 			if i+1 < len(parts) {
-				out = append(out, statusLine{status: code[:1], path: parts[i+1]})
+				out = append(out, statusLine{status: code[:1], path: parts[i+1], change: changeID(versions, "")})
 				i++
 			}
 		}
 	}
 	return out
+}
+
+func changeID(versions, oldPath string) string {
+	sum := sha256.Sum256([]byte(versions + "\x00" + oldPath))
+	return hex.EncodeToString(sum[:])
 }
 
 // mergeChanges puts the line counts with the status of each path, in the order Git gave them, and stops at the bound.
@@ -195,7 +203,7 @@ func mergeChanges(stat []statLine, status []statusLine, limit int) ([]gitview.Fi
 			return out, true
 		}
 		s := counts[st.path]
-		out = append(out, gitview.FileChange{Path: st.path, OldPath: st.oldp, Status: st.status, Additions: s.add, Deletions: s.del, Binary: s.binary})
+		out = append(out, gitview.FileChange{Path: st.path, OldPath: st.oldp, Status: st.status, Additions: s.add, Deletions: s.del, Binary: s.binary, ChangeID: st.change})
 	}
 	return out, false
 }

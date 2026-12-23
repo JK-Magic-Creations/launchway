@@ -124,13 +124,23 @@ func (h *StepHandler) Handle(ctx context.Context, w Work) (res Result, err error
 	return res, err
 }
 
-// runLogged resolves the step's image, runs it with its output in the log, and cleans up after it.
-func (h *StepHandler) runLogged(ctx context.Context, w Work, s Step, masker *mask.Masker, logf io.Writer, said *slog.Logger) (Result, error) {
+// pull resolves the images of the step and of its services and pins them in the step, until the step is stopped.
+func (h *StepHandler) pull(ctx context.Context, w Work, s *Step, said *slog.Logger) (digest string, err error) {
 	stopping, end := UntilStopped(ctx, w)
 	defer end()
 	// Said before, not after: a pull can take minutes, and a runtime that holds the image answers at once.
 	said.Info("pulling the image", "image", s.Image)
-	digest, err := h.Exec.Pull(stopping, s.Image)
+	if digest, err = h.Exec.Pull(stopping, s.Image); err != nil {
+		return "", err
+	}
+	s.Image = imageAt(s.Image, digest)
+	s.Services, err = h.pinServices(stopping, s.Services)
+	return digest, err
+}
+
+// runLogged resolves the step's image, runs it with its output in the log, and cleans up after it.
+func (h *StepHandler) runLogged(ctx context.Context, w Work, s Step, masker *mask.Masker, logf io.Writer, said *slog.Logger) (Result, error) {
+	digest, err := h.pull(ctx, w, &s, said)
 	if w.IsStopped() {
 		said.Info("the step was stopped before it started")
 		return Result{Outcome: "failed", Code: CodeCanceled}, nil
@@ -139,7 +149,6 @@ func (h *StepHandler) runLogged(ctx context.Context, w Work, s Step, masker *mas
 		return Result{}, err
 	}
 	s.Stop = w.Stopped
-	s.Image = imageAt(s.Image, digest)
 	h.setRunning(w.Item, &s)
 	defer h.setRunning(w.Item, nil)
 	if err = writeHead(logf, s); err != nil {
@@ -208,6 +217,19 @@ func resultFrom(ctx context.Context, w Work, masker *mask.Masker, said *slog.Log
 	return res, missing, nil
 }
 
+// pinServices resolves the image of each service to a digest, as the step's own is.
+func (h *StepHandler) pinServices(ctx context.Context, services []Service) ([]Service, error) {
+	out := slices.Clone(services)
+	for i := range out {
+		digest, err := h.Exec.Pull(ctx, out[i].Image)
+		if err != nil {
+			return nil, fmt.Errorf("agent: the image of the service %s: %w", out[i].Name, err)
+		}
+		out[i].Image = imageAt(out[i].Image, digest)
+	}
+	return out, nil
+}
+
 // maxExit is the highest exit status of a process.
 const maxExit = 255
 
@@ -247,6 +269,11 @@ func imageAt(image, digest string) string {
 func writeHead(w io.Writer, s Step) error {
 	if _, err := fmt.Fprintf(w, "image %s\n", s.Image); err != nil {
 		return err
+	}
+	for _, v := range s.Services {
+		if _, err := fmt.Fprintf(w, "service %s image %s\n", v.Name, v.Image); err != nil {
+			return err
+		}
 	}
 	for _, note := range s.Notes {
 		if _, err := fmt.Fprintf(w, "note %s\n", note); err != nil {

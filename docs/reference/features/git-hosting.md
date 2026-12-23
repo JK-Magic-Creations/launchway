@@ -71,7 +71,7 @@ question: "Which capabilities does the platform specify in git hosting, and wher
 | Delete the default branch by pushing | Refused always, whatever rules exist | [Git hosting: Ref rules](../../architecture/git/index.md#ref-rules) | Built |
 | Moving or deleting a tag | Tags are immutable by default | [Git hosting: Ref rules](../../architecture/git/index.md#ref-rules) | Built |
 | Reserved refs for pull requests and imports that only the server writes | - | [Git hosting: Ref rules](../../architecture/git/index.md#ref-rules) | Planned |
-| Repository head always follows the repository's chosen default branch | The stored head matches the default branch | [Git hosting: Ref rules](../../architecture/git/index.md#ref-rules) | Planned |
+| Repository head always follows the repository's chosen default branch | The stored head matches the default branch, so a clone checks it out | [Git hosting: Ref rules](../../architecture/git/index.md#ref-rules) | Building |
 
 ### Signed commits
 

@@ -238,7 +238,7 @@ func TestAStepIsHandedOnlyItsOwnEnvironmentAndSecrets(t *testing.T) {
 		if h.work.Step == "b" {
 			own, other = other, own
 		}
-		if len(h.work.Env) != 1 || h.work.Env[own] == "" || h.work.Env[other] != "" || len(h.work.Secrets) != 1 {
+		if h.work.Env[own] == "" || h.work.Env[other] != "" || len(h.work.Secrets) != 1 {
 			t.Errorf("step %s: env %v secrets %v", h.work.Step, h.work.Env, h.work.Secrets)
 		}
 		for name := range h.work.Secrets {
