@@ -245,7 +245,7 @@ steps:
 
 **How a step and the file combine.** A step that writes `station` takes its labels from there and not from the file: labels of the two are never added together. Its pool is the one it names, else the one the file names, else the pipeline's own. A step that writes no `station` takes the file's as it is.
 
-A clean-up step runs where its own `station` says, not where the step it cleans up after ran. When what it cleans is on that side, such as a test environment only one pool reaches, give it the same `station`.
+A clean-up step runs where its own `station` says, not where the step it cleans up after ran. When what it cleans is on that side, such as a test environment only one pool reaches, give it the same `station`. That means the same pool and labels, not the same machine. The containers and files of a step need no clean-up step: the Station that ran it removes them itself.
 
 **Which pools a file may name.** A file is written by whoever pushes a branch, so the pool decides, not the file. A pool that was never limited takes only the work of the pipelines that chose it as their own. A member who manages Stations may list on the pool (Stations page, or `setStationPoolServes`) pipelines and repositories: the pool is then limited, and takes the work of what it lists and no other. It stays limited when the last one is taken off, until it is opened on purpose. A pool may also say which starts it takes (`push`, `pull_request`, `manual`). A Flight whose file names a pool that does not take its work, or that does not exist, fails with `definition_invalid` before any step is queued; a pool that stops taking the work later fails the step with `pool_not_allowed`.
 

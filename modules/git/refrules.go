@@ -409,6 +409,9 @@ func nonNil(ids []uuid.UUID) []uuid.UUID {
 	return ids
 }
 
+// maxForbade is the longest word an entry may say for what was forbidden: those of refrule and of the default branch are shorter.
+const maxForbade = 32
+
 // refRuleKinds are the kinds of entry of the rules of refs and of the pushes they refuse.
 func refRuleKinds() []entry.Spec {
 	return []entry.Spec{
@@ -416,11 +419,11 @@ func refRuleKinds() []entry.Spec {
 		{Kind: KindRefRuleChanged, Explain: "A rule of refs was changed.", Fields: refRuleFields()},
 		{Kind: KindRefRuleDeleted, Explain: "A rule of refs was removed.", Fields: refRuleFields()},
 		{Kind: KindRefRuleOverridden, Explain: "A push used the bypass of a rule: who (by_kind, by when a job recorded it), which ref, which rule and why they may. A branch update under a no-force rule reads force_maybe, because only Git knows if it was forced.",
-			Fields: append(refNameFields(), entry.Field{Name: "rule", Type: entry.FieldUUID}, entry.Field{Name: "forbade", Type: entry.FieldString, Max: 16},
+			Fields: append(refNameFields(), entry.Field{Name: "rule", Type: entry.FieldUUID}, entry.Field{Name: "forbade", Type: entry.FieldString, Max: maxForbade},
 				entry.Field{Name: "reason", Type: entry.FieldString, Max: refrule.MaxReasons}, entry.Field{Name: "repository", Type: entry.FieldUUID},
 				entry.Field{Name: "by_kind", Type: entry.FieldString, Max: 32}, entry.Field{Name: "by", Type: entry.FieldUUID})},
 		{Kind: KindPushRefused, Explain: "A push was refused by the rules of refs, and nothing of it was stored: who pushed, how many of its refs broke a rule, and the first of them with the rule and what it forbade.",
-			Fields: append(refNameFields(), entry.Field{Name: "rule", Type: entry.FieldUUID}, entry.Field{Name: "forbade", Type: entry.FieldString, Max: 16},
+			Fields: append(refNameFields(), entry.Field{Name: "rule", Type: entry.FieldUUID}, entry.Field{Name: "forbade", Type: entry.FieldString, Max: maxForbade},
 				entry.Field{Name: "refs", Type: entry.FieldInt}, entry.Field{Name: "repository", Type: entry.FieldUUID})},
 	}
 }
