@@ -24,6 +24,7 @@ const pathPrefix = "/v1/"
 // The operations, each the name of a method of git.Browser.
 const (
 	opRefs    = "refs"
+	opNames   = "names"
 	opCommits = "commits"
 	opCommit  = "commit"
 	opRaw     = "raw"
@@ -33,6 +34,7 @@ const (
 	opCompare = "compare"
 	opBlame   = "blame"
 	opPrepare = "prepare-write"
+	opMerge   = "prepare-merge"
 	opPublish = "publish-write"
 	opHolds   = "holds"
 )
@@ -90,6 +92,8 @@ type failure struct {
 	Detail  string `json:"detail,omitempty"`
 	// Conflict is the gitview.Conflict of a commit that was not made.
 	Conflict *gitview.Conflict `json:"conflict,omitempty"`
+	// NoMerge is the gitview.NoMerge of a merge that cannot be made.
+	NoMerge *gitview.NoMerge `json:"no_merge,omitempty"`
 }
 
 type sentinel struct {
@@ -123,7 +127,10 @@ func encodeError(err error) *failure {
 	}
 	var refusal *gitview.Refusal
 	var conflict *gitview.Conflict
+	var noMerge *gitview.NoMerge
 	switch {
+	case errors.As(err, &noMerge):
+		f.NoMerge = noMerge
 	case errors.As(err, &conflict):
 		f.Conflict = conflict
 	case errors.As(err, &refusal):
@@ -132,7 +139,7 @@ func encodeError(err error) *failure {
 	return f
 }
 
-// remoteError is an error the other server had that is neither a refusal nor a conflict.
+// remoteError is an error the other server had that is neither a refusal, a conflict nor a merge that cannot be made.
 type remoteError struct {
 	kinds   []string
 	matches []error
@@ -146,6 +153,9 @@ func (e *remoteError) Unwrap() []error { return e.matches }
 func (f *failure) decode() error {
 	if f.Conflict != nil {
 		return f.Conflict
+	}
+	if f.NoMerge != nil {
+		return f.NoMerge
 	}
 	var matches []error
 	for _, s := range sentinels() {

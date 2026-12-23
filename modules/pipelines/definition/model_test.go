@@ -78,7 +78,7 @@ func TestDecodeRefusesWhatItDoesNotUnderstand(t *testing.T) {
 		text string
 		is   error
 	}{
-		{"a newer version", strings.Replace(string(good), `"schema": 1`, `"schema": 3`, 1), ErrNewerSchema},
+		{"a newer version", strings.Replace(string(good), `"schema": 1`, `"schema": 4`, 1), ErrNewerSchema},
 		{"an unknown field", strings.Replace(string(good), `"schema": 1,`, `"schema": 1, "extra": true,`, 1), nil},
 		{"no version", strings.Replace(string(good), `"schema": 1`, `"schema": 0`, 1), nil},
 		{"text after the end", string(good) + "{}", nil},

@@ -11,7 +11,6 @@ import (
 
 	"github.com/google/uuid"
 
-	"github.com/jk-magic-creations/launchway-kernel/kernel/access/stations"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/blob"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/module"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/records/entry"
@@ -430,7 +429,7 @@ func (f *Flights) beginRerun(ctx context.Context, u *work.Unit, pr pipelinesdb.P
 	}
 	if r.ReadsDefinition {
 		wait = flight.WaitDefinitionPending
-		item, qerr := f.units.EnqueueIn(ctx, u, stations.Item{Pool: *pr.PoolID, Kind: KindPlanItem, Subject: id, MaxAttempts: planAttempts})
+		item, qerr := f.queueRead(ctx, u, *pr.PoolID, id)
 		if qerr != nil {
 			return Flight{}, qerr
 		}
@@ -462,13 +461,13 @@ func (f *Flights) beginRerun(ctx context.Context, u *work.Unit, pr pipelinesdb.P
 	if err = f.makeSteps(ctx, u, fl, p, r.taken, r.pins); err != nil {
 		return Flight{}, err
 	}
-	if err = f.advance(ctx, u, fl, pr.PoolID, r.def, ""); err != nil {
+	if err = f.advance(ctx, u, fl, pr.PoolID, r.def); err != nil {
 		return Flight{}, err
 	}
 	return f.GetFlight(ctx, u, id)
 }
 
-// takeOver makes the attempt of a repeat that shows how a step ended in an earlier Flight, with its log and its artifacts.
+// takeOver makes the attempt of a repeat that shows how a step ended in an earlier Flight, with its log, its artifacts and its tests.
 func takeOver(ctx context.Context, u *work.Unit, id, flightID, source uuid.UUID) error {
 	db := pipelinesdb.New(u.Tx())
 	if _, err := db.TakeOverStep(ctx, pipelinesdb.TakeOverStepParams{OrgID: u.Organization(), ID: id, FlightID: flightID, SourceID: source}); err != nil {
@@ -487,7 +486,15 @@ func takeOver(ctx context.Context, u *work.Unit, id, flightID, source uuid.UUID)
 			return err
 		}
 	}
-	return takeOverOutputs(ctx, u, id, source)
+	if err = takeOverOutputs(ctx, u, id, source); err != nil {
+		return err
+	}
+	shown, err := uuid.NewV7()
+	if err != nil {
+		return err
+	}
+	_, err = db.TakeOverTests(ctx, pipelinesdb.TakeOverTestsParams{OrgID: u.Organization(), ID: shown, AttemptID: id, SourceID: source})
+	return err
 }
 
 // RerunsOf names the Flights that repeat a Flight, newest first, at most rerunsShown of them.

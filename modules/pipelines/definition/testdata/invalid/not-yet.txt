@@ -1,6 +1,6 @@
-.launchway/pipeline.yaml:6:5: steps.build.resources: setting CPU and memory is not supported yet (remove it for now; the name is reserved for later)
-  6 |     resources: { cpu: 1 }
-    |     ^^^^^^^^^
+.launchway/pipeline.yaml:6:5: steps.build.station: choosing a Station for one step is not supported yet (remove it for now; the name is reserved for later)
+  6 |     station: { pool: build }
+    |     ^^^^^^^
 .launchway/pipeline.yaml:7:5: steps.build.matrix: "matrix" is not a key of a step: repeating a step over lists is not supported yet
   7 |     matrix: { os: [a, b] }
     |     ^^^^^^

@@ -16,13 +16,13 @@ question: "Which capabilities does the platform specify in kernel parts, and whe
 | Capability | Design note | Specified in | Status |
 |---|---|---|---|
 | Encryption keyring: a root key outside the database wraps installation keys, which wrap data keys per Organization and purpose | - | [Encryption at rest](../../concepts/encryption-at-rest.md) | Built |
-| Customer key custody with a per-Organization key-encryption key held by the customer, retired key versions kept | - | [Encryption at rest](../../concepts/encryption-at-rest.md) | Built |
-| Sealed columns for event source secrets, infrastructure state, outside host secrets and inventory connection settings | Event-source credentials sealed under the Organization's own key | [Encryption at rest](../../concepts/encryption-at-rest.md) | Built |
-| Sealing of data stored in the clear proceeds with progress shown during key rotation | - | [Encryption at rest](../../concepts/encryption-at-rest.md) | Built |
-| Show encryption at rest: whether encrypted, who holds the root key and its strength, keys, columns, and how many secrets are sealed or remain | - | [Encryption at rest](../../concepts/encryption-at-rest.md) | Built |
-| Take a recovery copy of the root key after re-checking password and second factor, wrapped with a passphrase, and show when one was taken | - | [Encryption at rest](../../concepts/encryption-at-rest.md) | Built |
-| Encryption operations from the command line: initialize, status, rotate, rewrap and recover | - | [Encryption at rest](../../concepts/encryption-at-rest.md) | Built |
-| A person's second-factor secret is stored sealed and needs a root key; a key can rotate or be revoked mid-step | - | [Encryption at rest](../../concepts/encryption-at-rest.md) | Built |
+| Customer key custody with a per-Organization key-encryption key held by the customer, retired key versions kept | - | [Encryption at rest](../../concepts/encryption-at-rest.md) | Building |
+| Sealed columns for event source secrets, infrastructure state, outside host secrets and inventory connection settings | Event-source credentials sealed under the Organization's own key | [Encryption at rest](../../concepts/encryption-at-rest.md) | Planned |
+| Sealing of data stored in the clear proceeds with progress shown during key rotation | - | [Encryption at rest](../../concepts/encryption-at-rest.md) | Planned |
+| Show encryption at rest: whether encrypted, who holds the root key and its strength, keys, columns, and how many secrets are sealed or remain | - | [Encryption at rest](../../concepts/encryption-at-rest.md) | Planned |
+| Take a recovery copy of the root key after re-checking password and second factor, wrapped with a passphrase, and show when one was taken | - | [Encryption at rest](../../concepts/encryption-at-rest.md) | Planned |
+| Encryption operations from the command line: initialize, status, rotate, rewrap and recover | - | [Encryption at rest](../../concepts/encryption-at-rest.md) | Planned |
+| A person's second-factor secret is stored sealed and needs a root key; a key can rotate or be revoked mid-step | - | [Encryption at rest](../../concepts/encryption-at-rest.md) | Planned |
 | Server refuses to start without a key holder rather than running unencrypted | Refuses to start | [Encryption at rest](../../concepts/encryption-at-rest.md) | Built |
 
 ### Audit trail
@@ -54,9 +54,9 @@ question: "Which capabilities does the platform specify in kernel parts, and whe
 | Capability | Design note | Specified in | Status |
 |---|---|---|---|
 | Organization as a tenant with a wall covering Stations, tokens and repositories, Organization first in every key and row-level separation | - | [Organizations and isolation](../../concepts/tenancy.md) | Built |
-| Repository and Project names, Flight numbers, releases and event sources are unique per Organization, so two Organizations may use the same name | Every table is walled per Organization and keys include the Organization | [Organizations and isolation](../../concepts/tenancy.md) | Built |
-| Stored bytes and registry blobs deduplicated only inside one Organization, never across Organizations | Content hashes are scoped by Organization | [Organizations and isolation](../../concepts/tenancy.md) | Built |
-| Organization lifecycle: create, suspend, export, delete with real shredding, move between cells | - | [Organizations and isolation](../../concepts/tenancy.md) | Built |
+| Repository and Project names, Flight numbers, releases and event sources are unique per Organization, so two Organizations may use the same name | Every table is walled per Organization and keys include the Organization | [Organizations and isolation](../../concepts/tenancy.md) | Building |
+| Stored bytes and registry blobs deduplicated only inside one Organization, never across Organizations | Content hashes are scoped by Organization | [Organizations and isolation](../../concepts/tenancy.md) | Building |
+| Organization lifecycle: create, suspend, export, delete with real shredding, move between cells | - | [Organizations and isolation](../../concepts/tenancy.md) | Building |
 | Only the installation operator creates, suspends or deletes an Organization | - | [Organizations and isolation](../../concepts/tenancy.md) | Built |
 
 ### Blob storage

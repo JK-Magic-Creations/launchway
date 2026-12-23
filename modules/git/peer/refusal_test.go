@@ -130,7 +130,7 @@ func TestAnAnswerThatIsNotOneIsSaidForWhatItIs(t *testing.T) {
 		c, _ := serve(t, http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 			w.WriteHeader(status)
 			if _, err := io.WriteString(w, body); err != nil {
-				t.Log(err) // the client's error is what is tested
+				t.Errorf("the answer could not be written: %v", err)
 			}
 		}), 4)
 		return c

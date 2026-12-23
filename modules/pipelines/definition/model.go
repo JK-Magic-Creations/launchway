@@ -10,6 +10,7 @@ import (
 	"strings"
 
 	"github.com/jk-magic-creations/launchway-kernel/kernel/keys"
+	"github.com/jk-magic-creations/launchway-kernel/modules/pipelines/flight"
 )
 
 // SchemaVersion is the highest version of the normalized definition this package reads and writes. The version
@@ -18,12 +19,14 @@ import (
 // grows. A reader that meets a higher version refuses the definition and leaves it alone (PIPE-14).
 //
 // Version 2 added retry, on_failure and if_disconnected: a reader of version 1 would run such a step once, fail the Flight, and let a step
-// that has to end with its connection run on.
-const SchemaVersion = 2
+// that has to end with its connection run on. Version 3 added when: failed and always, services, resources and the test results of reports: a
+// reader of version 2 would run such a step at the wrong time, or without the database or the memory it needs, and read no tests. A key that a
+// released reader does not run is of a new version, also when that reader has a field for it, which it would leave out.
+const SchemaVersion = 3
 
 // heldSchema is the version of a definition that holds a setting written ahead of what runs it. Parse gives no
 // such definition, and Decode refuses one, so that nothing runs a definition while leaving a setting of it out.
-const heldSchema = 3
+const heldSchema = 4
 
 // ErrNewerSchema is returned by Decode for a definition that needs a newer reader than this package.
 var ErrNewerSchema = errors.New("the definition needs a newer version of the format than this reader knows")
@@ -127,6 +130,8 @@ type Step struct {
 	Services []string `json:"services,omitempty"`
 	// Resources is nil when the step says nothing about CPU and memory.
 	Resources *Resources `json:"resources,omitempty"`
+	// After is AfterFailed or AfterAlways for a step that does not ask for the success of what is before it, else empty.
+	After string `json:"after,omitempty"`
 	// Retry is nil when neither the step nor defaults say anything.
 	Retry *Retry `json:"retry,omitempty"`
 	// OnFailure is OnFailureContinue or empty, which is stop.
@@ -195,6 +200,12 @@ type Resources struct {
 	MemoryBytes      int64 `json:"memory_bytes,omitempty"`
 	MemoryLimitBytes int64 `json:"memory_limit_bytes,omitempty"`
 }
+
+// The values of After: the step runs when a step before it failed, or however those ended, also when the Flight was canceled.
+const (
+	AfterFailed = flight.AfterFailed
+	AfterAlways = flight.AfterAlways
+)
 
 // OnFailureContinue is the OnFailure of a step whose failure does not stop the pipeline.
 const OnFailureContinue = "continue"
@@ -327,25 +338,33 @@ func schemaMember(data []byte) (int, error) {
 }
 
 // schemaRequired is the lowest version of the format that can read the definition. A setting that is not run yet
-// (services, resources, station, workspace, cache, reports, a kind of step) raises it past what any reader knows, for the
+// (station, workspace, cache, reports other than the paths of tests, a kind of step) raises it past what any reader knows, for the
 // definitions that hold it and no others.
 func schemaRequired(d *Definition) int {
-	if d.Workspace != nil || d.Station != nil {
-		return heldSchema
-	}
 	version := 1
+	if d.Workspace != nil || d.Station != nil {
+		version = heldSchema
+	}
+	if len(d.Services) > 0 {
+		version = max(version, 3)
+	}
 	for _, s := range d.Steps {
-		if s.Resources != nil || s.Station != nil || len(s.Services) > 0 || len(s.Cache) > 0 || s.Reports != nil {
-			return heldSchema
-		}
-		if s.Kind != "" {
-			return heldSchema
-		}
-		if s.Retry != nil || s.OnFailure != "" || s.IfDisconnected != "" {
-			version = 2
-		}
+		version = max(version, s.schemaRequired())
 	}
 	return version
+}
+
+// schemaRequired is the lowest version of the format that can read the step.
+func (s Step) schemaRequired() int {
+	switch {
+	case s.Station != nil || len(s.Cache) > 0 || s.Reports.held() || s.Kind != "":
+		return heldSchema
+	case s.After != "" || s.Resources != nil || s.Reports != nil:
+		return 3
+	case s.Retry != nil || s.OnFailure != "" || s.IfDisconnected != "":
+		return 2
+	}
+	return 1
 }
 
 // size estimates the bytes of text the definition holds, for the limit on its growth.

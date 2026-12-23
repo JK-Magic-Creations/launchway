@@ -173,6 +173,8 @@ const (
 	WaitNoStation = "no_station"
 	// WaitOlderStopping: the steps are planned, and the Flight of an older push that this one replaces has not ended.
 	WaitOlderStopping = "older_stopping"
+	// WaitGitServer: the Git server did not answer when a Station read the definition, which is read again after a pause.
+	WaitGitServer = "git_unreachable"
 )
 
 // WaitSentence says in words why a Flight waits, for a person who reads the API. An unknown code is returned as it is.
@@ -182,6 +184,8 @@ func WaitSentence(reason string) string {
 		return "Waiting for a Station of the pool to read the definition at the ref."
 	case WaitNoStation:
 		return "The steps are planned and wait for a Station of the pool to claim one."
+	case WaitGitServer:
+		return "The Git server did not answer when a Station read the definition. It is read again after a pause."
 	case WaitOlderStopping:
 		return "Waiting for the Flights of older pushes to this branch to end: this one replaces them, and does not run beside them."
 	}

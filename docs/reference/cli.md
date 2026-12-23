@@ -144,6 +144,8 @@ The `launchway` program makes one command of each operation a bearer token can r
 
 | Command | Operation | What it does | Permission |
 |---|---|---|---|
+| `git apply-pull-suggestions <repository> <number>` | `gitApplyPullSuggestions` | Apply suggestions to a pull request | `git.push` |
+| `git ask-pull-reviewer <repository> <number> <reviewer>` | `gitAskPullReviewer` | Ask a member for a review | `git.pull_write` |
 | `git close-pull-request <repository> <number>` | `gitClosePullRequest` | Close a pull request | `git.pull_write` |
 | `git commit-files <repository>` | `gitCommitFiles` | Commit files to a branch | `git.push` |
 | `git compare <repository>` | `gitCompare` | Compare two refs | `git.read` |
@@ -152,33 +154,47 @@ The `launchway` program makes one command of each operation a bearer token can r
 | `git create-repository` | `gitCreateRepository` | Make a repository | `git.create` |
 | `git create-tag <repository>` | `gitCreateTag` | Make a tag | `git.push` |
 | `git delete-branch <repository>` | `gitDeleteBranch` | Delete a branch | `git.push` |
+| `git delete-pull-comment <repository> <number> <thread> <comment>` | `gitDeletePullComment` | Delete a comment | `git.review` |
 | `git delete-repository <repository>` | `gitDeleteRepository` | Move a repository to the trash | `git.admin` |
 | `git delete-tag <repository>` | `gitDeleteTag` | Delete a tag | `git.push` |
+| `git dismiss-pull-review <repository> <number> <review>` | `gitDismissPullReview` | Dismiss a review | `git.review` |
 | `git download-archive <repository>` | `gitDownloadArchive` | Download the files of a ref as one archive | `git.read` |
+| `git edit-pull-comment <repository> <number> <thread> <comment>` | `gitEditPullComment` | Change a comment | `git.review` |
 | `git get-blame <repository>` | `gitGetBlame` | Blame a file | `git.read` |
 | `git get-blob <repository>` | `gitGetBlob` | Read a file of a repository | `git.read` |
 | `git get-commit <repository> <commit>` | `gitGetCommit` | Read a commit | `git.read` |
 | `git get-pull-diff <repository> <number>` | `gitGetPullDiff` | Read the patch of one file of a pull request | `git.read` |
 | `git get-pull-files <repository> <number>` | `gitGetPullFiles` | List what a pull request changes | `git.read` |
+| `git get-pull-mergeability <repository> <number>` | `gitGetPullMergeability` | Ask whether a pull request can be merged | `git.read` |
 | `git get-pull-request <repository> <number>` | `gitGetPullRequest` | Read a pull request | `git.read` |
+| `git get-pull-review-standing <repository> <number>` | `gitGetPullReviewStanding` | See what the reviewers say now | `git.read` |
 | `git get-raw-file <repository>` | `gitGetRawFile` | Download a file of a repository | `git.read` |
 | `git get-repository <repository>` | `gitGetRepository` | Read a repository | `git.read` |
 | `git list-commits <repository>` | `gitListCommits` | List the commits of a ref | `git.read` |
 | `git list-pull-requests <repository>` | `gitListPullRequests` | List pull requests | `git.read` |
+| `git list-pull-reviews <repository> <number>` | `gitListPullReviews` | List the reviews of a pull request | `git.read` |
 | `git list-pull-revisions <repository> <number>` | `gitListPullRevisions` | List the revisions of a pull request | `git.read` |
+| `git list-pull-threads <repository> <number>` | `gitListPullThreads` | List the comments on a pull request | `git.read` |
 | `git list-refs <repository>` | `gitListRefs` | List the branches or tags of a repository | `git.read` |
 | `git list-repositories` | `gitListRepositories` | List the repositories of an Organization | `git.read` |
 | `git list-servers` | `gitListServers` | List the Git servers | `git.read` |
 | `git list-trash` | `gitListTrash` | List the trash of repositories | `git.admin` |
 | `git list-tree <repository>` | `gitListTree` | List a directory of a repository | `git.read` |
+| `git mark-pull-file-viewed <repository> <number>` | `gitMarkPullFileViewed` | Mark a file of a pull request as viewed | `git.read` |
+| `git merge-pull-request <repository> <number>` | `gitMergePullRequest` | Merge a pull request | `git.merge` |
 | `git open-pull-request <repository>` | `gitOpenPullRequest` | Open a pull request | `git.pull_write` |
 | `git prepare-repository <repository>` | `gitPrepareRepository` | Make a repository that was not made | `git.create` |
 | `git register-server` | `gitRegisterServer` | Register a Git server | `git.servers` |
 | `git release-old-name <repository>` | `gitReleaseOldName` | Release an old name of a repository | `git.admin` |
 | `git rename-branch <repository>` | `gitRenameBranch` | Rename a branch | `git.push` |
 | `git reopen-pull-request <repository> <number>` | `gitReopenPullRequest` | Reopen a pull request | `git.pull_write` |
+| `git reply-pull-thread <repository> <number> <thread>` | `gitReplyPullThread` | Reply in a thread of comments | `git.review` |
+| `git resolve-pull-thread <repository> <number> <thread>` | `gitResolvePullThread` | Resolve a thread of comments | `git.review` |
 | `git restore-repository <repository-id>` | `gitRestoreRepository` | Restore a repository from the trash | `git.admin` |
+| `git review-pull-request <repository> <number>` | `gitReviewPullRequest` | Review a pull request | `git.review` |
 | `git set-repository-visibility <repository>` | `gitSetRepositoryVisibility` | Set who may read a repository | `git.visibility` |
+| `git start-pull-thread <repository> <number>` | `gitStartPullThread` | Comment on a pull request | `git.review` |
+| `git unask-pull-reviewer <repository> <number> <reviewer>` | `gitUnaskPullReviewer` | Take back the asking of a review | `git.pull_unask` |
 | `git update-pull-request <repository> <number>` | `gitUpdatePullRequest` | Change a pull request | `git.pull_write` |
 | `git update-repository <repository>` | `gitUpdateRepository` | Change a repository | `git.admin` |
 | `git upload-file <repository>` | `gitUploadFile` | Upload a file to a branch | `git.push` |
@@ -228,14 +244,18 @@ The `launchway` program makes one command of each operation a bearer token can r
 | `pipelines cancel-flight <flight>` | `pipelinesCancelFlight` | Cancel a Flight | `pipelines.run` |
 | `pipelines create-pipeline` | `pipelinesCreatePipeline` | Make a pipeline | `pipelines.create` |
 | `pipelines download-artifact <flight> <artifact>` | `pipelinesDownloadArtifact` | Download an artifact | `pipelines.read` |
+| `pipelines download-tests <flight> <report>` | `pipelinesDownloadTests` | Download the list of the tests of a step | `pipelines.read` |
 | `pipelines get-flight <flight>` | `pipelinesGetFlight` | Read a Flight | `pipelines.read` |
 | `pipelines get-flight-by-number <pipeline> <number>` | `pipelinesGetFlightByNumber` | Read a Flight of a pipeline by its number | `pipelines.read` |
 | `pipelines get-pipeline <pipeline>` | `pipelinesGetPipeline` | Read a pipeline | `pipelines.read` |
 | `pipelines list-flight-artifacts <flight>` | `pipelinesListFlightArtifacts` | List the artifacts of a Flight | `pipelines.read` |
 | `pipelines list-flight-steps <flight>` | `pipelinesListFlightSteps` | List the steps of a Flight | `pipelines.read` |
+| `pipelines list-flight-test-failures <flight>` | `pipelinesListFlightTestFailures` | List the tests of a Flight that failed | `pipelines.read` |
+| `pipelines list-flight-tests <flight>` | `pipelinesListFlightTests` | List the test reports of a Flight | `pipelines.read` |
 | `pipelines list-flights <pipeline>` | `pipelinesListFlights` | List the Flights of a pipeline | `pipelines.read` |
 | `pipelines list-pipelines` | `pipelinesListPipelines` | List the pipelines of an Organization | `pipelines.read` |
 | `pipelines list-secret-grants` | `pipelinesListSecretGrants` | List the grants of secrets | `secrets.grant` |
+| `pipelines list-test-failures <pipeline>` | `pipelinesListTestFailures` | List the tests of a pipeline that failed | `pipelines.read` |
 | `pipelines list-trash` | `pipelinesListTrash` | List the trash of pipelines | `pipelines.admin` |
 | `pipelines plan-rerun <flight>` | `pipelinesPlanRerun` | Say what running a Flight again would do | `pipelines.run` |
 | `pipelines read-step-log <flight> <step>` | `pipelinesReadStepLog` | Read the log of a step | `pipelines.read` |
@@ -345,6 +365,7 @@ The `launchway` program makes one command of each operation a bearer token can r
 | `gitListRefRules` | the route does not take a bearer token |
 | `gitPurgeRepository` | the route does not take a bearer token |
 | `gitReconcileDisk` | the route does not take a bearer token |
+| `gitSetDefaultBranchPush` | the route does not take a bearer token |
 | `gitSyncMirror` | the route does not take a bearer token |
 | `gitUpdateMirror` | the route does not take a bearer token |
 | `gitUpdateOrgRefRule` | the route does not take a bearer token |

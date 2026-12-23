@@ -461,3 +461,40 @@ func (f flightsWorld) runStep(st *program, name string, result map[string]any) {
 		f.t.Fatalf("report %s: %d %s", name, status, body)
 	}
 }
+
+// The Station's own client says what it runs, so a step with a service reaches it whole; a Station that says nothing, as an older one does,
+// is given commands that say it must be updated.
+func TestAStepWithServicesReachesOnlyAStationThatSaysItRunsThem(t *testing.T) {
+	for name, c := range map[string]struct {
+		headers []string
+		want    string
+	}{
+		"an older Station": {nil, "This Station is older than the server and cannot give the step its services"},
+		"this one":         {[]string{"Launchway-Station-Runs", "services,resources"}, `"services":[{"name":"db","image":"registry.example/postgres:17","env":[]`},
+	} {
+		t.Run(name, func(t *testing.T) {
+			f := startFlights(t)
+			st, pool := f.joined(f.r, "acme")
+			f.makePipeline(pool)
+			f.start(developer, "start-plan-1", ``)
+			_, claimed := st.claim(f.r, "?wait=0")
+			result := map[string]any{"fence": claimed[0].Fence, "outcome": "succeeded", "code": "read", "commit": strings.Repeat("ab", 20), "ref_kind": "branch",
+				"definition": "defaults: {image: 'registry.example/tool:1'}\ncheckout: false\ncontainers: {db: {image: 'registry.example/postgres:17', service: true}}\nsteps:\n  build: {run: make}\n"}
+			base := "/v1/organizations/acme/flight-work/"
+			f.readPlanWork(st, base+claimed[0].Item.String(), claimed[0].Fence)
+			if status, body := st.do(f.r, "PUT", base+claimed[0].Item.String()+"/plan-result", result); status != 200 {
+				t.Fatalf("the plan result: %d %s", status, body)
+			}
+			_, claimed = st.claim(f.r, "?wait=0")
+			if len(claimed) != 1 {
+				t.Fatalf("claimed %+v", claimed)
+			}
+			status, body := st.do(f.r, "PUT", base+claimed[0].Item.String()+"/step", map[string]int64{"fence": claimed[0].Fence}, c.headers...)
+			if status != 200 || !strings.Contains(string(body), c.want) || strings.Contains(string(body), `"services"`) != (c.headers != nil) {
+				t.Errorf("%d %s", status, body)
+			}
+			f.r.stop()
+			<-f.r.done
+		})
+	}
+}

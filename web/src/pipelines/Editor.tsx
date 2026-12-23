@@ -11,7 +11,7 @@ import { FileActions } from "./FileActions.tsx";
 import { FileEditor } from "./FileEditor.tsx";
 import {
   addStep,
-  defaultImageOf,
+  defaultPlaceOf,
   moveBefore,
   moveBy,
   moveTogether,
@@ -153,9 +153,17 @@ function canvasEdits(text: string, outline: Outline, definition: Definition, mad
     onAdd: (to: Place) => {
       const at = "before" in to ? to.before : to.into;
       const name = freshName(outline);
-      const image = /^defaults:/m.test(text) ? "" : (outline.steps.find((s) => s.image !== "")?.image ?? "");
+      const like =
+        defaultPlaceOf(text) === "" ? outline.steps.find((s) => s.image !== "" || s.container !== "") : undefined;
       const needs = definition.blocks[at - 1]?.steps.map((s) => s.name) ?? [];
-      void made(addStep(text, { name, image, run: "make", needs }, first(at)), name);
+      void made(
+        addStep(
+          text,
+          { name, image: like?.image ?? "", container: like?.container ?? "", run: "make", needs },
+          first(at),
+        ),
+        name,
+      );
     },
   };
 }
@@ -263,7 +271,7 @@ function Problems({ problems, failed }: { readonly problems: readonly Problem[];
 
 /** What the runway and the file share: the text, the step chosen, and how a change is made. */
 type Shared = {
-  readonly fallbackImage: string;
+  readonly fallbackPlace: string;
   readonly text: string;
   readonly outline: Outline | null;
   readonly step: StepText | undefined;
@@ -319,7 +327,7 @@ function Runway({
 }
 
 function FileSide({
-  shared: { fallbackImage, text, outline, step, edits, panel },
+  shared: { fallbackPlace, text, outline, step, edits, panel },
   saved,
   problems,
   reveal,
@@ -342,7 +350,7 @@ function FileSide({
         <>
           <Chips
             step={step}
-            fallbackImage={fallbackImage}
+            fallbackPlace={fallbackPlace}
             onChange={edits.set}
             more={more}
             onMore={() => setMore(!more)}
@@ -516,7 +524,7 @@ export function Editor({
   const before = outlineOf(saved);
   const problems = problemsOf(checked, drawn.refused);
   const step = outline?.steps.find((s) => s.name === selected);
-  const fallbackImage = defaultImageOf(text);
+  const fallbackPlace = defaultPlaceOf(text);
   const editable = may && !drawn.long;
 
   const made: Made = (next, keep, key) => {
@@ -555,7 +563,7 @@ export function Editor({
         key={choice}
         step={chosen.step}
         list={chosen.outline.list}
-        fallbackImage={fallbackImage}
+        fallbackPlace={fallbackPlace}
         images={[...new Set(chosen.outline.steps.map((s) => s.image).filter((i) => i !== ""))]}
         problems={problems
           .filter((p) => p.line >= chosen.step.span.start && p.line <= chosen.step.span.end)
@@ -596,7 +604,7 @@ export function Editor({
         editable={editable}
         file={
           <FileSide
-            shared={{ fallbackImage, text, outline, step, edits, panel }}
+            shared={{ fallbackPlace, text, outline, step, edits, panel }}
             saved={saved}
             problems={problems}
             reveal={reveal}

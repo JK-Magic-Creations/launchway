@@ -15,6 +15,7 @@ func (p *parser) checkNeeds(steps []*stepRead) {
 		names[i] = s.step.Name
 	}
 	valid := validNames(names)
+	p.needWhatIsBefore(steps)
 	edges, clean := p.needEdges(steps, names, valid)
 	for i, s := range steps {
 		needs := make([]string, 0, len(edges[i]))
@@ -28,6 +29,35 @@ func (p *parser) checkNeeds(steps []*stepRead) {
 		return
 	}
 	p.checkChains(steps, edges)
+}
+
+// needWhatIsBefore gives a step that runs after a failure, or always, and that writes no needs of its own, the needs it means: every step
+// above it in a list, every step of a mapping that is not such a step itself. Only those that no other of them waits for are written, because
+// such a step runs once everything before those has ended too.
+func (p *parser) needWhatIsBefore(steps []*stepRead) {
+	for _, r := range steps {
+		if r.step.After == "" || r.hasNeeds {
+			continue
+		}
+		before, waited := []*stepRead{}, map[string]bool{}
+		for _, s := range steps {
+			if s != r && (r.group > s.group || r.group == 0 && s.step.After == "") {
+				before = append(before, s)
+				for _, n := range s.needs {
+					waited[n.value] = true
+				}
+			}
+		}
+		if len(before) == 0 {
+			p.fail(r.key, r.path+".when", CodeValue, fmt.Sprintf("no step comes before %q, so there is nothing whose end it could wait for", r.step.Name), "write it below the steps it is for, or name them in needs")
+		}
+		r.needs = nil
+		for _, s := range before {
+			if !waited[s.step.Name] {
+				r.needs = append(r.needs, listItem{value: s.step.Name, node: r.key, path: r.path + ".needs"})
+			}
+		}
+	}
 }
 
 // needEdges reports the needs that name no step, the step itself or a step twice, and returns the valid

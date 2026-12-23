@@ -4,6 +4,6 @@
 .launchway/pipeline.yaml:6:50: steps.build.when.if: there is no field called tag
   6 |     when: { if: "flight.brnch == 'main' && flight.tag" }
     |                                                  ^^^^^
-.launchway/pipeline.yaml:10:11: steps.other.when: when is a mapping, but this is text (write the expression under if: when: { if: "flight.branch == 'main'" })
+.launchway/pipeline.yaml:10:11: steps.other.when: when is failed, always or a mapping, not "flight.branch == 'main'" (write an expression under if: when: { if: "flight.branch == 'main'" })
   10 |     when: flight.branch == 'main'
      |           ^^^^^^^^^^^^^

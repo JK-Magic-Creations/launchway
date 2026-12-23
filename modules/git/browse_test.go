@@ -68,6 +68,11 @@ func (f *fakeBrowser) Refs(_ context.Context, c gitview.Caller, q gitview.RefQue
 	return f.refs, f.err
 }
 
+func (f *fakeBrowser) Names(_ context.Context, c gitview.Caller) ([]gitview.RefAt, error) {
+	f.note("names", c)
+	return nil, f.err
+}
+
 func (f *fakeBrowser) Commits(_ context.Context, c gitview.Caller, q gitview.CommitQuery) (gitview.CommitPage, error) {
 	f.note("commits", c, func() { f.lastLog = q })
 	if f.tips != nil {

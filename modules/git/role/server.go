@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"net/netip"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"time"
 
@@ -182,10 +183,14 @@ type call struct {
 	// denyForce is the judge's plan for the push of this request: Git runs with the refusal of non-fast-forward updates.
 	denyForce bool
 	// room is the most the pack of a push may hold for the repository to stay within its size limit; 0 is no limit of its own.
-	room    int64
-	startBy time.Time
-	still   func(context.Context) error
-	version int64
+	room int64
+	// judged is the push once it was judged and allowed: from then on it is judged again while its pack comes in (standing).
+	judged atomic.Pointer[Push]
+	// mayForce is the directory of the repository once Git runs on it for the push without the refusal of non-fast-forward updates.
+	mayForce atomic.Pointer[string]
+	startBy  time.Time
+	still    func(context.Context) error
+	version  int64
 	// access is the request as it was first put to the Authorizer, before a decision replaced its provisional ids. A stale
 	// decision is put again with it before Git starts.
 	access Access
@@ -209,8 +214,10 @@ type call struct {
 	cancel context.CancelFunc
 	// stop ends the guard of the stage that is running, which holds the connection's deadlines; abort says the answer is to be
 	// cut short, so that the client sees a transfer that failed. closeBody bounds net/http's last drain of an unread body.
-	stop      func()
-	abort     bool
+	stop  func()
+	abort bool
+	// said is done once the person at a secure shell was told why the command ended.
+	said      sync.Once
 	closeBody bool
 	http1     bool
 }

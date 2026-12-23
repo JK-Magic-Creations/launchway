@@ -154,6 +154,7 @@ describe("a change to a step keeps everything else as written", () => {
     const step = { name: "new-step", image: "a.example/i:1", run: "make", needs: [] };
     expect(addStep(file, step, null)).toBe(`${file}  - name: new-step\n    image: a.example/i:1\n    run: make\n`);
     expect(names(addStep(file, step, "lint"))).toEqual(["build", "new-step", "lint", "test", "package"]);
+    expect(addStep(mapped, { ...step, image: "", container: "go" }, null)).toContain("    container: go\n    run: ");
     expect(addStep(mapped, { ...step, image: "", needs: ["test"] }, null)).toBe(
       `${mapped}  new-step:\n    run: make\n    needs: [test]\n`,
     );

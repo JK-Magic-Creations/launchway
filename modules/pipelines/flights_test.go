@@ -80,8 +80,12 @@ func newFlightWorld(t *testing.T) *flightWorld {
 	clk := clock.NewFake(fixedNow)
 	repos, queued, auth := &fakeRepos{names: map[uuid.UUID]string{}, branch: map[uuid.UUID]string{}}, &recordedJobs{}, &fakeAuth{denied: map[string]bool{}}
 	records := pipelines.New(started.Set.Settings(pipelines.Name)).WithLookups(repos).WithAuthorizer(auth)
+	var sealed [][2]string
+	for _, c := range man.Sealed {
+		sealed = append(sealed, [2]string{c.Table, c.Column})
+	}
 	return &flightWorld{
-		cell: cell, appURL: appURL, erasure: erasure, a: a, b: b, rec: rec, records: records, flights: pipelines.NewFlights(records, fix.Units(), clk).WithJobs(queued).WithLedger(ownLedger{}), fix: fix, pool: pool, station: st, repos: repos, auth: auth, queued: queued,
+		cell: cell, appURL: appURL, erasure: erasure, a: a, b: b, rec: rec, records: records, flights: pipelines.NewFlights(records, fix.Units(), clk).WithJobs(queued).WithLedger(ownLedger{}).UseSealer(crypttest.Sealer(t, keys, sealed...)), fix: fix, pool: pool, station: st, repos: repos, auth: auth, queued: queued,
 		units: worktest.Units{Module: man.Name, Recorder: rec, Checker: wall.Checker(t, cell), Clock: clk}, clk: clk,
 	}
 }
@@ -577,6 +581,21 @@ func TestAPipelineWithAnOpenFlightIsNotPurged(t *testing.T) {
 	}
 }
 
+// insertFilesOf writes an artifact and an output of an attempt: they go with the attempt, and with the Organization.
+func insertFilesOf(ctx context.Context, q *pipelinesdb.Queries, org, flightID, attempt uuid.UUID) error {
+	if _, err := q.InsertArtifact(ctx, pipelinesdb.InsertArtifactParams{
+		OrgID: org, ID: uuid.New(), FlightID: flightID, AttemptID: attempt, Name: "dist",
+		ObjectID: uuid.New(), Files: 1, Bytes: 10, Manifest: []byte("[]"),
+	}); err != nil {
+		return err
+	}
+	_, err := q.InsertOutput(ctx, pipelinesdb.InsertOutputParams{
+		OrgID: org, ID: uuid.New(), FlightID: flightID, AttemptID: attempt, Name: "dist", Type: "directory", Path: "dist",
+		ObjectID: uuid.New(), Files: 1, Bytes: 10, Sha256: strings.Repeat("a", 64),
+	})
+	return err
+}
+
 // The module erases the Flights, their steps, their definitions and their numbers of a deleted Organization, through more than one
 // batch, and leaves another Organization's as they were.
 func TestErasingAnOrganizationRemovesItsFlights(t *testing.T) {
@@ -602,17 +621,7 @@ func TestErasingAnOrganizationRemovesItsFlights(t *testing.T) {
 				return aerr
 			}
 			if n == 0 {
-				// An artifact and an output of the first attempt: they go with the attempt, and with the Organization.
-				if _, err = q.InsertArtifact(ctx, pipelinesdb.InsertArtifactParams{
-					OrgID: u.Organization(), ID: uuid.New(), FlightID: f.ID, AttemptID: attempt.ID, Name: "dist",
-					ObjectID: uuid.New(), Files: 1, Bytes: 10, Manifest: []byte("[]"),
-				}); err != nil {
-					return err
-				}
-				if _, err = q.InsertOutput(ctx, pipelinesdb.InsertOutputParams{
-					OrgID: u.Organization(), ID: uuid.New(), FlightID: f.ID, AttemptID: attempt.ID, Name: "dist", Type: "directory", Path: "dist",
-					ObjectID: uuid.New(), Files: 1, Bytes: 10, Sha256: strings.Repeat("a", 64),
-				}); err != nil {
+				if err = insertFilesOf(ctx, q, u.Organization(), f.ID, attempt.ID); err != nil {
 					return err
 				}
 			}

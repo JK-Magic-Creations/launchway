@@ -24,6 +24,7 @@ type GraphStepBody struct {
 	Description string   `json:"description,omitempty"`
 	Image       string   `json:"image,omitempty"`
 	Condition   string   `json:"condition,omitempty"`
+	After       string   `json:"after,omitempty"`
 	Timeout     int      `json:"timeout_seconds,omitempty"`
 	Needs       []string `json:"needs"`
 	Stage       int      `json:"stage"`

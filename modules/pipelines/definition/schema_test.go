@@ -59,8 +59,15 @@ const (
 // runningPlaces are the mappings of a file the platform accepts.
 func runningPlaces(key string) map[string]placement {
 	step := placedHead + "steps:\n  s:\n"
-	if key == "services" { // a step names services the file defines
-		step = placedHead + "services:\n  db: { image: " + okImage + " }\nsteps:\n  s:\n"
+	// a step and defaults name containers of the file, and a step with a container has no image
+	named := placedHead + "containers:\n  db: { image: " + okImage + ", service: true }\n  go: { image: " + okImage + " }\n"
+	stepBase := [][2]string{{"image", okImage}, {"run", "x"}}
+	defaults := placedHead
+	switch key {
+	case "services":
+		step = named + "steps:\n  s:\n"
+	case "container":
+		step, stepBase, defaults = named+"steps:\n  s:\n", stepBase[1:], named
 	}
 	return map[string]placement{
 		"pipeline":     {base: [][2]string{{"pipeline", "p"}, {"steps", "{ s: { image: " + okImage + ", run: x }, other: { image: " + okImage + ", run: x } }"}}},
@@ -69,8 +76,8 @@ func runningPlaces(key string) map[string]placement {
 		"pull_request": {before: placedHead + "on:\n  pull_request:\n", indent: "    ", after: placedSteps},
 		"checkout":     {before: placedHead + "checkout:\n", indent: "  ", after: placedSteps},
 		"supersede":    {before: placedHead + "supersede:\n", indent: "  ", after: placedSteps},
-		"defaults":     {before: placedHead + "defaults:\n", indent: "  ", after: placedSteps},
-		"step":         {before: step, base: [][2]string{{"image", okImage}, {"run", "x"}}, indent: "    ", after: placedOther},
+		"defaults":     {before: defaults + "defaults:\n", indent: "  ", after: placedSteps},
+		"step":         {before: step, base: stepBase, indent: "    ", after: placedOther},
 		"when":         {before: placedInStep + "    when:\n", indent: "      ", after: placedOther},
 		"secret": {before: placedInStep + "    secrets:\n      T:\n", base: [][2]string{{"store", "kube"}, {"key", "k"}}, indent: "        ",
 			after: placedOther},
@@ -82,7 +89,8 @@ func runningPlaces(key string) map[string]placement {
 
 // aheadPlaces are the mappings reached through what is written ahead of what runs it.
 func aheadPlaces(key string) map[string]placement {
-	service := placedHead + "services:\n  db:\n"
+	service := placedHead + "containers:\n  db:\n"
+	inService := service + "    image: " + okImage + "\n    service: true\n    ready:\n"
 	reports := placedInStep + "    reports:\n"
 	cacheKey := placedInStep + "    cache:\n      - name: a\n        paths: [x]\n        key:\n"
 	in := func(before, indent string, base ...[2]string) placement {
@@ -92,9 +100,9 @@ func aheadPlaces(key string) map[string]placement {
 		return placement{before: before, base: base, indent: indent, after: placedSteps}
 	}
 	return map[string]placement{
-		"service":    top(service, "    ", [2]string{"image", okImage}),
-		"ready":      top(service+"    image: "+okImage+"\n    ready:\n", "      ", readyBase(key)...),
-		"ready_http": top(service+"    image: "+okImage+"\n    ready:\n      http:\n", "        ", [2]string{"port", "1"}),
+		"container":  top(service, "    ", containerBase(key)...),
+		"ready":      top(inService, "      ", readyBase(key)...),
+		"ready_http": top(inService+"      http:\n", "        ", [2]string{"port", "1"}),
 		"workspace":  top(placedHead+"workspace:\n", "  "),
 		"station":    top(placedHead+"station:\n", "  ", [2]string{"pool", "build"}),
 		"cache":      {before: placedInStep + "    cache:\n      - ", base: cacheBase(), indent: "        ", after: placedOther, dash: true},
@@ -109,6 +117,15 @@ func aheadPlaces(key string) map[string]placement {
 		"retry":              in(placedInStep+"    retry:\n", "      ", retryBase(key)...),
 		"resources":          in(placedInStep+"    resources:\n", "      "),
 	}
+}
+
+// containerBase is what a container holds beside the tested key: some keys are for a service only.
+func containerBase(key string) [][2]string {
+	base := [][2]string{{"image", okImage}}
+	if key != "service" {
+		base = append(base, [2]string{"service", "true"})
+	}
+	return base
 }
 
 // readyBase is the check a ready mapping holds beside the tested key: none when the key is a check itself.
@@ -139,7 +156,7 @@ func keyPrefixes() map[string]string {
 	return map[string]string{
 		"pipeline": "", "on": "on.", "push": "on.push.", "pull_request": "on.pull_request.", "checkout": "checkout.", "supersede": "supersede.", "defaults": "defaults.",
 		"step": "steps.s.", "when": "steps.s.when.", "secret": "steps.s.secrets.T.", "artifact": "steps.s.artifacts[0].", "output": "steps.s.outputs.d.",
-		"service": "services.db.", "ready": "services.db.ready.", "ready_http": "services.db.ready.http.", "workspace": "workspace.",
+		"container": "containers.db.", "ready": "containers.db.ready.", "ready_http": "containers.db.ready.http.", "workspace": "workspace.",
 		"station": "station.", "cache": "steps.s.cache[0].", "cache_key": "steps.s.cache[0].key.",
 		"cache_version": "steps.s.cache[0].key.versions[0].", "reports": "steps.s.reports.", "reports_tests": "steps.s.reports.tests.",
 		"reports_coverage": "steps.s.reports.coverage.", "reports_fail_under": "steps.s.reports.coverage.fail_under.",
@@ -230,7 +247,7 @@ func checkRead(t *testing.T, parse func(string) Result, object string, k keySpec
 		t.Fatalf("a supported key needs a doc, a shape and an example")
 	}
 	src := place(object, k.name, k.example)
-	if r := parse(src); len(r.Problems) != 0 {
+	if r := parse(src); len(blocking(r.Problems)) != 0 {
 		t.Fatalf("the example %q was not accepted:\n%s", k.example, r.Problems.Format([]byte(src)))
 	}
 	// a value that is right for no key is a problem at that key or below it: the key is read

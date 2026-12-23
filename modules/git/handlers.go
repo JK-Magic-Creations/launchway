@@ -20,6 +20,7 @@ type RepositoryBody struct {
 	Name          string    `json:"name"`
 	Visibility    string    `json:"visibility"`
 	DefaultBranch string    `json:"default_branch"`
+	DefaultPush   string    `json:"default_branch_push"`
 	GitServer     string    `json:"git_server"`
 	Archived      bool      `json:"archived"`
 	CreatedAt     time.Time `json:"created_at"`
@@ -112,7 +113,7 @@ type PurgeBody struct {
 
 func bodyOf(r Repository) RepositoryBody {
 	return RepositoryBody{
-		ID: r.ID.String(), Name: r.Name, Visibility: string(r.Visibility), DefaultBranch: r.DefaultBranch, GitServer: r.GitServer.String(),
+		ID: r.ID.String(), Name: r.Name, Visibility: string(r.Visibility), DefaultBranch: r.DefaultBranch, DefaultPush: string(r.DefaultPush), GitServer: r.GitServer.String(),
 		Archived: r.Archived, CreatedAt: r.CreatedAt.UTC(), UpdatedAt: r.UpdatedAt.UTC(),
 	}
 }
@@ -254,6 +255,9 @@ func (h *Hosting) updateRepository(ctx context.Context, call *api.OrgCall, in Ch
 	if err != nil {
 		return RepositoryBody{}, err
 	}
+	if err = h.mayNameDefault(ctx, call.Unit, r, in.DefaultBranch); err != nil {
+		return RepositoryBody{}, err
+	}
 	was := r.DefaultBranch
 	r, err = h.Update(ctx, call.Unit, r.ID, r.Version, Change(in))
 	if err != nil {
@@ -276,16 +280,9 @@ func (h *Hosting) setVisibility(ctx context.Context, call *api.OrgCall, in Visib
 	if header, _ := call.Header("If-Match"); strings.Contains(header, "*") {
 		return RepositoryBody{}, api.NewError("precondition_failed", "A visibility is changed against the version read; If-Match: * is not accepted. Read the repository and send its ETag.")
 	}
-	r, err := h.current(ctx, call)
-	if err != nil {
-		return RepositoryBody{}, err
-	}
-	r, err = h.SetVisibility(ctx, call.Unit, r.ID, r.Version, Visibility(in.Visibility))
-	if err != nil {
-		return RepositoryBody{}, problem(err)
-	}
-	call.SetETag(etagOf(r))
-	return h.live(ctx, call.Unit, r)
+	return h.changeRead(ctx, call, func(r Repository) (Repository, error) {
+		return h.SetVisibility(ctx, call.Unit, r.ID, r.Version, Visibility(in.Visibility))
+	})
 }
 
 func (h *Hosting) deleteRepository(ctx context.Context, call *api.OrgCall, _ api.None) (TrashedBody, error) {

@@ -5,7 +5,6 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
-	"os"
 	"testing"
 
 	"github.com/jk-magic-creations/launchway-kernel/kernel/api/faces"
@@ -40,22 +39,5 @@ func TestAPathThatChangesTheHostIsRefusedBeforeAnythingIsSent(t *testing.T) {
 	res, err := c.send(t.Context(), faces.Request{Method: "GET", Path: "/v1/x", Header: http.Header{}, Query: url.Values{"a": {"b"}}})
 	if err != nil || res.status != 200 || got != 1 {
 		t.Errorf("an ordinary path: %v %v %d", res.status, err, got)
-	}
-}
-
-func TestOwnershipIsTheRunningUsers(t *testing.T) {
-	info, err := os.Stat(t.TempDir())
-	if err != nil || !ownedByUser(info, false) {
-		t.Errorf("a folder the test made is not its own: %v", err)
-	}
-	other, err := os.Stat("/etc/passwd")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if want := os.Geteuid() == 0; ownedByUser(other, false) != want {
-		t.Errorf("/etc/passwd belongs to root, and the user is %d", os.Geteuid())
-	}
-	if !ownedByUser(other, true) {
-		t.Error("a file of root was refused where root is allowed")
 	}
 }

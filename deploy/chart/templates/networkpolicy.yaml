@@ -7,6 +7,9 @@
 {{- if eq $v.blobs.type "s3" -}}
 {{- $port := (regexFind ":[0-9]+$" $v.blobs.s3.endpoint | trimPrefix ":") | default "443" -}}
 {{- $egress = append $egress (dict "peers" $np.egress.objectStore "ports" (list (dict "port" $port))) -}}
+{{- /* The role's credentials: the pod identity agent, and only when asked for the instance metadata of the node. */}}
+{{- if $v.blobs.s3.useRole }}{{ $egress = append $egress (dict "peers" (list (dict "cidr" "169.254.170.23/32") (dict "cidr" "fd00:ec2::23/128")) "ports" (list (dict "port" 80))) }}{{ end -}}
+{{- if and $v.blobs.s3.useRole $v.blobs.s3.instanceProfile }}{{ $egress = append $egress (dict "peers" (list (dict "cidr" "169.254.169.254/32")) "ports" (list (dict "port" 80))) }}{{ end -}}
 {{- end -}}
 {{- if $np.defaultDeny }}
 {{ include "launchway.defaultDeny" . }}

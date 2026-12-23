@@ -16,7 +16,7 @@ Each part of the platform has one Concepts page: what the part is for, its model
 The Status column says **Built** (on the main branch and covered by the checks), **Building** (partly built or being written) or **Planned** (specified, not built). The same word is shown at the top of each page.
 
 <!-- status:counts -->
-Of 34 parts of the platform, 17 are built, 13 are being built and 4 are planned. Updated 2026-12-21.
+Of 34 parts of the platform, 16 are built, 14 are being built and 4 are planned. Updated 2026-12-21.
 <!-- /status:counts -->
 
 <!-- status:areas -->
@@ -28,7 +28,6 @@ Of 34 parts of the platform, 17 are built, 13 are being built and 4 are planned.
 | [Data layer](data-layer.md) | Built | All database access goes through one layer with bounded time, four logins, each with one holder, and checked migrations. |
 | [Expression language](expressions.md) | Built | One language for conditions and values, checked when saved and metered when run. |
 | [Job queue](job-queue.md) | Built | Background work is kept in the database and shared fairly between Organizations. |
-| [Encryption at rest](encryption-at-rest.md) | Built | Stored secrets and customer content are sealed under a key of each Organization. |
 | [Data classification](data-classification.md) | Built | Every table and column declares what it holds, and the build refuses a protected value in the clear. |
 | [API](api.md) | Built | One contract describes every operation, and every Organization route runs in one bound transaction. |
 | [Web application](web-app.md) | Built | The frame, the generated client, a home page for each signed-in person, the lists of repositories and pipelines, a repository's page with its files, branches, tags and commits, a pipeline's page with its runway and recent runs, a run's page with its steps, logs and artifacts, the pages for Stations, SSH keys and deploy keys, in-product lessons, and the pages that show the server's state and contract; the pages of one Project show sample data in development builds only. |
@@ -46,6 +45,7 @@ Of 34 parts of the platform, 17 are built, 13 are being built and 4 are planned.
 
 | Area | Status | In one sentence |
 |---|---|---|
+| [Encryption at rest](encryption-at-rest.md) | Building | Stored secrets and customer content are sealed under a key of each Organization. |
 | [Inventory](next/inventory.md) | Building | Products that group Projects, the facts each Project carries, identifiers and custom fields an Organization defines, and one searchable list of Projects; health, components and security results are not in it yet. |
 | [Stations](next/stations.md) | Building | The program on the customer's side, which connects outbound only: it joins with a code, claims work, runs a Flight's steps in a container or a Kubernetes pod, pushes mirrors, and ships as an image with a Helm chart; a page in the web application connects and revokes Stations. |
 | [Storage placement](next/storage-placement.md) | Building | The bytes of each Organization are stored through one interface; choosing where each kind of content is held, per Organization, is not built. |

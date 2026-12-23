@@ -242,6 +242,13 @@ func LaterUnit(c *OrgCall, away func(ctx context.Context) error, record func(ctx
 	c.away, c.record = away, record
 }
 
+// LastLook gives a call that used LaterUnit one more look at the database right before away: look runs in a short read-only unit of the same
+// Organization, module, principal and request, and away starts when it ends. It is for a change outside the database that something may have
+// come to forbid since the first unit read it, such as a rule for the ref that is to be moved. What look finds it keeps for away and record,
+// which decide; an error of look is the answer, and neither of them is run. It does not close the gap, it makes it as small as the step from
+// one to the other.
+func LastLook(c *OrgCall, look func(ctx context.Context, u *work.Unit) error) { c.look = look }
+
 // decodeInput reads the body into the handler's input type; the body has already been checked against the contract.
 func decodeInput[In any](body []byte, hasBody bool) (In, error) {
 	var in In

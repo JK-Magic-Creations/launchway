@@ -72,6 +72,35 @@ function ForceDialog({
   );
 }
 
+/** StopCleanUp stops the steps that run always of a run that was canceled: a second cancel. */
+function StopCleanUp({
+  source,
+  flight,
+  onDone,
+}: {
+  readonly source: PipelineSource;
+  readonly flight: Flight;
+  readonly onDone: () => void;
+}) {
+  const [key] = useState(() => crypto.randomUUID());
+  const action = useAction();
+  const send = () =>
+    action.run(async (signal) => {
+      await source.cancel(flight.id, "", key, signal);
+      onDone();
+    });
+  return (
+    <>
+      {action.error === null ? null : <Failure error={action.error} />}
+      <div className="actions">
+        <Button kind="danger" busy={action.busy} onClick={send}>
+          Stop the clean-up too
+        </Button>
+      </div>
+    </>
+  );
+}
+
 export function RunNotices({
   source,
   flight,
@@ -92,6 +121,9 @@ export function RunNotices({
       {steps.map((s) => (
         <Silent key={s.step} step={s} />
       ))}
+      {mayStop && flight.clean_up !== undefined ? (
+        <StopCleanUp source={source} flight={flight} onDone={onForced} />
+      ) : null}
       {force ? (
         <div className="actions">
           <Button kind="danger" onClick={() => setAsking(true)}>

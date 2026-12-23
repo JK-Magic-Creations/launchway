@@ -115,6 +115,7 @@ flowchart LR
 | Symptom | Cause | Fix |
 |---|---|---|
 | A force push to the default branch is refused. | The default branch refuses force pushes and deletion with no setup. | Push a new commit instead ([GIT-2, GIT-3](../architecture/git/index.md#invariants)). |
+| A push to the default branch is refused, and the words name maintainers and Owners. | Your role is Developer, or you push with a deploy key. | Push another branch and open a pull request, or ask an Owner to open the default branch of this repository ([the default branch](../architecture/git/transport.md#the-default-branch)). |
 | A push of a ref under `refs/launchway/` is refused. | That namespace is the server's own: it alone writes there. | Push another name. The rest of the push is written; with `--atomic` the whole push is refused with a sentence that says so. |
 | An agent's push of a name that is no branch, tag or note is refused. | Agents write `refs/heads/`, `refs/tags/` and `refs/notes/` only. | Push a branch ([GIT-4](../architecture/git/index.md#invariants)). |
 | "This repository has reached its size limit." | The server holds repositories to `-git-max-repository-mib`. | Ask an administrator to raise the limit. Deleting branches or tags does not free room yet: what they held is kept, because pull requests and runs may still name it. |

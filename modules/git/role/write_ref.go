@@ -61,19 +61,25 @@ func (w *writer) target(ctx context.Context, out *gitview.Prepared) (err error) 
 	if out.Commit == "" {
 		return gitview.Missing("there is no branch %q", strings.TrimPrefix(r.Gone, headBranch))
 	}
-	out.Gone = r.Gone
+	out.Drop, out.DropAt = r.Gone, out.Commit
 	return nil
 }
 
-// thereAlready is the answer for a ref to be made that is there: the same request again when it is where it was asked to be, which
-// for a rename is that the old name is gone, and a conflict otherwise.
+// thereAlready is the answer for a ref to be made that is there: the same request again when it is where it was asked to be, and a
+// conflict otherwise. A rename to a name that is there is never answered as made.
 func (w *writer) thereAlready(ctx context.Context, short, at string) (gitview.Prepared, error) {
 	r := w.w.Ref
 	same := false
 	switch {
 	case r.Gone != "":
+		// A rename whose old name is not there was made before, or never could be: either way there is nothing to answer for it.
 		was, err := w.refAt(ctx, r.Gone)
-		same = err == nil && was == ""
+		if err != nil {
+			return gitview.Prepared{}, err
+		}
+		if was == "" {
+			return gitview.Prepared{}, gitview.Missing("there is no branch %q", strings.TrimPrefix(r.Gone, headBranch))
+		}
 	case r.Message == "":
 		want, err := w.commit(ctx, r.From)
 		same = err == nil && want == at
@@ -83,8 +89,6 @@ func (w *writer) thereAlready(ctx context.Context, short, at string) (gitview.Pr
 	}
 	return gitview.Prepared{}, &gitview.Conflict{Branch: short, Tip: at, Detail: fmt.Sprintf("%s is there already. Nothing was written", short)}
 }
-
-const tagRefs = "refs/tags/"
 
 // refAt is the object a ref is at, or empty when there is no such ref.
 func (w *writer) refAt(ctx context.Context, full string) (string, error) {

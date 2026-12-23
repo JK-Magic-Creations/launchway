@@ -96,8 +96,6 @@ type RefWrite struct {
 type Prepared struct {
 	// Ref is the full name of the branch, Old what it must be at (all zeros when the commit makes the branch) and Commit what it moves to.
 	Ref, Old, Commit string
-	// Gone is the branch a rename removes in the same step, which was at Commit.
-	Gone string
 	// Parent is the commit it follows, or empty for the first commit of a repository.
 	Parent string
 	// BaseMoved says the branch had moved since the caller read it, with none of the files of the commit changed.
@@ -106,6 +104,8 @@ type Prepared struct {
 	Repeated bool
 	// Pack is the objects.
 	Pack []byte
+	// Drop is a branch to remove in the same move, by its full name, and DropAt the commit it must be at; empty for none.
+	Drop, DropAt string
 }
 
 // ErrConflict is a commit that was not made because the branch, or a file of the commit, is not what the caller read.

@@ -10,6 +10,7 @@ import (
 	"github.com/jk-magic-creations/launchway-kernel/kernel/clock"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/crypt"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/crypt/keystore"
+	"github.com/jk-magic-creations/launchway-kernel/kernel/crypt/sealer"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/tenancy"
 )
 
@@ -49,6 +50,21 @@ func NewWith(t testing.TB, provider crypt.KeyProvider, c clock.Clock, tune ...fu
 		t.Fatal(err)
 	}
 	return svc
+}
+
+// Sealer is what the kit gives a module that declared the columns, each as its table and its name: for a module's tests, which make their own work
+// and import nothing of the key service.
+func Sealer(t testing.TB, svc *crypt.Service, columns ...[2]string) *sealer.Units {
+	t.Helper()
+	declared := make([]crypt.Column, 0, len(columns))
+	for _, c := range columns {
+		col, err := crypt.SealedColumn(c[0], c[1])
+		if err != nil {
+			t.Fatal(err)
+		}
+		declared = append(declared, col)
+	}
+	return sealer.For(svc, declared...)
 }
 
 // CacheTTL is how long the keys of an Organization are trusted before the store is read again.

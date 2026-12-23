@@ -106,7 +106,7 @@ func (h *Hosting) moveRef(ctx context.Context, call *api.OrgCall, want func(Repo
 		}
 		return RefMadeBody{}, commitProblem(err, CommitFilesBody{})
 	}
-	m := &madeCommit{h: h, b: b, c: c, repo: repo, prepared: p, branch: intentName(p.Ref, p.Gone), who: call.Unit.Actor(), org: call.Unit.Slug(), ref: true}
+	m := &madeCommit{h: h, b: b, c: c, repo: repo, prepared: p, branch: intentName(p.Ref, p.Drop), who: call.Unit.Actor(), org: call.Unit.Slug(), ref: true}
 	if p.Repeated {
 		call.SetStatus(200)
 		return refBody(p), nil

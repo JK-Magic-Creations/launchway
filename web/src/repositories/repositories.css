@@ -349,3 +349,28 @@
   list-style: none;
   overflow-wrap: anywhere;
 }
+
+/* What was said about a pull request: each thread and review stands apart, and a resolved one is folded. */
+.thread {
+  padding-block: var(--sp-2);
+  border-block-start: 1px solid var(--line);
+}
+
+.thread-head {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--sp-2);
+  align-items: center;
+}
+
+.thread-lines {
+  overflow-x: auto;
+  padding: var(--sp-2);
+  background: var(--sheet-2);
+  font-family: var(--mono);
+  font-size: var(--fs-small);
+}
+
+.comment + .comment {
+  margin-block-start: var(--sp-2);
+}

@@ -203,7 +203,7 @@ func TestAQuestionInsideAUnitLeavesNothingInTheMemory(t *testing.T) {
 	}
 }
 
-// A unit that is none, was never begun, has ended or only reads answers nothing: the question is an error, not a no and not a yes.
+// A unit that is none, was never begun or has ended answers nothing: the question is an error, not a no and not a yes.
 func TestAQuestionInsideNoUnitOrOneThatHasEndedIsAnError(t *testing.T) {
 	tw := newTokenWorld(t, "acme")
 	req := api.AuthzRequest{Principal: tw.memberPrincipal(tw.member.ID, entry.ViaSession, uuid.New()), OperationID: "module/git", Method: "UNIT", Permission: "member.read", Safety: "read", Organization: tw.scope.Organization()}
@@ -219,10 +219,27 @@ func TestAQuestionInsideNoUnitOrOneThatHasEndedIsAnError(t *testing.T) {
 	var ended *work.Unit
 	if err := units.Do(asMemberOf(t), tw.scope, true, func(ctx context.Context, u *work.Unit) error {
 		ended = u
-		fails("a unit that only reads", tw.a.svc.AuthorizeIn(ctx, u, req))
+		if err := tw.a.svc.AuthorizeIn(ctx, u, req); err != nil {
+			t.Errorf("a unit that only reads, on the database itself: %v", err)
+		}
 		return nil
 	}); err != nil {
 		t.Fatal(err)
 	}
 	fails("a unit that has ended", tw.a.svc.AuthorizeIn(t.Context(), ended, req))
+}
+
+// On a copy that follows the database, and where the database does not say what it is, a question inside a unit that only reads fails: what
+// has ended may still stand there.
+func TestAQuestionOnACopyOfTheDatabaseIsAnError(t *testing.T) {
+	silent := errors.New("no answer")
+	if err := access.NotACopyForTest(true, nil); err == nil || errors.Is(err, api.ErrDenied) {
+		t.Errorf("a copy: %v, want an error that is no refusal", err)
+	}
+	if err := access.NotACopyForTest(false, silent); !errors.Is(err, silent) {
+		t.Errorf("a database that does not say: %v", err)
+	}
+	if err := access.NotACopyForTest(false, nil); err != nil {
+		t.Errorf("the database itself: %v", err)
+	}
 }

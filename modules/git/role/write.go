@@ -62,29 +62,7 @@ func (s *Server) PrepareWrite(ctx context.Context, c gitview.Caller, w gitview.W
 	if err != nil {
 		return gitview.Prepared{}, err
 	}
-	leave, err := s.writes.acquire(ctx, c.Organization.String(), 0, nil)
-	if err != nil {
-		return gitview.Prepared{}, slotError(err)
-	}
-	defer leave()
-	within, end := context.WithTimeout(ctx, s.prepareTime)
-	defer end()
-	var out gitview.Prepared
-	err = s.read(within, c, func(ctx context.Context, r reader) (rerr error) {
-		area, aerr := s.storage.newWorkArea(w)
-		if aerr != nil {
-			return aerr
-		}
-		defer func() { rerr = errors.Join(rerr, area.remove()) }()
-		wr := &writer{reader: r, w: w, area: area}
-		out, rerr = wr.prepare(ctx)
-		return rerr
-	})
-	if err != nil && ctx.Err() == nil && (within.Err() != nil || errors.Is(err, context.DeadlineExceeded)) {
-		s.log.Warn("a commit of files took too long to put together", "organization", c.Organization, "repository", c.Repository, "error", err)
-		return gitview.Prepared{}, gitview.ErrBusy
-	}
-	return out, err
+	return s.prepared(ctx, c, w, func(ctx context.Context, wr *writer) (gitview.Prepared, error) { return wr.prepare(ctx) })
 }
 
 func (w *writer) prepare(ctx context.Context) (gitview.Prepared, error) {
@@ -356,9 +334,17 @@ func (w *writer) took(ctx context.Context, want map[string]treeEntry) error {
 
 // pack is the objects of the commit that its parent does not have.
 func (w *writer) pack(ctx context.Context, commit string) ([]byte, error) {
+	if w.parent == "" {
+		return w.packWithout(ctx, commit)
+	}
+	return w.packWithout(ctx, commit, w.parent)
+}
+
+// packWithout is the objects of a commit that none of the others has.
+func (w *writer) packWithout(ctx context.Context, commit string, others ...string) ([]byte, error) {
 	in := commit + "\n"
-	if w.parent != "" {
-		in += "^" + w.parent + "\n"
+	for _, o := range others {
+		in += "^" + o + "\n"
 	}
 	return w.packOf(ctx, in)
 }
@@ -487,15 +473,6 @@ func (s *Server) PublishWrite(ctx context.Context, c gitview.Caller, p gitview.P
 	return s.publish(ctx, k, l, p)
 }
 
-// publishedRefs are the moves of what was prepared: one, and for a rename the deletion of the old name too.
-func publishedRefs(p gitview.Prepared) []RefUpdate {
-	out := []RefUpdate{{Ref: p.Ref, Old: p.Old, New: p.Commit}}
-	if p.Gone != "" {
-		out = append(out, RefUpdate{Ref: p.Gone, Old: p.Commit, New: strings.Repeat("0", len(p.Commit))})
-	}
-	return out
-}
-
 // leaseError is why a repository could not be held, in the words of a read.
 func leaseError(err error) error {
 	switch {
@@ -508,14 +485,13 @@ func leaseError(err error) error {
 }
 
 func (s *Server) publish(ctx context.Context, k *call, l *lease, p gitview.Prepared) (gitview.Published, error) {
-	update := RefUpdate{Ref: p.Ref, Old: p.Old, New: p.Commit}
 	format := l.state.format.object
-	if !validRefName(p.Ref) || p.Gone != "" && !validRefName(p.Gone) || !validObjectID(p.Old, format) || !validObjectID(p.Commit, format) {
-		return gitview.Published{}, gitview.Invalid("that is not a commit made for this repository")
+	updates, err := movesOf(p, format)
+	if err != nil {
+		return gitview.Published{}, err
 	}
-	updates := publishedRefs(p)
 	push := Push{Organization: k.req.org, Repository: k.req.repo, Caller: k.caller, Updates: updates}
-	err := s.bounded(ctx, "git gate", func(ctx context.Context) error { return s.judgePush(ctx, k, push) })
+	err = s.bounded(ctx, "git gate", func(ctx context.Context) error { return s.judgePush(ctx, k, push) })
 	var refusal *Refusal
 	if errors.As(err, &refusal) {
 		k.outcome = OutcomeRefused
@@ -537,11 +513,7 @@ func (s *Server) publish(ctx context.Context, k *call, l *lease, p gitview.Prepa
 	}
 	life, end := context.WithTimeout(withRequestValues(s.life, ctx), publishTime)
 	defer end()
-	req := pushRequest{format: format, updates: push.Updates, reportStatus: true, capabilities: []string{"report-status", "object-format=" + string(format)}}
-	if len(updates) > 1 {
-		req.atomic = true
-		req.capabilities = append(req.capabilities, "atomic")
-	}
+	req := pushRequest{format: format, updates: push.Updates, reportStatus: true, capabilities: []string{"report-status", "atomic", "object-format=" + string(format)}}
 	rep := newReport(false)
 	var stderr bytes.Buffer
 	in := io.MultiReader(bytes.NewReader(req.encode()), bytes.NewReader(p.Pack))
@@ -550,17 +522,31 @@ func (s *Server) publish(ctx context.Context, k *call, l *lease, p gitview.Prepa
 	k.push = res.State
 	s.lasts.forgetRepo(k.req.org.String() + "/" + k.req.repo.String())
 	switch {
-	case !slices.ContainsFunc(updates, func(u RefUpdate) bool { return !slices.Contains(res.Updates, u) }):
+	case len(res.Updates) == len(updates):
 		k.outcome = OutcomeOK
 		changed := s.changedPaths(life, l.path, res.Updates)[p.Ref]
 		return gitview.Published{Changed: changed.Paths, ChangedKnown: changed.Known}, nil
-	case slices.Contains(res.Refused, update):
+	case len(res.Refused) > 0: // both moves or none: the push is atomic
 		k.outcome = OutcomeRefsRefused
 		return gitview.Published{}, s.refusedWrite(life, l.path, p, rep)
 	}
 	k.outcome = OutcomeUnknown
 	s.log.Error("a commit of files ended with no report", "organization", k.req.org, "repository", k.req.repo, "error", runErr, "stderr", stderr.String())
 	return gitview.Published{}, gitview.ErrUnknown
+}
+
+// movesOf are the moves of the refs that a prepared commit is published with: the branch it goes to, and the one that is removed with it.
+func movesOf(p gitview.Prepared, format objectFormat) ([]RefUpdate, error) {
+	out := []RefUpdate{{Ref: p.Ref, Old: p.Old, New: p.Commit}}
+	if p.Drop != "" {
+		out = append(out, RefUpdate{Ref: p.Drop, Old: p.DropAt, New: strings.Repeat("0", format.hexLen())})
+	}
+	for _, u := range out {
+		if !validRefName(u.Ref) || !validObjectID(u.Old, format) || !validObjectID(u.New, format) {
+			return nil, gitview.Invalid("that is not a commit made for this repository")
+		}
+	}
+	return out, nil
 }
 
 // reportWriter gives a report what Git writes.
@@ -582,6 +568,16 @@ func (s *Server) refusedWrite(ctx context.Context, path string, p gitview.Prepar
 	tip := tipIn(out.String(), p.Ref)
 	if tip != p.Old && (tip != "" || !isZeroID(p.Old)) {
 		return &gitview.Conflict{Branch: branch, Tip: tip, Detail: branch + " moved while the commit was made. Nothing was written; send it again"}
+	}
+	if p.Drop != "" && rep.why[p.Drop] != "" {
+		out.Reset()
+		if err = s.storage.run(ctx, gitCommand{repo: path, gitDir: path, args: readTip(p.Drop)}, &out, &bytes.Buffer{}); err != nil {
+			return err
+		}
+		if at := tipIn(out.String(), p.Drop); at != p.DropAt {
+			gone := strings.TrimPrefix(p.Drop, headBranch)
+			return &gitview.Conflict{Branch: gone, Tip: at, Detail: gone + " moved while the commit was made. Nothing was written"}
+		}
 	}
 	why := rep.why[p.Ref]
 	if rep.unpack != "ok" {

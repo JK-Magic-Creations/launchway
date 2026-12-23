@@ -31,11 +31,31 @@ x-launchway-permissions:
     held: organization
     roles: [owner]
   git.push:
-    description: "Lets a member push to the Organization's repositories over the Git transport. An API token of a member who holds it carries it; a caller who does not is refused as if the repository were not there."
+    description: "Lets a member push to the Organization's repositories over the Git transport and commit to them from the browser, as far as the rules of their refs allow; the default branch asks for git.push_default as well. An API token of a member who holds it carries it; a caller who does not is refused as if the repository were not there."
+    held: organization
+    roles: [developer, maintainer, owner]
+  git.push_default:
+    description: "Lets a member who may push move, make and delete the default branch of a repository, and choose which branch is the default one. The secrets of a repository's pipelines are given to runs of its default branch, so whoever may push there can use them. An Owner can open the default branch of a repository to everyone who may push."
+    held: organization
+    roles: [maintainer, owner]
+  git.default_branch:
+    description: "Lets a member set who may push to the default branch of a repository: maintainers and Owners, or everyone who may push."
     held: organization
     roles: [owner]
   git.pull_write:
     description: "Lets a member open pull requests in the Organization's repositories, and change, close and reopen them."
+    held: organization
+    roles: [developer, maintainer, owner]
+  git.pull_unask:
+    description: "Lets a member take somebody off the list of those asked for a review. An agent takes nobody off it."
+    held: organization
+    roles: [developer, maintainer, owner]
+  git.merge:
+    description: "Lets a member merge pull requests in the Organization's repositories, as far as the reviews and the rules of the target branch allow. The default branch, and a ref that may use secrets, asks for git.push_default besides, or for the approval of somebody who holds it. An agent merges nothing."
+    held: organization
+    roles: [developer, maintainer, owner]
+  git.review:
+    description: "Lets a member review pull requests in the Organization's repositories: comment on them, approve them and ask for changes. An agent or a service account that holds it only comments."
     held: organization
     roles: [developer, maintainer, owner]
 paths:
@@ -98,6 +118,7 @@ paths:
                     name: payments
                     visibility: private
                     default_branch: main
+                    default_branch_push: restricted
                     git_server: 0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a7f
                     archived: false
                     created_at: "2026-01-02T03:04:05Z"
@@ -149,6 +170,7 @@ paths:
                 name: payments
                 visibility: private
                 default_branch: main
+                default_branch_push: restricted
                 git_server: 0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a7f
                 archived: false
                 created_at: "2026-01-02T03:04:05Z"
@@ -193,6 +215,7 @@ paths:
                 name: payments
                 visibility: private
                 default_branch: main
+                default_branch_push: restricted
                 git_server: 0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a7f
                 archived: false
                 created_at: "2026-01-02T03:04:05Z"
@@ -206,7 +229,7 @@ paths:
     patch:
       operationId: gitUpdateRepository
       summary: Change a repository
-      description: "Changes the name, default branch or archived mark of a live repository, when If-Match holds the ETag of the version that was read. Each change is its own entry in the ledger; a change to the values it has changes nothing. After a rename the old name keeps leading reads to the repository, and no other repository may take it, until it is released (gitReleaseOldName) or ends after the days the installation sets. A change addressed by an old name is refused (conflict) with the current name, so a change never lands on a repository its sender did not mean. Another default branch decides which branch the secrets of pipelines may be used on, so it needs a passkey of the last five minutes (step_up_required); a token and a sign-in through an identity provider are not enough. The other changes need none. The visibility is not changed here but by gitSetRepositoryVisibility. If-Match: * skips the version check."
+      description: "Changes the name, default branch or archived mark of a live repository (another default branch asks for git.push_default as well), when If-Match holds the ETag of the version that was read. Each change is its own entry in the ledger; a change to the values it has changes nothing. After a rename the old name keeps leading reads to the repository, and no other repository may take it, until it is released (gitReleaseOldName) or ends after the days the installation sets. A change addressed by an old name is refused (conflict) with the current name, so a change never lands on a repository its sender did not mean. Another default branch decides which branch the secrets of pipelines may be used on, so it needs a passkey of the last five minutes (step_up_required); a token and a sign-in through an identity provider are not enough. The other changes need none. The visibility is not changed here but by gitSetRepositoryVisibility. If-Match: * skips the version check."
       tags: [git]
       x-launchway-class: default
       x-launchway-scope: organization
@@ -245,6 +268,7 @@ paths:
                 name: billing
                 visibility: private
                 default_branch: main
+                default_branch_push: restricted
                 git_server: 0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a7f
                 archived: true
                 created_at: "2026-01-02T03:04:05Z"
@@ -295,6 +319,7 @@ paths:
                 name: payments
                 visibility: private
                 default_branch: main
+                default_branch_push: restricted
                 git_server: 0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a7f
                 archived: false
                 created_at: "2026-01-02T03:04:05Z"
@@ -352,6 +377,7 @@ paths:
                 name: payments
                 visibility: private
                 default_branch: main
+                default_branch_push: restricted
                 git_server: 0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a7f
                 archived: false
                 created_at: "2026-01-02T03:04:05Z"
@@ -406,10 +432,72 @@ paths:
                 name: payments
                 visibility: private
                 default_branch: main
+                default_branch_push: restricted
                 git_server: 0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a7f
                 archived: false
                 created_at: "2026-01-02T03:04:05Z"
                 updated_at: "2026-01-03T03:04:05Z"
+        "403":
+          $ref: "#/components/responses/Suspended"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "412":
+          $ref: "#/components/responses/PreconditionFailed"
+        "422":
+          $ref: "#/components/responses/Unprocessable"
+        "428":
+          $ref: "#/components/responses/PreconditionRequired"
+  /v1/organizations/{organization}/git/repositories/{repository}/default-branch-push:
+    put:
+      operationId: gitSetDefaultBranchPush
+      summary: Set who may push to the default branch
+      description: "Opens the default branch of a live repository to everyone who may push, or restricts it to maintainers and Owners again, when If-Match holds the ETag of the version that was read. Every repository is made restricted. The secrets of a repository's pipelines are given to runs of its default branch, so whoever may push there can use them: the change needs a permission of its own (git.default_branch), held by Owners, and a passkey assertion of the last five minutes (a sign-in through an identity provider is not enough), and is recorded on the repository. It is restricted again when another branch becomes the default one. The rules of its refs hold besides, and so do the refs that a pipeline names for its secrets. Send an Idempotency-Key to make a retry safe."
+      tags: [git]
+      x-launchway-class: default
+      x-launchway-scope: organization
+      x-launchway-auth: required
+      x-launchway-permission: git.default_branch
+      x-launchway-idempotency: optional
+      x-launchway-concurrency: etag
+      x-launchway-safety: decision
+      x-launchway-records: [git.default_branch_push_changed]
+      x-launchway-step-up: 300
+      x-launchway-error-codes: [step_up_required, conflict, unprocessable, precondition_failed, precondition_required, organization_suspended, idempotency_key_reuse, not_found]
+      parameters:
+        - $ref: "#/components/parameters/CSRFWithSession"
+        - $ref: "#/components/parameters/Organization"
+        - $ref: "#/components/parameters/GitRepositoryName"
+        - $ref: "#/components/parameters/IfMatch"
+        - $ref: "#/components/parameters/IdempotencyKey"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/GitDefaultBranchPush"
+            example:
+              push: open
+      responses:
+        "200":
+          description: The repository as it is now.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/GitRepository"
+              example:
+                id: 0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a70
+                name: payments
+                visibility: private
+                default_branch: main
+                default_branch_push: open
+                git_server: 0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a7f
+                archived: false
+                created_at: "2026-01-02T03:04:05Z"
+                updated_at: "2026-01-03T03:04:05Z"
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
         "403":
           $ref: "#/components/responses/Suspended"
         "404":
@@ -464,6 +552,7 @@ paths:
                 name: payments
                 visibility: internal
                 default_branch: main
+                default_branch_push: restricted
                 git_server: 0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a7f
                 archived: false
                 created_at: "2026-01-02T03:04:05Z"
@@ -531,6 +620,7 @@ paths:
                     name: payments
                     visibility: private
                     default_branch: main
+                    default_branch_push: restricted
                     git_server: 0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a7f
                     archived: false
                     created_at: "2026-01-02T03:04:05Z"
@@ -583,6 +673,7 @@ paths:
                 name: payments-old
                 visibility: private
                 default_branch: main
+                default_branch_push: restricted
                 git_server: 0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a7f
                 archived: false
                 created_at: "2026-01-02T03:04:05Z"
@@ -2320,6 +2411,11 @@ paths:
                     allow_create: true
                     creators: []
                     bypass: []
+                    approvals:
+                      fresh_only: false
+                      not_by_author: false
+                      not_by_pusher: false
+                      required: 0
                     default: false
                     created_at: "2026-01-02T03:04:05Z"
 
@@ -2330,7 +2426,7 @@ paths:
     post:
       operationId: gitCreateRefRule
       summary: Make a rule of refs of a repository
-      description: "Makes a rule of a repository. The pattern names full refs: a star stands for any characters inside one name, two stars for any across names, and the pattern covers the whole name. A rule of a repository only adds to the Organization rules: a ref is held to the strictest of every rule that covers it. Those who may bypass are named by id, with a reason that is recorded each time a bypass is used. A rule that asks for a linear history or signed commits is refused: they are not available yet. The server makes no merge of its own yet, so a rule that forbids direct pushes keeps its refs still for everyone but those who may bypass it. It needs a passkey assertion of the last five minutes (a sign-in through an identity provider is not enough). Send an Idempotency-Key to make a retry safe."
+      description: "Makes a rule of a repository. The pattern names full refs: a star stands for any characters inside one name, two stars for any across names, and the pattern covers the whole name. A rule of a repository only adds to the Organization rules: a ref is held to the strictest of every rule that covers it. Those who may bypass are named by id, with a reason that is recorded each time a bypass is used. A rule that asks for a linear history or signed commits is refused: they are not available yet. A rule that forbids direct pushes leaves the merge of a pull request as the way to move its branches (gitMergePullRequest), but for those who may bypass it. It needs a passkey assertion of the last five minutes (a sign-in through an identity provider is not enough). Send an Idempotency-Key to make a retry safe."
       tags: [git]
       x-launchway-class: default
       x-launchway-scope: organization
@@ -2379,6 +2475,11 @@ paths:
                 allow_create: true
                 creators: []
                 bypass: []
+                approvals:
+                  fresh_only: false
+                  not_by_author: false
+                  not_by_pusher: false
+                  required: 0
                 default: false
                 created_at: "2026-01-02T03:04:05Z"
         "401":
@@ -2426,6 +2527,11 @@ paths:
                 allow_create: true
                 creators: []
                 bypass: []
+                approvals:
+                  fresh_only: false
+                  not_by_author: false
+                  not_by_pusher: false
+                  required: 0
                 default: false
                 created_at: "2026-01-02T03:04:05Z"
         "404":
@@ -2483,6 +2589,11 @@ paths:
                 allow_create: true
                 creators: []
                 bypass: []
+                approvals:
+                  fresh_only: false
+                  not_by_author: false
+                  not_by_pusher: false
+                  required: 0
                 default: false
                 created_at: "2026-01-02T03:04:05Z"
         "401":
@@ -2575,6 +2686,11 @@ paths:
                     allow_create: true
                     creators: []
                     bypass: []
+                    approvals:
+                      fresh_only: false
+                      not_by_author: false
+                      not_by_pusher: false
+                      required: 0
                     default: false
                     created_at: "2026-01-02T03:04:05Z"
 
@@ -2637,6 +2753,11 @@ paths:
                     allow_create: true
                     creators: []
                     bypass: []
+                    approvals:
+                      fresh_only: false
+                      not_by_author: false
+                      not_by_pusher: false
+                      required: 0
                     default: false
                     created_at: "2026-01-02T03:04:05Z"
 
@@ -2647,7 +2768,7 @@ paths:
     post:
       operationId: gitCreateOrgRefRule
       summary: Make a rule of refs of the Organization
-      description: "Makes a rule of the Organization. The pattern names full refs: a star stands for any characters inside one name, two stars for any across names, and the pattern covers the whole name. A rule of a repository only adds to the Organization rules: a ref is held to the strictest of every rule that covers it. Those who may bypass are named by id, with a reason that is recorded each time a bypass is used. A rule that asks for a linear history or signed commits is refused: they are not available yet. The server makes no merge of its own yet, so a rule that forbids direct pushes keeps its refs still for everyone but those who may bypass it. It needs a passkey assertion of the last five minutes (a sign-in through an identity provider is not enough). Send an Idempotency-Key to make a retry safe."
+      description: "Makes a rule of the Organization. The pattern names full refs: a star stands for any characters inside one name, two stars for any across names, and the pattern covers the whole name. A rule of a repository only adds to the Organization rules: a ref is held to the strictest of every rule that covers it. Those who may bypass are named by id, with a reason that is recorded each time a bypass is used. A rule that asks for a linear history or signed commits is refused: they are not available yet. A rule that forbids direct pushes leaves the merge of a pull request as the way to move its branches (gitMergePullRequest), but for those who may bypass it. It needs a passkey assertion of the last five minutes (a sign-in through an identity provider is not enough). Send an Idempotency-Key to make a retry safe."
       tags: [git]
       x-launchway-class: default
       x-launchway-scope: organization
@@ -2695,6 +2816,11 @@ paths:
                 allow_create: true
                 creators: []
                 bypass: []
+                approvals:
+                  fresh_only: false
+                  not_by_author: false
+                  not_by_pusher: false
+                  required: 0
                 default: false
                 created_at: "2026-01-02T03:04:05Z"
         "401":
@@ -2741,6 +2867,11 @@ paths:
                 allow_create: true
                 creators: []
                 bypass: []
+                approvals:
+                  fresh_only: false
+                  not_by_author: false
+                  not_by_pusher: false
+                  required: 0
                 default: false
                 created_at: "2026-01-02T03:04:05Z"
         "404":
@@ -2797,6 +2928,11 @@ paths:
                 allow_create: true
                 creators: []
                 bypass: []
+                approvals:
+                  fresh_only: false
+                  not_by_author: false
+                  not_by_pusher: false
+                  required: 0
                 default: false
                 created_at: "2026-01-02T03:04:05Z"
         "401":
@@ -3250,6 +3386,972 @@ paths:
           $ref: "#/components/responses/Unprocessable"
         "428":
           $ref: "#/components/responses/PreconditionRequired"
+  /v1/organizations/{organization}/git/repositories/{repository}/pulls/{number}/mergeability:
+    get:
+      operationId: gitGetPullMergeability
+      summary: Ask whether a pull request can be merged
+      description: "Says whether a pull request can be merged now, for the commits it is at, and names each reason why not, in words and with whose turn it is: the author's, the reviewers' or the server's. The merge is tried in Git without changing anything, so conflicts are named by file. The reviews, the rules of the target branch and who may move that branch are read as the merge itself reads them. The results of pipelines are not looked at yet (checks_judged is false): a pull request that can be merged is not one whose checks passed. can_merge says besides that the caller may merge it."
+      tags: [git]
+      x-launchway-class: default
+      x-launchway-scope: organization
+      x-launchway-auth: required
+      x-launchway-bearer: true
+      x-launchway-permission: git.read
+      x-launchway-idempotency: none
+      x-launchway-concurrency: none
+      x-launchway-safety: read
+      x-launchway-error-codes: [not_found, unprocessable, unavailable]
+      parameters:
+        - $ref: "#/components/parameters/Organization"
+        - $ref: "#/components/parameters/GitRepositoryName"
+        - $ref: "#/components/parameters/GitPullNumber"
+      responses:
+        "200":
+          description: Whether it can be merged, and why not.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/GitPullMergeability"
+              example:
+                head: 0123456789abcdef0123456789abcdef01234567
+                base: 89abcdef0123456789abcdef0123456789abcdef
+                state: waiting
+                can_merge: false
+                blockers:
+                  - code: approvals
+                    text: it needs 1 approval that counts, and has 0
+                    whose: reviewers
+                conflicts: []
+                conflicts_more: false
+                checks_judged: false
+                checks_text: "Pipeline results are not looked at: this server does not hold a merge to them yet, so nothing here says that they passed."
+                methods: [merge, squash, rebase]
+                default_method: merge
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "422":
+          $ref: "#/components/responses/Unprocessable"
+        "503":
+          $ref: "#/components/responses/Unavailable"
+  /v1/organizations/{organization}/git/repositories/{repository}/pulls/{number}/merge:
+    put:
+      operationId: gitMergePullRequest
+      summary: Merge a pull request
+      description: "Merges a pull request at the commit that was read: head names it, and when the pull request is at another commit by then nothing is merged (conflict), so nobody merges code they did not see. merge makes a commit with both histories, squash one commit with the changes of all, and rebase the commits again on the target, each with its author, its date and its message. The commit of a merge or a squash is by the one who merges, and a squash names the authors of the commits. A draft, a title that says work in progress, conflicts, a request for changes, too few approvals and every rule of the target branch hold it back, and the answer says which; a rule that takes no direct push takes a merge. Only maintainers and Owners move the default branch and the refs that may use secrets: anyone else merges into them once one of those approved this very commit, who is neither its author nor anyone who pushed it. The results of pipelines are not looked at yet (checks_judged is false). A push that reaches the target meanwhile is never lost: nothing is merged, and the merge can be sent again. delete_branch removes the source branch in the same move, unless it is the default branch, a rule keeps it or another pull request needs it: branch_kept then says why, and the merge is made. An agent may not merge. A second request for a pull request that is merged is refused (conflict) and changes nothing, so it takes no Idempotency-Key."
+      tags: [git]
+      x-launchway-class: bulk
+      x-launchway-scope: organization
+      x-launchway-auth: required
+      x-launchway-bearer: true
+      x-launchway-permission: git.merge
+      x-launchway-idempotency: none
+      x-launchway-concurrency: none
+      x-launchway-safety: decision
+      x-launchway-records: [git.pull_merged, git.push_ref_updated, git.ref_rule_bypassed, git.push_refused]
+      x-launchway-error-codes: [conflict, unprocessable, forbidden, unavailable, organization_suspended, not_found]
+      parameters:
+        - $ref: "#/components/parameters/CSRFWithSession"
+        - $ref: "#/components/parameters/Organization"
+        - $ref: "#/components/parameters/GitRepositoryName"
+        - $ref: "#/components/parameters/GitPullNumber"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/GitPullMerge"
+            example:
+              head: 0123456789abcdef0123456789abcdef01234567
+              method: squash
+              delete_branch: true
+      responses:
+        "200":
+          description: The pull request, merged.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/GitPullMerged"
+              example:
+                pull_request:
+                  id: 0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4b01
+                  number: 7
+                  title: Add the retry budget
+                  body: Adds a budget so a retry cannot run forever.
+                  state: merged
+                  draft: false
+                  source_branch: retry-budget
+                  target_branch: main
+                  head: 0123456789abcdef0123456789abcdef01234567
+                  base: 89abcdef0123456789abcdef0123456789abcdef
+                  merge_base: 89abcdef0123456789abcdef0123456789abcdef
+                  merge_commit: 456789abcdef0123456789abcdef0123456789ab
+                  merge_method: squash
+                  merged_by: 0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a61
+                  author: 0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a60
+                  author_kind: person
+                  revisions: 1
+                  created_at: "2026-01-02T03:04:05Z"
+                  updated_at: "2026-01-02T03:04:05Z"
+                  merged_at: "2026-01-02T03:04:05Z"
+                commit: 456789abcdef0123456789abcdef0123456789ab
+                branch_deleted: true
+                checks_judged: false
+                checks_text: "Pipeline results are not looked at: this server does not hold a merge to them yet, so nothing here says that they passed."
+        "403":
+          $ref: "#/components/responses/Suspended"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "422":
+          $ref: "#/components/responses/Unprocessable"
+        "503":
+          $ref: "#/components/responses/Unavailable"
+  /v1/organizations/{organization}/git/repositories/{repository}/pulls/{number}/reviews:
+    get:
+      operationId: gitListPullReviews
+      summary: List the reviews of a pull request
+      description: "A page of the reviews of a pull request, oldest first, with what each said, the commit it is of and whether that is the commit the pull request is at. A dismissed review is listed, with who dismissed it and why."
+      tags: [git]
+      x-launchway-class: default
+      x-launchway-scope: organization
+      x-launchway-auth: required
+      x-launchway-bearer: true
+      x-launchway-permission: git.read
+      x-launchway-idempotency: none
+      x-launchway-concurrency: none
+      x-launchway-safety: read
+      x-launchway-error-codes: [invalid_cursor, not_found]
+      x-launchway-list:
+        sorts: [seq]
+        default-sort: seq
+        default-limit: 50
+        max-limit: 50
+      parameters:
+        - $ref: "#/components/parameters/Organization"
+        - $ref: "#/components/parameters/GitRepositoryName"
+        - $ref: "#/components/parameters/GitPullNumber"
+        - $ref: "#/components/parameters/Cursor"
+        - name: limit
+          in: query
+          required: false
+          description: The most reviews a page holds.
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 50
+        - name: sort
+          in: query
+          required: false
+          description: The order of the list.
+          schema:
+            type: string
+            enum: [seq]
+      responses:
+        "200":
+          description: The reviews.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/GitPullReviews"
+              example:
+                items:
+                  - id: 0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4c01
+                    seq: 1
+                    verdict: approve
+                    body: Reads well.
+                    revision: 2
+                    head: 0123456789abcdef0123456789abcdef01234567
+                    for_head: true
+                    reviewer: 0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a61
+                    reviewer_kind: person
+                    created_at: "2026-01-02T03:04:05Z"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "404":
+          $ref: "#/components/responses/NotFound"
+    post:
+      operationId: gitReviewPullRequest
+      summary: Review a pull request
+      description: "Approves a pull request, asks for changes or comments, at the commit that was read: head names it, and when the pull request is at another commit by then the review is refused (conflict), so no one approves code they did not see. Only a person approves or asks for changes; an agent or a service account comments, and its review is marked as one. A later decision of the same reviewer takes the place of the earlier one, and a comment leaves it. Whether an approval counts, by the rules of the target branch, is in gitGetPullReviewStanding."
+      tags: [git]
+      x-launchway-class: default
+      x-launchway-scope: organization
+      x-launchway-auth: required
+      x-launchway-bearer: true
+      x-launchway-permission: git.review
+      x-launchway-idempotency: optional
+      x-launchway-concurrency: none
+      x-launchway-safety: decision
+      x-launchway-records: [git.pull_reviewed]
+      x-launchway-error-codes: [conflict, unprocessable, forbidden, organization_suspended, idempotency_key_reuse, not_found]
+      parameters:
+        - $ref: "#/components/parameters/CSRFWithSession"
+        - $ref: "#/components/parameters/Organization"
+        - $ref: "#/components/parameters/GitRepositoryName"
+        - $ref: "#/components/parameters/GitPullNumber"
+        - $ref: "#/components/parameters/IdempotencyKey"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/GitNewPullReview"
+            example:
+              verdict: approve
+              head: 0123456789abcdef0123456789abcdef01234567
+              body: Reads well.
+      responses:
+        "201":
+          description: The review.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/GitPullReview"
+              example:
+                id: 0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4c01
+                seq: 1
+                verdict: approve
+                body: Reads well.
+                revision: 2
+                head: 0123456789abcdef0123456789abcdef01234567
+                for_head: true
+                reviewer: 0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a61
+                reviewer_kind: person
+                created_at: "2026-01-02T03:04:05Z"
+        "403":
+          $ref: "#/components/responses/Suspended"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "422":
+          $ref: "#/components/responses/Unprocessable"
+  /v1/organizations/{organization}/git/repositories/{repository}/pulls/{number}/reviews/{review}/dismiss:
+    post:
+      operationId: gitDismissPullReview
+      summary: Dismiss a review
+      description: "Takes the weight from a review: it is still listed, with who dismissed it and the reason, and counts for nothing. A reviewer may take back their own; for the review of someone else it takes a maintainer (git.admin), so the author of a change cannot clear the way for it."
+      tags: [git]
+      x-launchway-class: default
+      x-launchway-scope: organization
+      x-launchway-auth: required
+      x-launchway-bearer: true
+      x-launchway-permission: git.review
+      x-launchway-idempotency: optional
+      x-launchway-concurrency: none
+      x-launchway-safety: decision
+      x-launchway-records: [git.pull_review_dismissed]
+      x-launchway-error-codes: [conflict, unprocessable, forbidden, organization_suspended, idempotency_key_reuse, not_found]
+      parameters:
+        - $ref: "#/components/parameters/CSRFWithSession"
+        - $ref: "#/components/parameters/Organization"
+        - $ref: "#/components/parameters/GitRepositoryName"
+        - $ref: "#/components/parameters/GitPullNumber"
+        - $ref: "#/components/parameters/GitPullReviewID"
+        - $ref: "#/components/parameters/IdempotencyKey"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/GitPullReviewDismissal"
+            example:
+              reason: The question was answered in the design note.
+      responses:
+        "200":
+          description: The review, dismissed.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/GitPullReview"
+              example:
+                id: 0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4c01
+                seq: 1
+                verdict: approve
+                body: Reads well.
+                revision: 2
+                head: 0123456789abcdef0123456789abcdef01234567
+                for_head: true
+                reviewer: 0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a61
+                reviewer_kind: person
+                created_at: "2026-01-02T03:04:05Z"
+                dismissed:
+                  by: 0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a60
+                  at: "2026-01-02T04:04:05Z"
+                  reason: The question was answered in the design note.
+        "403":
+          $ref: "#/components/responses/Suspended"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "422":
+          $ref: "#/components/responses/Unprocessable"
+  /v1/organizations/{organization}/git/repositories/{repository}/pulls/{number}/review-standing:
+    get:
+      operationId: gitGetPullReviewStanding
+      summary: See what the reviewers say now
+      description: "The last decision of each reviewer, whether it is of the commit the pull request is at (for_head), and whether it counts by the rules of the target branch, with why not: stale (given for an earlier commit), author, pusher, or no_longer_a_reviewer. Who was asked for a review and has not given one is in asked. Whatever gives something out for an approval, such as a secret or a deployment, takes only one with for_head true."
+      tags: [git]
+      x-launchway-class: default
+      x-launchway-scope: organization
+      x-launchway-auth: required
+      x-launchway-bearer: true
+      x-launchway-permission: git.read
+      x-launchway-idempotency: none
+      x-launchway-concurrency: none
+      x-launchway-safety: read
+      x-launchway-error-codes: [not_found]
+      parameters:
+        - $ref: "#/components/parameters/Organization"
+        - $ref: "#/components/parameters/GitRepositoryName"
+        - $ref: "#/components/parameters/GitPullNumber"
+      responses:
+        "200":
+          description: What the reviewers say.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/GitPullReviewStanding"
+              example:
+                head: 0123456789abcdef0123456789abcdef01234567
+                approvals: 1
+                changes_requested: 0
+                rule:
+                  fresh_only: true
+                  not_by_author: true
+                  not_by_pusher: false
+                  required: 0
+                standing:
+                  - review: 0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4c01
+                    reviewer: 0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a61
+                    reviewer_kind: person
+                    verdict: approve
+                    head: 0123456789abcdef0123456789abcdef01234567
+                    for_head: true
+                    counts: true
+                    created_at: "2026-01-02T03:04:05Z"
+                asked:
+                  - reviewer: 0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a62
+                    asked_by: 0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a60
+                    asked_at: "2026-01-02T03:04:05Z"
+        "404":
+          $ref: "#/components/responses/NotFound"
+  /v1/organizations/{organization}/git/repositories/{repository}/pulls/{number}/reviewers/{reviewer}:
+    put:
+      operationId: gitAskPullReviewer
+      summary: Ask a member for a review
+      description: "Asks a member who may review for a review of an open pull request. A review they give takes them off the list, and they can be asked again. The one who opened the pull request is not asked to review their own work. Asking someone who is asked already changes nothing."
+      tags: [git]
+      x-launchway-class: default
+      x-launchway-scope: organization
+      x-launchway-auth: required
+      x-launchway-bearer: true
+      x-launchway-permission: git.pull_write
+      x-launchway-idempotency: optional
+      x-launchway-concurrency: none
+      x-launchway-safety: change
+      x-launchway-records: [git.pull_review_asked]
+      x-launchway-error-codes: [conflict, unprocessable, organization_suspended, idempotency_key_reuse, not_found]
+      parameters:
+        - $ref: "#/components/parameters/CSRFWithSession"
+        - $ref: "#/components/parameters/Organization"
+        - $ref: "#/components/parameters/GitRepositoryName"
+        - $ref: "#/components/parameters/GitPullNumber"
+        - $ref: "#/components/parameters/GitPullReviewer"
+        - $ref: "#/components/parameters/IdempotencyKey"
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+            example: {}
+      responses:
+        "200":
+          description: What the reviewers say, and who is asked.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/GitPullReviewStanding"
+              example:
+                head: 0123456789abcdef0123456789abcdef01234567
+                approvals: 1
+                changes_requested: 0
+                rule:
+                  fresh_only: true
+                  not_by_author: true
+                  not_by_pusher: false
+                  required: 0
+                standing:
+                  - review: 0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4c01
+                    reviewer: 0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a61
+                    reviewer_kind: person
+                    verdict: approve
+                    head: 0123456789abcdef0123456789abcdef01234567
+                    for_head: true
+                    counts: true
+                    created_at: "2026-01-02T03:04:05Z"
+                asked:
+                  - reviewer: 0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a62
+                    asked_by: 0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a60
+                    asked_at: "2026-01-02T03:04:05Z"
+        "403":
+          $ref: "#/components/responses/Suspended"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "422":
+          $ref: "#/components/responses/Unprocessable"
+    delete:
+      operationId: gitUnaskPullReviewer
+      summary: Take back the asking of a review
+      description: "Takes a member off the list of those asked for a review. A review they gave stays. Someone who is not asked stays so, and nothing changes."
+      tags: [git]
+      x-launchway-class: default
+      x-launchway-scope: organization
+      x-launchway-auth: required
+      x-launchway-bearer: true
+      x-launchway-permission: git.pull_unask
+      x-launchway-idempotency: optional
+      x-launchway-concurrency: none
+      x-launchway-safety: decision
+      x-launchway-records: [git.pull_review_unasked]
+      x-launchway-error-codes: [unprocessable, organization_suspended, idempotency_key_reuse, not_found]
+      parameters:
+        - $ref: "#/components/parameters/CSRFWithSession"
+        - $ref: "#/components/parameters/Organization"
+        - $ref: "#/components/parameters/GitRepositoryName"
+        - $ref: "#/components/parameters/GitPullNumber"
+        - $ref: "#/components/parameters/GitPullReviewer"
+        - $ref: "#/components/parameters/IdempotencyKey"
+      responses:
+        "200":
+          description: What the reviewers say, and who is asked.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/GitPullReviewStanding"
+              example:
+                head: 0123456789abcdef0123456789abcdef01234567
+                approvals: 1
+                changes_requested: 0
+                rule:
+                  fresh_only: true
+                  not_by_author: true
+                  not_by_pusher: false
+                  required: 0
+                standing:
+                  - review: 0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4c01
+                    reviewer: 0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a61
+                    reviewer_kind: person
+                    verdict: approve
+                    head: 0123456789abcdef0123456789abcdef01234567
+                    for_head: true
+                    counts: true
+                    created_at: "2026-01-02T03:04:05Z"
+                asked:
+                  - reviewer: 0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a62
+                    asked_by: 0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a60
+                    asked_at: "2026-01-02T03:04:05Z"
+        "403":
+          $ref: "#/components/responses/Suspended"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "422":
+          $ref: "#/components/responses/Unprocessable"
+  /v1/organizations/{organization}/git/repositories/{repository}/pulls/{number}/threads:
+    get:
+      operationId: gitListPullThreads
+      summary: List the comments on a pull request
+      description: "A page of the threads of comments on a pull request, in the order they were started, each with all its comments. A thread stays at the commit it was started at (commit, start_line, line) and holds the lines it was about, and now says where they are in the pull request as it is: current, pending while the last push was not looked at yet, or outdated when they were changed or are gone. With open, only the threads that are not resolved."
+      tags: [git]
+      x-launchway-class: default
+      x-launchway-scope: organization
+      x-launchway-auth: required
+      x-launchway-bearer: true
+      x-launchway-permission: git.read
+      x-launchway-idempotency: none
+      x-launchway-concurrency: none
+      x-launchway-safety: read
+      x-launchway-error-codes: [invalid_cursor, not_found]
+      x-launchway-list:
+        sorts: [seq]
+        default-sort: seq
+        default-limit: 20
+        max-limit: 20
+      parameters:
+        - $ref: "#/components/parameters/Organization"
+        - $ref: "#/components/parameters/GitRepositoryName"
+        - $ref: "#/components/parameters/GitPullNumber"
+        - $ref: "#/components/parameters/Cursor"
+        - name: limit
+          in: query
+          required: false
+          description: The most threads a page holds.
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 20
+        - name: sort
+          in: query
+          required: false
+          description: The order of the list.
+          schema:
+            type: string
+            enum: [seq]
+        - name: open
+          in: query
+          required: false
+          description: Only the threads that are not resolved.
+          schema:
+            type: boolean
+      responses:
+        "200":
+          description: The threads.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/GitPullThreads"
+              example:
+                items:
+                  - id: 0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4d01
+                    seq: 1
+                    revision: 2
+                    path: internal/retry/budget.go
+                    side: new
+                    commit: 0123456789abcdef0123456789abcdef01234567
+                    start_line: 12
+                    line: 13
+                    lines: "if budget == 0 {\n\treturn\n"
+                    now:
+                      state: current
+                      commit: 0123456789abcdef0123456789abcdef01234567
+                      start_line: 12
+                      line: 13
+                    resolved: false
+                    created_at: "2026-01-02T03:04:05Z"
+                    comments:
+                      - id: 0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4d02
+                        seq: 1
+                        body: Can this be empty?
+                        writer: 0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a61
+                        writer_kind: person
+                        created_at: "2026-01-02T03:04:05Z"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "404":
+          $ref: "#/components/responses/NotFound"
+    post:
+      operationId: gitStartPullThread
+      summary: Comment on a pull request
+      description: "Starts a thread of comments about the whole pull request, a file (path) or lines of it (line, and start_line for more than one), in the file as the source branch has it (side new) or as it was before (side old). The lines must be there, and head names the commit that was read: a comment on a file is refused (conflict) when the pull request is at another commit by then. To send several comments at once with a verdict, use gitReviewPullRequest."
+      tags: [git]
+      x-launchway-class: default
+      x-launchway-scope: organization
+      x-launchway-auth: required
+      x-launchway-bearer: true
+      x-launchway-permission: git.review
+      x-launchway-idempotency: optional
+      x-launchway-concurrency: none
+      x-launchway-safety: change
+      x-launchway-records: [git.pull_commented]
+      x-launchway-error-codes: [conflict, unprocessable, forbidden, organization_suspended, idempotency_key_reuse, not_found]
+      parameters:
+        - $ref: "#/components/parameters/CSRFWithSession"
+        - $ref: "#/components/parameters/Organization"
+        - $ref: "#/components/parameters/GitRepositoryName"
+        - $ref: "#/components/parameters/GitPullNumber"
+        - $ref: "#/components/parameters/IdempotencyKey"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/GitNewPullThread"
+            example:
+              head: 0123456789abcdef0123456789abcdef01234567
+              path: internal/retry/budget.go
+              start_line: 12
+              line: 13
+              body: Can this be empty?
+      responses:
+        "201":
+          description: The thread.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/GitPullThread"
+              example:
+                id: 0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4d01
+                seq: 1
+                revision: 2
+                path: internal/retry/budget.go
+                side: new
+                commit: 0123456789abcdef0123456789abcdef01234567
+                start_line: 12
+                line: 13
+                lines: "if budget == 0 {\n\treturn\n"
+                now:
+                  state: current
+                  commit: 0123456789abcdef0123456789abcdef01234567
+                  start_line: 12
+                  line: 13
+                resolved: false
+                created_at: "2026-01-02T03:04:05Z"
+                comments:
+                  - id: 0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4d02
+                    seq: 1
+                    body: Can this be empty?
+                    writer: 0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a61
+                    writer_kind: person
+                    created_at: "2026-01-02T03:04:05Z"
+        "403":
+          $ref: "#/components/responses/Suspended"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "422":
+          $ref: "#/components/responses/Unprocessable"
+  /v1/organizations/{organization}/git/repositories/{repository}/pulls/{number}/threads/{thread}/resolved:
+    put:
+      operationId: gitResolvePullThread
+      summary: Resolve a thread of comments
+      description: "Resolves a thread, or opens it again with resolved false. A thread that is so already stays so."
+      tags: [git]
+      x-launchway-class: default
+      x-launchway-scope: organization
+      x-launchway-auth: required
+      x-launchway-bearer: true
+      x-launchway-permission: git.review
+      x-launchway-idempotency: optional
+      x-launchway-concurrency: none
+      x-launchway-safety: change
+      x-launchway-records: [git.pull_thread_resolved, git.pull_thread_reopened]
+      x-launchway-error-codes: [conflict, unprocessable, forbidden, organization_suspended, idempotency_key_reuse, not_found]
+      parameters:
+        - $ref: "#/components/parameters/CSRFWithSession"
+        - $ref: "#/components/parameters/Organization"
+        - $ref: "#/components/parameters/GitRepositoryName"
+        - $ref: "#/components/parameters/GitPullNumber"
+        - $ref: "#/components/parameters/GitPullThreadID"
+        - $ref: "#/components/parameters/IdempotencyKey"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/GitPullThreadResolution"
+            example:
+              resolved: true
+      responses:
+        "200":
+          description: The thread.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/GitPullThread"
+              example:
+                id: 0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4d01
+                seq: 1
+                revision: 2
+                path: internal/retry/budget.go
+                side: new
+                commit: 0123456789abcdef0123456789abcdef01234567
+                start_line: 12
+                line: 13
+                lines: "if budget == 0 {\n\treturn\n"
+                now:
+                  state: current
+                  commit: 0123456789abcdef0123456789abcdef01234567
+                  start_line: 12
+                  line: 13
+                resolved: false
+                created_at: "2026-01-02T03:04:05Z"
+                comments:
+                  - id: 0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4d02
+                    seq: 1
+                    body: Can this be empty?
+                    writer: 0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a61
+                    writer_kind: person
+                    created_at: "2026-01-02T03:04:05Z"
+        "403":
+          $ref: "#/components/responses/Suspended"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "422":
+          $ref: "#/components/responses/Unprocessable"
+  /v1/organizations/{organization}/git/repositories/{repository}/pulls/{number}/threads/{thread}/comments:
+    post:
+      operationId: gitReplyPullThread
+      summary: Reply in a thread of comments
+      description: "Adds a comment to a thread, resolved or not. A thread takes at most 100 comments."
+      tags: [git]
+      x-launchway-class: default
+      x-launchway-scope: organization
+      x-launchway-auth: required
+      x-launchway-bearer: true
+      x-launchway-permission: git.review
+      x-launchway-idempotency: optional
+      x-launchway-concurrency: none
+      x-launchway-safety: change
+      x-launchway-records: [git.pull_commented]
+      x-launchway-error-codes: [conflict, unprocessable, forbidden, organization_suspended, idempotency_key_reuse, not_found]
+      parameters:
+        - $ref: "#/components/parameters/CSRFWithSession"
+        - $ref: "#/components/parameters/Organization"
+        - $ref: "#/components/parameters/GitRepositoryName"
+        - $ref: "#/components/parameters/GitPullNumber"
+        - $ref: "#/components/parameters/GitPullThreadID"
+        - $ref: "#/components/parameters/IdempotencyKey"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/GitPullCommentText"
+            example:
+              body: It cannot. The caller checks.
+      responses:
+        "201":
+          description: The comment.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/GitPullComment"
+              example:
+                id: 0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4d02
+                seq: 1
+                body: Can this be empty?
+                writer: 0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a61
+                writer_kind: person
+                created_at: "2026-01-02T03:04:05Z"
+        "403":
+          $ref: "#/components/responses/Suspended"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "422":
+          $ref: "#/components/responses/Unprocessable"
+  /v1/organizations/{organization}/git/repositories/{repository}/pulls/{number}/threads/{thread}/comments/{comment}:
+    patch:
+      operationId: gitEditPullComment
+      summary: Change a comment
+      description: "Changes the words of a comment. Only its writer does."
+      tags: [git]
+      x-launchway-class: default
+      x-launchway-scope: organization
+      x-launchway-auth: required
+      x-launchway-bearer: true
+      x-launchway-permission: git.review
+      x-launchway-idempotency: optional
+      x-launchway-concurrency: none
+      x-launchway-safety: change
+      x-launchway-records: [git.pull_comment_edited]
+      x-launchway-error-codes: [conflict, unprocessable, forbidden, organization_suspended, idempotency_key_reuse, not_found]
+      parameters:
+        - $ref: "#/components/parameters/CSRFWithSession"
+        - $ref: "#/components/parameters/Organization"
+        - $ref: "#/components/parameters/GitRepositoryName"
+        - $ref: "#/components/parameters/GitPullNumber"
+        - $ref: "#/components/parameters/GitPullThreadID"
+        - $ref: "#/components/parameters/GitPullCommentID"
+        - $ref: "#/components/parameters/IdempotencyKey"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/GitPullCommentText"
+            example:
+              body: Can this be nil?
+      responses:
+        "200":
+          description: The comment.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/GitPullComment"
+              example:
+                id: 0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4d02
+                seq: 1
+                body: Can this be empty?
+                writer: 0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a61
+                writer_kind: person
+                created_at: "2026-01-02T03:04:05Z"
+        "403":
+          $ref: "#/components/responses/Suspended"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "422":
+          $ref: "#/components/responses/Unprocessable"
+    delete:
+      operationId: gitDeletePullComment
+      summary: Delete a comment
+      description: "Removes the words of a comment for good; that there was one, and whose, stays in the thread. Its writer or a maintainer (git.admin) may."
+      tags: [git]
+      x-launchway-class: default
+      x-launchway-scope: organization
+      x-launchway-auth: required
+      x-launchway-bearer: true
+      x-launchway-permission: git.review
+      x-launchway-idempotency: optional
+      x-launchway-concurrency: none
+      x-launchway-safety: destructive
+      x-launchway-records: [git.pull_comment_deleted]
+      x-launchway-error-codes: [conflict, unprocessable, forbidden, organization_suspended, idempotency_key_reuse, not_found]
+      parameters:
+        - $ref: "#/components/parameters/CSRFWithSession"
+        - $ref: "#/components/parameters/Organization"
+        - $ref: "#/components/parameters/GitRepositoryName"
+        - $ref: "#/components/parameters/GitPullNumber"
+        - $ref: "#/components/parameters/GitPullThreadID"
+        - $ref: "#/components/parameters/GitPullCommentID"
+        - $ref: "#/components/parameters/IdempotencyKey"
+      responses:
+        "200":
+          description: The comment, with no words.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/GitPullComment"
+              example:
+                id: 0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4d02
+                seq: 1
+                body: ""
+                writer: 0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a61
+                writer_kind: person
+                created_at: "2026-01-02T03:04:05Z"
+                deleted_at: "2026-01-02T04:04:05Z"
+        "403":
+          $ref: "#/components/responses/Suspended"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "422":
+          $ref: "#/components/responses/Unprocessable"
+  /v1/organizations/{organization}/git/repositories/{repository}/pulls/{number}/suggestions:
+    put:
+      operationId: gitApplyPullSuggestions
+      summary: Apply suggestions to a pull request
+      description: "Makes one commit of the suggestions of up to 50 comments, on the source branch of the pull request: each takes the place of the lines its comment is about. It is one commit or none. Two suggestions for the same lines are refused, and so is one whose lines were changed since; while the last push is still being looked at the answer is a conflict, to be tried again. head names the commit that was read. The commit is a push of the caller in every respect (gitCommitFiles) and needs the same permission (git.push). It leaves the threads as they are: resolve them with gitResolvePullThread. It takes no Idempotency-Key: the same request made again while the branch is where that commit left it answers that commit."
+      tags: [git]
+      x-launchway-class: bulk
+      x-launchway-scope: organization
+      x-launchway-auth: required
+      x-launchway-bearer: true
+      x-launchway-permission: git.push
+      x-launchway-idempotency: none
+      x-launchway-concurrency: none
+      x-launchway-safety: change
+      x-launchway-records: [git.push_ref_updated, git.ref_rule_bypassed, git.push_refused]
+      x-launchway-error-codes: [conflict, unprocessable, organization_suspended, not_found]
+      parameters:
+        - $ref: "#/components/parameters/CSRFWithSession"
+        - $ref: "#/components/parameters/Organization"
+        - $ref: "#/components/parameters/GitRepositoryName"
+        - $ref: "#/components/parameters/GitPullNumber"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/GitPullSuggestionsApply"
+            example:
+              head: 0123456789abcdef0123456789abcdef01234567
+              comments: [0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a92]
+      responses:
+        "200":
+          description: An earlier request like this one made the commit, and nothing was written now.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/GitCommitMade"
+              example:
+                commit: 89abcdef0123456789abcdef0123456789abcdef
+                parent: 0123456789abcdef0123456789abcdef01234567
+                branch: add-retry
+                base_moved: false
+                repeated: true
+        "201":
+          description: The commit was made and recorded.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/GitCommitMade"
+              example:
+                commit: 89abcdef0123456789abcdef0123456789abcdef
+                parent: 0123456789abcdef0123456789abcdef01234567
+                branch: add-retry
+                base_moved: false
+                repeated: false
+        "403":
+          $ref: "#/components/responses/Suspended"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "422":
+          $ref: "#/components/responses/Unprocessable"
+  /v1/organizations/{organization}/git/repositories/{repository}/pulls/{number}/viewed:
+    put:
+      operationId: gitMarkPullFileViewed
+      summary: Mark a file of a pull request as viewed
+      description: "Marks a file as viewed by the caller, or takes the mark away. change is the id of the change to the file that gitGetPullFiles gave: the mark is of what was seen, so when a push changes that file it stops counting and the file is listed as changed, and a push that leaves the file as it was keeps it. A mark is its person's own: nobody else is shown it, and an agent sets none."
+      tags: [git]
+      x-launchway-class: default
+      x-launchway-scope: organization
+      x-launchway-auth: required
+      x-launchway-bearer: true
+      x-launchway-permission: git.read
+      x-launchway-idempotency: optional
+      x-launchway-concurrency: none
+      x-launchway-safety: change
+      x-launchway-records: []
+      x-launchway-records-reason: "a note a person keeps for themselves of what they have read; it changes nothing anybody else sees"
+      x-launchway-error-codes: [unprocessable, forbidden, organization_suspended, idempotency_key_reuse, not_found]
+      parameters:
+        - $ref: "#/components/parameters/CSRFWithSession"
+        - $ref: "#/components/parameters/Organization"
+        - $ref: "#/components/parameters/GitRepositoryName"
+        - $ref: "#/components/parameters/GitPullNumber"
+        - $ref: "#/components/parameters/IdempotencyKey"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/GitPullViewedMark"
+            example:
+              path: a.go
+              change: 0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef
+              viewed: true
+      responses:
+        "200":
+          description: The file as it is to the caller now.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/GitPullViewedState"
+              example:
+                path: a.go
+                viewed: "yes"
+        "403":
+          $ref: "#/components/responses/Suspended"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "422":
+          $ref: "#/components/responses/Unprocessable"
   /v1/organizations/{organization}/git/repositories/{repository}/pulls/{number}/revisions:
     get:
       operationId: gitListPullRevisions
@@ -3355,6 +4457,7 @@ paths:
                     deletions: 2
                     binary: false
                     owners: ["group:platform"]
+                    viewed: "no"
                 files_truncated: false
                 additions: 12
                 deletions: 2
@@ -3533,6 +4636,42 @@ components:
         type: string
         maxLength: 9
         pattern: "^[1-9][0-9]{0,8}$"
+    GitPullReviewID:
+      name: review
+      in: path
+      required: true
+      description: The id of the review.
+      schema:
+        type: string
+        format: uuid
+        maxLength: 36
+    GitPullReviewer:
+      name: reviewer
+      in: path
+      required: true
+      description: The id of the member who is asked.
+      schema:
+        type: string
+        format: uuid
+        maxLength: 36
+    GitPullThreadID:
+      name: thread
+      in: path
+      required: true
+      description: The id of the thread.
+      schema:
+        type: string
+        format: uuid
+        maxLength: 36
+    GitPullCommentID:
+      name: comment
+      in: path
+      required: true
+      description: The id of the comment.
+      schema:
+        type: string
+        format: uuid
+        maxLength: 36
   schemas:
     GitNewRepository:
       type: object
@@ -3576,6 +4715,16 @@ components:
         archived:
           type: boolean
           description: Whether the repository is archived.
+    GitDefaultBranchPush:
+      type: object
+      description: Who may push to the default branch.
+      additionalProperties: false
+      required: [push]
+      properties:
+        push:
+          type: string
+          description: "Restricted is maintainers and Owners. Open is everyone who may push, and whoever may push there can use the secrets of this repository's runs."
+          enum: [restricted, open]
     GitRepositoryVisibility:
       type: object
       description: Who may read the repository.
@@ -3625,7 +4774,7 @@ components:
       type: object
       description: A live repository of the Organization.
       additionalProperties: false
-      required: [id, name, visibility, default_branch, git_server, archived, created_at, updated_at]
+      required: [id, name, visibility, default_branch, git_server, archived, default_branch_push, created_at, updated_at]
       properties:
         id:
           type: string
@@ -3649,6 +4798,10 @@ components:
           type: integer
           format: int64
           description: The largest file an upload takes, in bytes. A larger one is pushed with a Git client.
+        default_branch_push:
+          type: string
+          description: "Who may push to the default branch: restricted is maintainers and Owners (git.push_default), open is everyone who may push. Whoever may push there can use the secrets of this repository's runs."
+          enum: [restricted, open]
         archived:
           type: boolean
           description: Whether the repository is archived.
@@ -3677,7 +4830,7 @@ components:
       type: object
       description: A repository in the trash of the Organization.
       additionalProperties: false
-      required: [id, name, visibility, default_branch, git_server, archived, created_at, updated_at, trashed_at, etag]
+      required: [id, name, visibility, default_branch, git_server, archived, default_branch_push, created_at, updated_at, trashed_at, etag]
       properties:
         id:
           type: string
@@ -3697,6 +4850,10 @@ components:
         default_branch:
           type: string
           description: The default branch, without refs/heads/.
+        default_branch_push:
+          type: string
+          description: "Who may push to the default branch: restricted is maintainers and Owners (git.push_default), open is everyone who may push. Whoever may push there can use the secrets of this repository's runs."
+          enum: [restricted, open]
         archived:
           type: boolean
           description: Whether the repository is archived.
@@ -3872,7 +5029,7 @@ components:
           description: "Lets the address be a name inside a network (a name with no dot, or ending in .internal, .local or .svc) or a private address. It is refused unless this is true, which needs a passkey asserted in the last five minutes (a request without one is answered step_up_required), and the Station that pushes must allow the host too (its --mirror-allow-host). Loopback and link-local addresses are always refused. False when left out."
     GitRefRuleSettings:
       type: object
-      description: "What a rule of refs says, all of it: a rule says every field, and a field that is left out is refused, never taken as a default. Changing a rule replaces all of it."
+      description: "What a rule of refs says, all of it: a rule says every field, and a field that is left out is refused, never taken as a default. Changing a rule replaces all of it. The one exception is approvals, which a new rule may leave out to ask nothing of an approval; a change of a rule that asks something must give it."
       additionalProperties: false
       required: [pattern, allow_delete, allow_force, allow_direct, allow_create, creators, bypass, bypass_reason]
       properties:
@@ -3888,7 +5045,7 @@ components:
           description: Whether a covered ref may be moved to a commit that is not a fast-forward.
         allow_direct:
           type: boolean
-          description: Whether anyone may push to a covered ref. False means a push moves it only for those who may bypass the rule; the server makes no merge of its own yet, so no one else moves it.
+          description: Whether anyone may push to a covered ref. False means a push moves it only for those who may bypass the rule; the merge of a pull request moves it as well.
         allow_create:
           type: boolean
           description: Whether a covered ref that does not exist may be made.
@@ -3910,6 +5067,8 @@ components:
           type: string
           description: Why those may bypass the rule, recorded with every use. One to 200 characters when bypass is not empty, and empty when it is.
           maxLength: 200
+        approvals:
+          $ref: "#/components/schemas/GitApprovalRule"
         require_linear_history:
           type: boolean
           description: Not available yet; true is refused.
@@ -3920,7 +5079,7 @@ components:
       type: object
       description: A rule of refs.
       additionalProperties: false
-      required: [id, scope, pattern, allow_delete, allow_force, allow_direct, allow_create, creators, bypass, default, created_at]
+      required: [id, scope, pattern, allow_delete, allow_force, allow_direct, allow_create, creators, bypass, approvals, default, created_at]
       properties:
         id:
           type: string
@@ -3963,6 +5122,8 @@ components:
           type: string
           description: Why those may bypass the rule.
           maxLength: 200
+        approvals:
+          $ref: "#/components/schemas/GitApprovalRule"
         default:
           type: boolean
           description: Whether the rule was made with the repository, for its default branch, and not by a person.
@@ -4015,6 +5176,19 @@ components:
           description: The rules that cover the ref, the Organization's and the repository's, with the rule that decides each choice among them.
           items:
             $ref: "#/components/schemas/GitRefRule"
+        default_branch:
+          type: object
+          description: Given when the ref is the default branch, which asks for more than the right to push unless an Owner opened it.
+          additionalProperties: false
+          required: [push, consequence]
+          properties:
+            push:
+              type: string
+              description: Who may push to it.
+              enum: [restricted, open]
+            consequence:
+              type: string
+              description: What that comes to, in words.
     GitMirror:
       type: object
       description: A push mirror of a repository and the state of its copying.
@@ -4905,6 +6079,11 @@ components:
           description: How it was merged.
           type: string
           maxLength: 16
+        merged_by:
+          type: string
+          format: uuid
+          description: The id of the principal that merged it.
+          maxLength: 36
         author:
           type: string
           format: uuid
@@ -4994,6 +6173,11 @@ components:
           description: How it was merged.
           type: string
           maxLength: 16
+        merged_by:
+          type: string
+          format: uuid
+          description: The id of the principal that merged it.
+          maxLength: 36
         author:
           type: string
           format: uuid
@@ -5092,6 +6276,643 @@ components:
           description: When it was opened.
           type: string
           format: date-time
+    GitApprovalRule:
+      type: object
+      description: What a rule of refs asks of an approval of a pull request into a branch it covers. The strictest of the rules that cover the branch holds.
+      additionalProperties: false
+      required: [required, fresh_only, not_by_author, not_by_pusher]
+      properties:
+        required:
+          type: integer
+          minimum: 0
+          maximum: 10
+          description: How many approvals that count a pull request needs before it is merged, 0 for none.
+        fresh_only:
+          type: boolean
+          description: An approval counts only for the commit it was given for, so the next push takes it away.
+        not_by_author:
+          type: boolean
+          description: The approval of the one who opened the pull request does not count, nor that of the person an agent opened it for.
+        not_by_pusher:
+          type: boolean
+          description: The approval of the one who pushed the latest commit does not count.
+    GitPullMerge:
+      type: object
+      description: How a pull request is merged.
+      additionalProperties: false
+      required: [head]
+      properties:
+        head:
+          type: string
+          minLength: 40
+          maxLength: 64
+          pattern: "^[0-9a-f]+$"
+          description: The commit of the source branch that was read, and that is merged.
+        method:
+          type: string
+          enum: [merge, squash, rebase]
+          description: How it lands; a merge commit when it is left out.
+        title:
+          type: string
+          maxLength: 256
+          description: The first line of the message of the commit. The server writes one from the pull request when it is left out. A rebase takes none.
+        body:
+          type: string
+          maxLength: 65536
+          description: The rest of the message. With a title and no body the message is the title alone.
+        delete_branch:
+          type: boolean
+          description: Whether the source branch is removed in the same move.
+    GitPullMerged:
+      type: object
+      description: A pull request that was merged.
+      additionalProperties: false
+      required: [pull_request, commit, branch_deleted, checks_judged, checks_text]
+      properties:
+        pull_request:
+          $ref: "#/components/schemas/GitPull"
+        commit:
+          type: string
+          maxLength: 64
+          description: The commit the target branch is at since.
+        branch_deleted:
+          type: boolean
+          description: Whether the source branch was removed.
+        branch_kept:
+          type: string
+          maxLength: 1024
+          description: Why the source branch is still there although its removal was asked for.
+        checks_judged:
+          type: boolean
+          description: Whether the results of pipelines were looked at. They are not yet.
+        checks_text:
+          type: string
+          maxLength: 256
+          description: The same in words, to show beside the merge.
+    GitPullMergeability:
+      type: object
+      description: Whether a pull request can be merged now, for the commits it is at.
+      additionalProperties: false
+      required: [head, base, state, can_merge, blockers, conflicts, conflicts_more, checks_judged, checks_text, methods, default_method]
+      properties:
+        head:
+          type: string
+          maxLength: 64
+          description: The commit of the source branch the answer is for.
+        base:
+          type: string
+          maxLength: 64
+          description: The commit of the target branch at the latest revision.
+        state:
+          type: string
+          enum: [ready, waiting, blocked, checking, merged, closed]
+          description: Ready when nothing holds it back, waiting for reviewers, blocked by something its author can change, or checking while the server has not said yet; merged or closed when it is over.
+        can_merge:
+          type: boolean
+          description: Whether the caller may merge it now.
+        blockers:
+          type: array
+          maxItems: 16
+          description: Every reason why it cannot be merged now.
+          items:
+            $ref: "#/components/schemas/GitMergeBlocker"
+        conflicts:
+          type: array
+          maxItems: 200
+          description: The files both branches changed in ways Git cannot join.
+          items:
+            type: string
+            maxLength: 4096
+        conflicts_more:
+          type: boolean
+          description: Whether there are more files in conflict than are named.
+        checks_judged:
+          type: boolean
+          description: Whether the results of pipelines are looked at. They are not yet.
+        checks_text:
+          type: string
+          maxLength: 256
+          description: The same in words, to show beside the merge.
+        methods:
+          type: array
+          maxItems: 3
+          description: The ways it can be merged.
+          items:
+            type: string
+            enum: [merge, squash, rebase]
+        default_method:
+          type: string
+          enum: [merge, squash, rebase]
+          description: The way that is taken when none is chosen.
+    GitMergeBlocker:
+      type: object
+      description: One reason why a pull request cannot be merged now.
+      additionalProperties: false
+      required: [code, text, whose]
+      properties:
+        code:
+          type: string
+          enum: [draft, wip, conflicts, method, nothing_to_merge, unrelated, source_gone, target_gone, source_moved, checking, changes_requested, approvals, permission, branch_rule, archived]
+          description: The reason.
+        text:
+          type: string
+          maxLength: 16384
+          description: The reason in words, and what to do about it.
+        whose:
+          type: string
+          enum: [author, reviewers, machine]
+          description: Whose turn it is.
+    GitNewPullReview:
+      type: object
+      description: A review to give.
+      additionalProperties: false
+      required: [verdict, head]
+      properties:
+        verdict:
+          type: string
+          description: What it says.
+          enum: [approve, request_changes, comment]
+        head:
+          type: string
+          description: The commit that was read, the head of the pull request.
+          maxLength: 64
+        body:
+          type: string
+          description: What the reviewer has to say, in Markdown. Needed when the review asks for changes or comments.
+          maxLength: 65536
+        comments:
+          type: array
+          description: Comments sent with the review, all of them or none; each starts a thread.
+          maxItems: 100
+          items:
+            $ref: "#/components/schemas/GitNewPullComment"
+    GitPullReviewDismissal:
+      type: object
+      description: Why a review is dismissed.
+      additionalProperties: false
+      required: [reason]
+      properties:
+        reason:
+          type: string
+          description: The reason, shown beside the review.
+          maxLength: 1000
+    GitPullReview:
+      type: object
+      description: A review of a pull request, of one commit of it.
+      additionalProperties: false
+      required: [id, seq, verdict, body, revision, head, for_head, reviewer, reviewer_kind, created_at]
+      properties:
+        id:
+          type: string
+          format: uuid
+          description: The id.
+          maxLength: 36
+        seq:
+          type: integer
+          description: Its number among the reviews of the pull request.
+        verdict:
+          type: string
+          description: What it says.
+          enum: [approve, request_changes, comment]
+        body:
+          type: string
+          description: What the reviewer wrote, in Markdown.
+          maxLength: 65536
+        revision:
+          type: integer
+          description: The revision that was reviewed.
+        head:
+          type: string
+          description: The commit that was reviewed.
+          maxLength: 64
+        for_head:
+          type: boolean
+          description: Whether that is the commit the pull request is at now.
+        reviewer:
+          type: string
+          format: uuid
+          description: The id of the principal that gave it.
+          maxLength: 36
+        reviewer_kind:
+          type: string
+          description: The kind of principal that gave it; agent marks a review an agent wrote.
+          enum: [person, agent, service]
+        on_behalf_of:
+          type: string
+          format: uuid
+          description: For an agent, the id of the person it acts for.
+          maxLength: 36
+        created_at:
+          type: string
+          format: date-time
+          description: When it was given.
+        dismissed:
+          type: object
+          description: Given when the review was dismissed; it then counts for nothing.
+          additionalProperties: false
+          required: [by, at, reason]
+          properties:
+            by:
+              type: string
+              format: uuid
+              description: The id of the principal that dismissed it.
+              maxLength: 36
+            at:
+              type: string
+              format: date-time
+              description: When.
+            reason:
+              type: string
+              description: Why.
+              maxLength: 1000
+    GitPullReviews:
+      type: object
+      description: A page of the reviews of a pull request.
+      additionalProperties: false
+      required: [items]
+      properties:
+        items:
+          type: array
+          description: The items of the page.
+          maxItems: 50
+          items:
+            $ref: "#/components/schemas/GitPullReview"
+        next_cursor:
+          type: string
+          description: The cursor of the next page, absent on the last.
+    GitPullReviewDecision:
+      type: object
+      description: The last decision of one reviewer.
+      additionalProperties: false
+      required: [review, reviewer, reviewer_kind, verdict, head, for_head, counts, created_at]
+      properties:
+        review:
+          type: string
+          format: uuid
+          description: The id of the review.
+          maxLength: 36
+        reviewer:
+          type: string
+          format: uuid
+          description: The id of the reviewer.
+          maxLength: 36
+        reviewer_kind:
+          type: string
+          description: The kind of principal; only a person decides.
+          enum: [person]
+        verdict:
+          type: string
+          description: What it says.
+          enum: [approve, request_changes]
+        head:
+          type: string
+          description: The commit that was reviewed.
+          maxLength: 64
+        for_head:
+          type: boolean
+          description: Whether that is the commit the pull request is at now.
+        counts:
+          type: boolean
+          description: Whether it counts by the rules of the target branch. A request for changes counts until its reviewer decides again or it is dismissed.
+        not_counted:
+          type: string
+          description: Why an approval does not count.
+          enum: [stale, author, pusher, no_longer_a_reviewer]
+        created_at:
+          type: string
+          format: date-time
+          description: When it was given.
+    GitPullReviewAsked:
+      type: object
+      description: A member who was asked for a review and has not given one since.
+      additionalProperties: false
+      required: [reviewer, asked_by, asked_at]
+      properties:
+        reviewer:
+          type: string
+          format: uuid
+          description: The id of the member.
+          maxLength: 36
+        asked_by:
+          type: string
+          format: uuid
+          description: The id of the principal that asked.
+          maxLength: 36
+        asked_at:
+          type: string
+          format: date-time
+          description: When.
+    GitPullReviewStanding:
+      type: object
+      description: What the reviewers of a pull request say now.
+      additionalProperties: false
+      required: [head, approvals, changes_requested, rule, standing, asked]
+      properties:
+        head:
+          type: string
+          description: The commit the pull request is at.
+          maxLength: 64
+        approvals:
+          type: integer
+          description: How many approvals count.
+        changes_requested:
+          type: integer
+          description: How many reviewers ask for changes.
+        rule:
+          $ref: "#/components/schemas/GitApprovalRule"
+        standing:
+          type: array
+          description: The last decision of each reviewer that was not dismissed, in the order they were given.
+          items:
+            $ref: "#/components/schemas/GitPullReviewDecision"
+        asked:
+          type: array
+          description: Who is asked for a review.
+          maxItems: 51
+          items:
+            $ref: "#/components/schemas/GitPullReviewAsked"
+    GitNewPullComment:
+      type: object
+      description: "A comment that starts a thread."
+      additionalProperties: false
+      required: [body]
+      properties:
+        path:
+          type: string
+          description: The file the comment is about. Left out for one about the whole pull request.
+          maxLength: 4096
+        side:
+          type: string
+          description: The file as the source branch has it (new, also when left out) or as it was before (old).
+          enum: [new, old]
+        start_line:
+          type: integer
+          description: The first line, when the comment is about more than one.
+          minimum: 1
+        line:
+          type: integer
+          description: The last line, or the only one. Left out for the whole file.
+          minimum: 1
+        body:
+          type: string
+          description: The comment, in Markdown.
+          maxLength: 65536
+    GitNewPullThread:
+      type: object
+      description: "A comment that starts a thread, at the commit that was read."
+      additionalProperties: false
+      required: [head, body]
+      properties:
+        head:
+          type: string
+          description: The commit that was read, the head of the pull request.
+          maxLength: 64
+        path:
+          type: string
+          description: The file the comment is about. Left out for one about the whole pull request.
+          maxLength: 4096
+        side:
+          type: string
+          description: The file as the source branch has it (new, also when left out) or as it was before (old).
+          enum: [new, old]
+        start_line:
+          type: integer
+          description: The first line, when the comment is about more than one.
+          minimum: 1
+        line:
+          type: integer
+          description: The last line, or the only one. Left out for the whole file.
+          minimum: 1
+        body:
+          type: string
+          description: The comment, in Markdown.
+          maxLength: 65536
+    GitPullCommentText:
+      type: object
+      description: "The words of a comment."
+      additionalProperties: false
+      required: [body]
+      properties:
+        body:
+          type: string
+          description: The comment, in Markdown.
+          maxLength: 65536
+    GitPullThreadResolution:
+      type: object
+      description: "Whether a thread is resolved."
+      additionalProperties: false
+      required: [resolved]
+      properties:
+        resolved:
+          type: boolean
+          description: True to resolve it, false to open it again.
+    GitPullComment:
+      type: object
+      description: "A comment of a thread."
+      additionalProperties: false
+      required: [id, seq, body, writer, writer_kind, created_at]
+      properties:
+        id:
+          type: string
+          format: uuid
+          description: The id.
+          maxLength: 36
+        seq:
+          type: integer
+          description: Its number in the thread.
+        body:
+          type: string
+          description: What was written, in Markdown. Empty when it was deleted.
+          maxLength: 65536
+        review:
+          type: string
+          format: uuid
+          description: The id of the review it was sent with.
+          maxLength: 36
+        writer:
+          type: string
+          format: uuid
+          description: The id of the principal that wrote it.
+          maxLength: 36
+        writer_kind:
+          type: string
+          description: The kind of principal that wrote it; agent marks a comment an agent wrote.
+          enum: [person, agent, service]
+        on_behalf_of:
+          type: string
+          format: uuid
+          description: For an agent, the id of the person it acts for.
+          maxLength: 36
+        created_at:
+          type: string
+          format: date-time
+          description: When it was written.
+        edited_at:
+          type: string
+          format: date-time
+          description: When its words were last changed.
+        deleted_at:
+          type: string
+          format: date-time
+          description: When it was deleted.
+    GitPullThreadPlace:
+      type: object
+      description: "Where the lines of a thread are in the pull request as it is."
+      additionalProperties: false
+      required: [state, commit]
+      properties:
+        state:
+          type: string
+          description: Whether the lines are there.
+          enum: [current, pending, outdated]
+        commit:
+          type: string
+          description: The commit they were last looked for in.
+          maxLength: 64
+        start_line:
+          type: integer
+          description: The first line now.
+        line:
+          type: integer
+          description: The last line now.
+    GitPullThread:
+      type: object
+      description: "A thread of comments on a pull request."
+      additionalProperties: false
+      required: [id, seq, revision, commit, resolved, created_at, comments]
+      properties:
+        id:
+          type: string
+          format: uuid
+          description: The id.
+          maxLength: 36
+        seq:
+          type: integer
+          description: Its number among the threads of the pull request.
+        revision:
+          type: integer
+          description: The revision it was started at.
+        path:
+          type: string
+          description: The file it is about, absent for one about the whole pull request.
+          maxLength: 4096
+        side:
+          type: string
+          description: The file as the source branch has it or as it was before.
+          enum: [new, old]
+        commit:
+          type: string
+          description: The commit it was started at.
+          maxLength: 64
+        start_line:
+          type: integer
+          description: The first line it was started at.
+        line:
+          type: integer
+          description: The last line it was started at.
+        lines:
+          type: string
+          description: The lines it was started about, as they were.
+          maxLength: 65600
+        now:
+          $ref: "#/components/schemas/GitPullThreadPlace"
+        resolved:
+          type: boolean
+          description: Whether it is resolved.
+        resolved_by:
+          type: string
+          format: uuid
+          description: The id of the principal that resolved it.
+          maxLength: 36
+        resolved_at:
+          type: string
+          format: date-time
+          description: When it was resolved.
+        created_at:
+          type: string
+          format: date-time
+          description: When it was started.
+        comments:
+          type: array
+          description: All its comments, in order.
+          maxItems: 100
+          items:
+            $ref: "#/components/schemas/GitPullComment"
+    GitPullThreads:
+      type: object
+      description: "A page of the threads of comments on a pull request."
+      additionalProperties: false
+      required: [items]
+      properties:
+        items:
+          type: array
+          description: The items of the page.
+          maxItems: 20
+          items:
+            $ref: "#/components/schemas/GitPullThread"
+        next_cursor:
+          type: string
+          description: The cursor of the next page, absent on the last.
+    GitPullSuggestionsApply:
+      type: object
+      description: "The suggestions to apply in one commit."
+      additionalProperties: false
+      required: [head, comments]
+      properties:
+        head:
+          type: string
+          description: The commit of the pull request that was read.
+          maxLength: 64
+        comments:
+          type: array
+          description: The ids of the comments whose suggestions are applied.
+          minItems: 1
+          maxItems: 50
+          items:
+            type: string
+            format: uuid
+            maxLength: 36
+        title:
+          type: string
+          description: The title of the commit; without one it says how many suggestions were applied.
+          maxLength: 256
+        body:
+          type: string
+          description: The rest of the message of the commit.
+          maxLength: 65536
+    GitPullViewedMark:
+      type: object
+      description: "A mark of the caller on a file of a pull request."
+      additionalProperties: false
+      required: [path, change, viewed]
+      properties:
+        path:
+          type: string
+          description: The path of the file, as listed.
+          maxLength: 4096
+        change:
+          type: string
+          description: The id of the change to the file that was viewed.
+          minLength: 64
+          maxLength: 64
+          pattern: "^[0-9a-f]{64}$"
+        viewed:
+          type: boolean
+          description: Whether the file was viewed.
+    GitPullViewedState:
+      type: object
+      description: "A file of a pull request as it is to the caller."
+      additionalProperties: false
+      required: [path, viewed]
+      properties:
+        path:
+          type: string
+          description: The path of the file.
+          maxLength: 4096
+        viewed:
+          type: string
+          description: "What the file is to the caller: yes is viewed, changed is viewed and changed since, no is neither."
+          enum: ["no", "yes", "changed"]
     GitPullRevisions:
       type: object
       description: The revisions of a pull request.
@@ -5111,7 +6932,7 @@ components:
       type: object
       description: A file a pull request changes, with the owners of its path.
       additionalProperties: false
-      required: [path, status, additions, deletions, binary, owners]
+      required: [path, status, additions, deletions, binary, owners, viewed]
       properties:
         path:
           type: string
@@ -5136,6 +6957,13 @@ components:
           description: Who owns the path, from the owners file at the base commit; empty when no line names an owner.
           items:
             type: string
+        change:
+          type: string
+          description: The id of this change to the file, to mark it as viewed with; the same as long as the change is.
+        viewed:
+          type: string
+          description: "What the file is to the caller: yes is viewed, changed is viewed and changed since, no is neither."
+          enum: ["no", "yes", "changed"]
     GitPullOwners:
       type: object
       description: Who owns what a pull request changes, and whether the answer can be relied on.

@@ -174,6 +174,11 @@ func (c *Client) Refs(ctx context.Context, who gitview.Caller, q gitview.RefQuer
 	return call[gitview.RefQuery, gitview.RefPage](ctx, c, opRefs, who, q, ReadTime, false)
 }
 
+// Names is git.Browser.
+func (c *Client) Names(ctx context.Context, who gitview.Caller) ([]gitview.RefAt, error) {
+	return call[struct{}, []gitview.RefAt](ctx, c, opNames, who, struct{}{}, ReadTime, false)
+}
+
 // Commits is git.Browser.
 func (c *Client) Commits(ctx context.Context, who gitview.Caller, q gitview.CommitQuery) (gitview.CommitPage, error) {
 	return call[gitview.CommitQuery, gitview.CommitPage](ctx, c, opCommits, who, q, ReadTime, false)
@@ -270,6 +275,11 @@ func (c *Client) Blame(ctx context.Context, who gitview.Caller, q gitview.BlameQ
 // PrepareWrite is git.Writer.
 func (c *Client) PrepareWrite(ctx context.Context, who gitview.Caller, w gitview.Write) (gitview.Prepared, error) {
 	return call[gitview.Write, gitview.Prepared](ctx, c, opPrepare, who, w, WriteTime, false)
+}
+
+// PrepareMerge is git.Writer.
+func (c *Client) PrepareMerge(ctx context.Context, who gitview.Caller, m gitview.Merge) (gitview.Prepared, error) {
+	return call[gitview.Merge, gitview.Prepared](ctx, c, opMerge, who, m, WriteTime, false)
 }
 
 // PublishWrite is git.Writer.

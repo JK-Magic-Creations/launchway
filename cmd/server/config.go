@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/jk-magic-creations/launchway-kernel/kernel/access/stations"
+	"github.com/jk-magic-creations/launchway-kernel/kernel/awsauth"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/module"
 
 	"github.com/jk-magic-creations/launchway-kernel/kernel/api"
@@ -22,7 +23,7 @@ var (
 	// errNoWeb: no directory holds the built web application, or no file holds the headers it is served with.
 	errNoWeb = errors.New("server: no web application: -web-dir and -web-headers-file are required")
 	// errNoStore: no blob store is named. The server keeps the bytes of the platform's objects in one, and there is no stand-in.
-	errNoStore = errors.New("server: no blob store: -blob-dir, or -blob-s3-endpoint with -blob-s3-bucket and -blob-s3-credentials-file, is required")
+	errNoStore = errors.New("server: no blob store: -blob-dir, or -blob-s3-endpoint with -blob-s3-bucket and -blob-s3-credentials-file or -blob-s3-role, is required")
 	// errTwoStores: both kinds of blob store are named.
 	errTwoStores = errors.New("server: two blob stores: name -blob-dir or the -blob-s3 flags, not both")
 	// errSecretFile: a file of a secret (an address, a key, an access key) is not a plain file readable by its owner only.
@@ -93,6 +94,8 @@ type storeArgs struct {
 	dir, region                    string
 	endpoint, bucket, s3Region     string
 	prefix, credentialsFile, allow string
+	role, instance                 bool
+	identity                       awsauth.Config // what the environment gave main, for role
 	allowed                        []netip.Prefix
 }
 
@@ -112,6 +115,8 @@ func (m *moreArgs) register(fs *flag.FlagSet) {
 	fs.StringVar(&m.store.s3Region, "blob-s3-region", "", "the signing region of the object store")
 	fs.StringVar(&m.store.prefix, "blob-s3-prefix", "", "a prefix put before every key in the bucket")
 	fs.StringVar(&m.store.credentialsFile, "blob-s3-credentials-file", "", "a file that holds the object store's access key (JSON)")
+	fs.BoolVar(&m.store.role, "blob-s3-role", false, "sign for the object store with the AWS role of the machine or pod, in place of -blob-s3-credentials-file")
+	fs.BoolVar(&m.store.instance, "blob-s3-instance-profile", false, "with -blob-s3-role, take the machine's instance profile when no pod identity is set")
 	fs.StringVar(&m.store.allow, "blob-s3-allow-networks", "", "private networks (CIDR, separated by commas) the object store may be reached in")
 	fs.IntVar(&m.projects.depthCeiling, "project-depth-ceiling", 0, "the deepest an Organization may let its Projects nest; 0 is 16")
 	fs.IntVar(&m.projects.depth, "project-depth", 0, "how deep Projects nest in an Organization that set nothing; 0 is 8")
@@ -130,11 +135,13 @@ func (m *moreArgs) validate() error {
 	if m.webDir == "" || m.headersFile == "" {
 		return errNoWeb
 	}
-	s3 := m.store.endpoint != "" || m.store.bucket != "" || m.store.credentialsFile != ""
+	s3 := m.store.endpoint != "" || m.store.bucket != "" || m.store.credentialsFile != "" || m.store.role
 	switch {
+	case m.store.instance && !m.store.role:
+		return errNoStore
 	case m.store.dir != "" && s3:
 		return errTwoStores
-	case m.store.dir == "" && (m.store.endpoint == "" || m.store.bucket == "" || m.store.credentialsFile == ""):
+	case m.store.dir == "" && (m.store.endpoint == "" || m.store.bucket == "" || (m.store.credentialsFile == "") != m.store.role):
 		return errNoStore
 	}
 	for _, part := range []func() error{m.validateRenewal, m.projects.validate, m.mcp.validate, m.git.validate} {

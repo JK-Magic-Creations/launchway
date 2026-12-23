@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"regexp"
+	"slices"
 	"time"
 
 	"github.com/google/uuid"
@@ -46,7 +47,8 @@ const (
 
 // The causes a Flight or a step attempt ends failed with when no step ran to a failure of its own.
 const (
-	// CauseDefinitionInvalid: the definition could not be read or planned.
+	// CauseDefinitionInvalid: the definition is not there, may not be read or could not be planned. A Git server that does not answer is
+	// CauseGitUnreachable.
 	CauseDefinitionInvalid = "definition_invalid"
 	// CauseStationLost: no Station finished the work within its attempts.
 	CauseStationLost = "station_lost"
@@ -56,6 +58,8 @@ const (
 	CauseStepFailed = "step_failed"
 	// CauseConditionError: the condition of a step could not be decided.
 	CauseConditionError = "condition_error"
+	// CauseNothingFailed: a step that runs only after a failure was skipped, because nothing before it failed.
+	CauseNothingFailed = "nothing_failed"
 )
 
 // The result a Station reports for a definition: CodeRead when it read the file, else why it could not.
@@ -66,6 +70,7 @@ const (
 	CodeFileTooLarge  = "file_too_large"
 	CodeAccessRefused = "credential_refused"
 	CodeGitFailed     = "git_failed"
+	CodeNoRepository  = "no_repository"
 	CodeUnreachable   = "unreachable"
 )
 
@@ -137,9 +142,9 @@ func (r PlanResult) check() error {
 		}
 	case stations.OutcomeFailed:
 		switch r.Code {
-		case CodeNoRef, CodeNoFile, CodeFileTooLarge, CodeAccessRefused, CodeGitFailed, CodeUnreachable:
+		case CodeNoRef, CodeNoFile, CodeFileTooLarge, CodeAccessRefused, CodeGitFailed, CodeNoRepository, CodeUnreachable:
 		default:
-			return refuse(ErrInvalid, "the code of a definition that could not be read is no_ref, no_file, file_too_large, credential_refused, git_failed or unreachable")
+			return refuse(ErrInvalid, "the code of a definition that could not be read is no_ref, no_file, file_too_large, credential_refused, git_failed, no_repository or unreachable")
 		}
 		if r.Commit != "" || r.Definition != "" {
 			return refuse(ErrInvalid, "a definition that could not be read has no commit and no text")
@@ -194,7 +199,7 @@ func (f *Flights) HeldPlan(ctx context.Context, u *work.Unit, item uuid.UUID, fe
 		return PlanWork{}, notFound(err)
 	}
 	out := PlanWork{RepositoryURL: pr.RepositoryUrl, Ref: planRef(fl), DefinitionPath: pr.DefinitionPath, FlightRef: fullRefOf(fl), RefKind: refKindOf(fl), Event: eventOf(fl)}
-	gitDefault, grants, stale, err := f.linkAndGrants(ctx, u, pr)
+	branch, grants, stale, err := f.linkAndGrants(ctx, u, pr)
 	if err != nil {
 		return PlanWork{}, err
 	}
@@ -206,7 +211,7 @@ func (f *Flights) HeldPlan(ctx context.Context, u *work.Unit, item uuid.UUID, fe
 		}
 		withholdStale(&out.Credential, &out.CredentialWithheld, stale)
 	}
-	if wantsCloneToken(pr, gitDefault) {
+	if wantsCloneToken(pr, branch.name) {
 		if out.CloneToken, err = f.cloneToken(ctx, u, item, fence, fl.ID, *pr.RepositoryID); err != nil {
 			return PlanWork{}, err
 		}
@@ -255,12 +260,10 @@ func (f *Flights) FinishPlan(ctx context.Context, u *work.Unit, item uuid.UUID, 
 		return false, err
 	}
 	if in.Outcome == stations.OutcomeFailed {
-		why, werr := f.whyUnreadable(ctx, u, fl.PipelineID, in.Code)
-		if werr != nil {
-			return false, werr
+		if later, lerr := f.readLater(ctx, u, fl, in.Code); lerr != nil || later {
+			return false, lerr
 		}
-		f.logUnreadable(ctx, fl.ID, in.Code)
-		return false, endFlight(ctx, u, fl, flight.Failed, CauseDefinitionInvalid, []definition.Problem{why}, "", "")
+		return false, f.failUnread(ctx, u, fl, in.Code)
 	}
 	in = forTrigger(fl, in)
 	return false, f.planRead(ctx, u, fl, in)
@@ -293,6 +296,10 @@ func (f *Flights) planRead(ctx context.Context, u *work.Unit, fl pipelinesdb.Pip
 		return err
 	}
 	if err = f.plan(ctx, u, fl, pr, res.Definition, in, waits); err != nil {
+		return err
+	}
+	idle := slices.DeleteFunc(slices.Clone(res.Problems), func(p definition.Problem) bool { return p.Code != definition.CodeNotStarted })
+	if err = noteFlight(ctx, u, fl.ID, idle); err != nil {
 		return err
 	}
 	return f.queueReplace(ctx, u, fl, res.Definition, waits)
@@ -366,6 +373,7 @@ func unreadable(code string) definition.Problem {
 		CodeFileTooLarge:  "The definition file is larger than the limit.",
 		CodeAccessRefused: "The Station could not read the repository: the Git server refused the credential, or the Station had none it may send there.",
 		CodeGitFailed:     "The Station could not read the repository: Git failed.",
+		CodeNoRepository:  "The Station could not read the repository: there is no repository at the pipeline's address, or the credential may not see it (the Git server answered that it was not found).",
 		CodeUnreachable:   "The Station could not read the repository: the Git server could not be reached.",
 	}
 	return definition.Problem{Severity: definition.SeverityError, Code: definition.Code(code), Message: words[code]}
@@ -409,7 +417,7 @@ func (f *Flights) plan(ctx context.Context, u *work.Unit, fl pipelinesdb.Pipelin
 	if waits {
 		return nil // Replace starts it when the older Flights have ended
 	}
-	return f.advance(ctx, u, fl, pr.PoolID, def, "")
+	return f.advance(ctx, u, fl, pr.PoolID, def)
 }
 
 // makeSteps makes the first attempt of each step of a planned Flight and records the plan. Of a Flight that repeats another, taken names
@@ -540,12 +548,12 @@ func (f *Flights) StepLost(ctx context.Context, u *work.Unit, raw []byte) error 
 	if att.ItemID == nil || in.Item != uuid.Nil && *att.ItemID != in.Item {
 		return nil // an item the attempt does not stand on: it is not this attempt's loss (a payload with no item is taken as the attempt's own)
 	}
-	if fl.IsCancelRequested && !flight.StepStatus(att.Status).Final() {
+	if fl.IsCancelRequested && !flight.StepStatus(att.Status).Final() && !cleansUp(fl, s.step(), u.Now()) {
 		// Its Station was told to stop it and is gone: the step ends as canceled, not as failed.
 		if err = f.cancelStep(ctx, u, fl, att, CauseStationSilent, in.Until); err != nil {
 			return err
 		}
-		return settle(ctx, u, fl)
+		return f.advance(ctx, u, fl, s.pipe.PoolID, s.def)
 	}
 	cause := CauseStationLost
 	if in.Code == CauseStationRevoked {

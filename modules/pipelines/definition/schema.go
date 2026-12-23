@@ -117,6 +117,11 @@ func pathList() func(Limits) map[string]any {
 	}
 }
 
+// containerNameShape is the name of a container of the file.
+func containerNameShape() func(Limits) map[string]any {
+	return func(Limits) map[string]any { return stringShape(containerNamePattern, 40) }
+}
+
 func imageShape() func(Limits) map[string]any {
 	return func(l Limits) map[string]any {
 		return map[string]any{"type": "string", "maxLength": l.ImageBytes,
