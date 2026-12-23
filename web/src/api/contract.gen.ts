@@ -1001,7 +1001,7 @@ export interface Schemas {
     readonly level: "organization" | "project";
     /** The Organization's value wins everywhere. */
     readonly locked: boolean;
-    /** Only runs that are trusted read it: no run is untrusted yet. */
+    /** Only runs that are trusted may read it. A run for a pull request, which is not trusted, is given no variable at all, marked or not. */
     readonly trusted_only: boolean;
     /** The value, as text. */
     readonly value: string;
@@ -5211,7 +5211,7 @@ export interface Schemas {
     readonly environment: string;
     /** The Organization's value wins everywhere. */
     readonly locked: boolean;
-    /** Only runs that are trusted read it: no run is untrusted yet. */
+    /** Only runs that are trusted may read it. A run for a pull request, which is not trusted, is given no variable at all, marked or not. */
     readonly trusted_only: boolean;
     /** The value, as text. */
     readonly value: string;
@@ -5232,7 +5232,7 @@ export interface Schemas {
     readonly level: "organization" | "project";
     /** The Organization's value wins everywhere. */
     readonly locked: boolean;
-    /** Only runs that are trusted read it: no run is untrusted yet. */
+    /** Only runs that are trusted may read it. A run for a pull request, which is not trusted, is given no variable at all, marked or not. */
     readonly trusted_only: boolean;
     /** The value, as text. */
     readonly value: string;

@@ -118,11 +118,11 @@ const countFlightDays = `-- name: CountFlightDays :many
 SELECT 1::int4 AS part, d.day::int4 AS day, sum(d.runs)::int8 AS runs, sum(d.failed)::int8 AS failed, '00000000-0000-0000-0000-000000000000'::uuid AS flight_id
 FROM (
     SELECT floor(extract(epoch FROM f.finished_at) / 86400)::int4 AS day, count(*) AS runs, 0::int8 AS failed FROM pipelines.flights f
-    WHERE f.org_id = $1 AND f.pipeline_id = $2 AND f.finished_at >= $3::timestamptz
+    WHERE f.org_id = $1 AND f.pipeline_id = $2 AND f.finished_at >= $3::timestamptz AND f.event IS DISTINCT FROM 'pull_request'
     GROUP BY 1
     UNION ALL
     SELECT floor(extract(epoch FROM f.finished_at) / 86400)::int4, 0::int8, count(*) FROM pipelines.flights f
-    WHERE f.org_id = $1 AND f.pipeline_id = $2 AND f.finished_at >= $3::timestamptz AND f.status = 'failed'
+    WHERE f.org_id = $1 AND f.pipeline_id = $2 AND f.finished_at >= $3::timestamptz AND f.status = 'failed' AND f.event IS DISTINCT FROM 'pull_request'
     GROUP BY 1
 ) d
 GROUP BY d.day
@@ -150,7 +150,8 @@ type CountFlightDaysRow struct {
 
 // One statement, so that all of it is of one moment: the Flights of a pipeline that ended on each day from since on, counted
 // (part 1), and the ids of those that ended at or after recent, newest first, at most row_limit (part 2). All and failed are
-// counted by an index each: an index names no column of text.
+// found by an index each: an index names no column of text, so which are of pull requests, that are not counted, is read from
+// the rows. Part 2 names those too: a report that was made of one is taken out with it.
 func (q *Queries) CountFlightDays(ctx context.Context, arg CountFlightDaysParams) ([]CountFlightDaysRow, error) {
 	rows, err := q.db.Query(ctx, countFlightDays,
 		arg.OrgID,
@@ -1195,7 +1196,7 @@ func (q *Queries) GivenInputs(ctx context.Context, arg GivenInputsParams) (Given
 
 const goingFlights = `-- name: GoingFlights :many
 SELECT f.id, f.number, f.status, f.ref, f.ref_kind, f.trigger_ref_kind, f.finished_at, f.created_at FROM pipelines.flights f
-WHERE f.org_id = $1 AND f.pipeline_id = $2 AND f.status IN ('queued', 'running') LIMIT $3
+WHERE f.org_id = $1 AND f.pipeline_id = $2 AND f.status IN ('queued', 'running') AND f.event IS DISTINCT FROM 'pull_request' LIMIT $3
 `
 
 type GoingFlightsParams struct {
@@ -1215,7 +1216,7 @@ type GoingFlightsRow struct {
 	CreatedAt      time.Time
 }
 
-// The Flights of a pipeline that go on, at most row_limit (the index of the open ones).
+// The Flights of a pipeline that go on, at most row_limit (the index of the open ones). Those of pull requests are in none of its sums.
 func (q *Queries) GoingFlights(ctx context.Context, arg GoingFlightsParams) ([]GoingFlightsRow, error) {
 	rows, err := q.db.Query(ctx, goingFlights, arg.OrgID, arg.PipelineID, arg.RowLimit)
 	if err != nil {
@@ -2927,7 +2928,7 @@ func (q *Queries) NewestFileRead(ctx context.Context, arg NewestFileReadParams) 
 
 const newestFlight = `-- name: NewestFlight :many
 SELECT f.id, f.number, f.status, f.ref, f.ref_kind, f.trigger_ref_kind, f.finished_at, f.created_at FROM pipelines.flights f
-WHERE f.org_id = $1 AND f.pipeline_id = $2 ORDER BY f.number DESC LIMIT 1
+WHERE f.org_id = $1 AND f.pipeline_id = $2 AND f.event IS DISTINCT FROM 'pull_request' ORDER BY f.number DESC LIMIT 1
 `
 
 type NewestFlightParams struct {
@@ -2946,7 +2947,7 @@ type NewestFlightRow struct {
 	CreatedAt      time.Time
 }
 
-// The newest Flight of a pipeline.
+// The newest Flight of a pipeline that is not one of a pull request.
 func (q *Queries) NewestFlight(ctx context.Context, arg NewestFlightParams) ([]NewestFlightRow, error) {
 	rows, err := q.db.Query(ctx, newestFlight, arg.OrgID, arg.PipelineID)
 	if err != nil {
@@ -2978,10 +2979,10 @@ func (q *Queries) NewestFlight(ctx context.Context, arg NewestFlightParams) ([]N
 
 const newestFlightAt = `-- name: NewestFlightAt :one
 WITH newest AS (
-    SELECT f.id, f.number, f.ref FROM pipelines.flights f
+    SELECT f.id, f.number, f.ref, f.event FROM pipelines.flights f
     WHERE f.org_id = $2 AND f.pipeline_id = $3 ORDER BY f.number DESC LIMIT $4::int
 )
-SELECT n.id FROM newest n WHERE ($1::text = '' OR n.ref = $1::text) ORDER BY n.number DESC LIMIT 1
+SELECT n.id FROM newest n WHERE ($1::text = '' AND n.event IS DISTINCT FROM 'pull_request' OR n.ref = $1::text) ORDER BY n.number DESC LIMIT 1
 `
 
 type NewestFlightAtParams struct {
@@ -3006,11 +3007,11 @@ func (q *Queries) NewestFlightAt(ctx context.Context, arg NewestFlightAtParams) 
 
 const newestFlightWithFile = `-- name: NewestFlightWithFile :one
 WITH newest AS (
-    SELECT f.id, f.number, f.ref, f.file_id, f.definition_id, f.read_source FROM pipelines.flights f
+    SELECT f.id, f.number, f.ref, f.event, f.file_id, f.definition_id, f.read_source FROM pipelines.flights f
     WHERE f.org_id = $3 AND f.pipeline_id = $4 ORDER BY f.number DESC LIMIT $5::int
 )
 SELECT n.id FROM newest n
-WHERE ($1::text = '' OR n.ref = $1::text) AND n.read_source = $2::text
+WHERE ($1::text = '' AND n.event IS DISTINCT FROM 'pull_request' OR n.ref = $1::text) AND n.read_source = $2::text
     AND n.file_id IS NOT NULL
 ORDER BY n.number DESC LIMIT 1
 `
@@ -3024,7 +3025,8 @@ type NewestFlightWithFileParams struct {
 }
 
 // The newest Flight of a pipeline whose file a Station read and was kept, at the ref given or at any when it is empty, among the newest Flights of
-// the pipeline: at most window_size of them are looked at, and only those that read it from the source given.
+// the pipeline: at most window_size of them are looked at, and only those that read it from the source given. With no ref none of a pull
+// request is given: its file is not the pipeline's.
 func (q *Queries) NewestFlightWithFile(ctx context.Context, arg NewestFlightWithFileParams) (uuid.UUID, error) {
 	row := q.db.QueryRow(ctx, newestFlightWithFile,
 		arg.Ref,

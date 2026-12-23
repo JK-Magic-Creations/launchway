@@ -123,7 +123,7 @@ func (f *Flights) failUnread(ctx context.Context, u *work.Unit, fl pipelinesdb.P
 			}
 		}
 	}
-	why, err := f.whyUnreadable(ctx, u, fl.PipelineID, code)
+	why, err := f.whyUnreadable(ctx, u, fl.PipelineID, code, isForPull(fl))
 	if err != nil {
 		return err
 	}

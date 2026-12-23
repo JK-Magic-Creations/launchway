@@ -245,7 +245,7 @@ paths:
       x-launchway-idempotency: none
       x-launchway-concurrency: none
       x-launchway-safety: destructive
-      x-launchway-delegation: {person: "a person until the delay with notice exists"}
+      x-launchway-delegation: {person: "no delegation does this until the delay with notice exists"}
       x-launchway-records: [registry.manifest_deleted, registry.tag_deleted]
       x-launchway-error-codes: [conflict, organization_suspended, not_found]
       parameters:
@@ -377,7 +377,7 @@ paths:
       x-launchway-idempotency: none
       x-launchway-concurrency: none
       x-launchway-safety: destructive
-      x-launchway-delegation: {person: "a person until the delay with notice exists"}
+      x-launchway-delegation: {person: "no delegation does this until the delay with notice exists"}
       x-launchway-records: [registry.upload_ended]
       x-launchway-error-codes: [organization_suspended, not_found]
       parameters:

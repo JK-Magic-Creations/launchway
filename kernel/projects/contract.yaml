@@ -757,7 +757,7 @@ paths:
       x-launchway-idempotency: none
       x-launchway-concurrency: none
       x-launchway-safety: destructive
-      x-launchway-delegation: {person: "a person until the delay with notice exists"}
+      x-launchway-delegation: {person: "no delegation does this until the delay with notice exists"}
       x-launchway-records: [projects.variable.deleted]
       x-launchway-error-codes: [not_found, variable_locked, organization_suspended]
       parameters:
@@ -949,7 +949,7 @@ paths:
       x-launchway-idempotency: none
       x-launchway-concurrency: none
       x-launchway-safety: destructive
-      x-launchway-delegation: {person: "a person until the delay with notice exists"}
+      x-launchway-delegation: {person: "no delegation does this until the delay with notice exists"}
       x-launchway-records: [projects.variable.deleted]
       x-launchway-error-codes: [not_found, organization_suspended]
       parameters:
@@ -1258,7 +1258,7 @@ components:
           maxLength: 500
         trusted_only:
           type: boolean
-          description: "Only runs that are trusted read it: no run is untrusted yet."
+          description: "Only runs that are trusted may read it. A run for a pull request, which is not trusted, is given no variable at all, marked or not."
         locked:
           type: boolean
           description: "The Organization's value wins everywhere."
@@ -1305,7 +1305,7 @@ components:
           maxLength: 500
         trusted_only:
           type: boolean
-          description: "Only runs that are trusted read it: no run is untrusted yet."
+          description: "Only runs that are trusted may read it. A run for a pull request, which is not trusted, is given no variable at all, marked or not."
         locked:
           type: boolean
           description: "The Organization's value wins everywhere."
@@ -1344,7 +1344,7 @@ components:
           maxLength: 500
         trusted_only:
           type: boolean
-          description: "Only runs that are trusted read it: no run is untrusted yet."
+          description: "Only runs that are trusted may read it. A run for a pull request, which is not trusted, is given no variable at all, marked or not."
         locked:
           type: boolean
           description: "The Organization's value wins everywhere."

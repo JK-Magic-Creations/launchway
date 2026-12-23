@@ -48,7 +48,8 @@ type ReadFile struct {
 }
 
 // FileOf reads the file of the live pipeline with the name given: the one of the Flight with the number when it is not zero, else of the
-// newest Flight at the ref whose file was read. With neither it is the default branch's, and when no Flight of that has one, any ref's. A file that
+// newest Flight at the ref whose file was read. With neither it is the default branch's, and when no Flight of that has one, any ref's but a pull
+// request's, which is not the pipeline's file. A file that
 // was read from elsewhere, before the pipeline was pointed at what it reads now, is not given: it is not its file, and who may read this pipeline
 // may have no right to that one.
 func (f *Flights) FileOf(ctx context.Context, u *work.Unit, pipeline, ref string, number int64) (ReadFile, error) {
@@ -135,6 +136,14 @@ func shortRef(ref string) string {
 // fileOfFlight is the file of a Flight: the text a Station read.
 func (*Flights) fileOfFlight(ctx context.Context, u *work.Unit, pr Pipeline, fl Flight) (ReadFile, error) {
 	out := ReadFile{Pipeline: pr, Flight: &fl, Ref: fl.Ref, RefKind: fl.RefKind, Commit: fl.Commit, ReadAt: fl.FileReadAt}
+	// The file of a Flight for a pull request was not read where its steps run, at the merge: it is the target's, at the commit the target had, or
+	// the change's own, at its commit.
+	if p := fl.Pull; p != nil {
+		out.Ref, out.RefKind, out.Commit = p.Into, RefBranch, p.Base
+		if p.Proposed {
+			out.Ref, out.RefKind, out.Commit = p.Head, RefCommit, p.Head
+		}
+	}
 	db := pipelinesdb.New(u.Tx())
 	switch {
 	case fl.hasFile() && fl.readSource != pr.readsFrom():

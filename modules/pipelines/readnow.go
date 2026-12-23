@@ -160,7 +160,7 @@ func sourceOf(pr pipelinesdb.PipelinesPipeline) string {
 
 // mayRead refuses a read that no Station could be given.
 func (f *Flights) mayRead(ctx context.Context, u *work.Unit, row pipelinesdb.PipelinesPipeline, ref string) error {
-	if err := validRef(ref); err != nil {
+	if err := errors.Join(validRef(ref), noPullRef(ref)); err != nil {
 		return err
 	}
 	if f.units == nil {
@@ -316,7 +316,7 @@ func (f *Flights) finishFileRead(ctx context.Context, u *work.Unit, item uuid.UU
 		return false, err
 	}
 	if in.Outcome == stations.OutcomeFailed {
-		why, werr := f.whyUnreadable(ctx, u, r.PipelineID, in.Code)
+		why, werr := f.whyUnreadable(ctx, u, r.PipelineID, in.Code, false)
 		if werr != nil {
 			return false, werr
 		}

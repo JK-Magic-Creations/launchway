@@ -1408,7 +1408,7 @@ paths:
       x-launchway-idempotency: none
       x-launchway-concurrency: none
       x-launchway-safety: destructive
-      x-launchway-delegation: {person: "a person until the delay with notice exists"}
+      x-launchway-delegation: {person: "no delegation does this until the delay with notice exists"}
       x-launchway-records: [git.push_ref_updated, git.ref_rule_bypassed, git.push_refused]
       x-launchway-error-codes: [conflict, unprocessable, organization_suspended, not_found]
       parameters:
@@ -1564,7 +1564,7 @@ paths:
       x-launchway-idempotency: none
       x-launchway-concurrency: none
       x-launchway-safety: destructive
-      x-launchway-delegation: {person: "a person until the delay with notice exists"}
+      x-launchway-delegation: {person: "no delegation does this until the delay with notice exists"}
       x-launchway-records: [git.push_ref_updated, git.ref_rule_bypassed, git.push_refused]
       x-launchway-error-codes: [conflict, unprocessable, organization_suspended, not_found]
       parameters:

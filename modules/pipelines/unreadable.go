@@ -38,8 +38,9 @@ func (f *Flights) logUnreadable(ctx context.Context, flightID uuid.UUID, code st
 }
 
 // whyUnreadable is the problem a Flight keeps of what a Station could not read. A refused or failed read of a pipeline whose address is
-// not its repository's current address says so: no credential is made for such an address.
-func (f *Flights) whyUnreadable(ctx context.Context, u *work.Unit, pipelineID uuid.UUID, code string) (definition.Problem, error) {
+// not its repository's current address says so: no credential is made for such an address. forPull says the Flight is for a pull request, which is
+// never given the credential the pipeline names.
+func (f *Flights) whyUnreadable(ctx context.Context, u *work.Unit, pipelineID uuid.UUID, code string, forPull bool) (definition.Problem, error) {
 	why := unreadable(code)
 	if code != CodeAccessRefused && code != CodeGitFailed {
 		return why, nil
@@ -58,7 +59,11 @@ func (f *Flights) whyUnreadable(ctx context.Context, u *work.Unit, pipelineID uu
 	if err != nil && f.log != nil {
 		f.log.WarnContext(ctx, "the repository of a pipeline could not be looked up", "pipeline", pipelineID, "error", err)
 	}
-	if ref, named := namedCredential(pr); named && err == nil && !stale && code == CodeAccessRefused && !covered(grants, UseGit, ref) {
+	ref, named := namedCredential(pr)
+	switch {
+	case named && forPull:
+		why.Message = "The Station could not read the repository. A Flight for a pull request is never given the credential the pipeline names, so a grant of it changes nothing: it reads with a credential made for the run, of the repository the pipeline is linked to."
+	case named && err == nil && !stale && code == CodeAccessRefused && !covered(grants, UseGit, ref):
 		why.Message = fmt.Sprintf("The Station could not read the repository: the pipeline names the credential %s/%s and no grant of it covers the pipeline, so none was given. Grant it: the secret %q of the store %q, use %q, to this pipeline.", ref.Store, ref.Key, ref.Key, ref.Store, UseGit)
 	}
 	if stale {
@@ -82,7 +87,7 @@ func (f *Flights) noteProblems(ctx context.Context, u *work.Unit, s stepOf, in S
 	var problems []definition.Problem
 	if in.Code == CodeAccessRefused || in.Code == CodeUnreachable {
 		f.logUnreadable(ctx, s.flight.ID, in.Code)
-		why, err := f.whyUnreadable(ctx, u, s.flight.PipelineID, in.Code)
+		why, err := f.whyUnreadable(ctx, u, s.flight.PipelineID, in.Code, isForPull(s.flight))
 		if err != nil {
 			return err
 		}

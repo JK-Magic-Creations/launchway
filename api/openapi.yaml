@@ -10211,7 +10211,7 @@ paths:
       x-launchway-class: default
       x-launchway-concurrency: none
       x-launchway-delegation:
-        person: a person until the delay with notice exists
+        person: no delegation does this until the delay with notice exists
       x-launchway-error-codes:
         - conflict
         - unprocessable
@@ -13879,7 +13879,7 @@ paths:
       x-launchway-class: default
       x-launchway-concurrency: none
       x-launchway-delegation:
-        person: a person until the delay with notice exists
+        person: no delegation does this until the delay with notice exists
       x-launchway-error-codes:
         - conflict
         - unprocessable
@@ -19241,7 +19241,7 @@ paths:
       x-launchway-class: default
       x-launchway-concurrency: none
       x-launchway-delegation:
-        person: a person until the delay with notice exists
+        person: no delegation does this until the delay with notice exists
       x-launchway-error-codes:
         - not_found
         - organization_suspended
@@ -19553,7 +19553,7 @@ paths:
       x-launchway-class: default
       x-launchway-concurrency: none
       x-launchway-delegation:
-        person: a person until the delay with notice exists
+        person: no delegation does this until the delay with notice exists
       x-launchway-error-codes:
         - conflict
         - organization_suspended
@@ -19726,7 +19726,7 @@ paths:
       x-launchway-class: default
       x-launchway-concurrency: none
       x-launchway-delegation:
-        person: a person until the delay with notice exists
+        person: no delegation does this until the delay with notice exists
       x-launchway-error-codes:
         - organization_suspended
         - not_found
@@ -23305,7 +23305,7 @@ paths:
       x-launchway-class: default
       x-launchway-concurrency: none
       x-launchway-delegation:
-        person: a person until the delay with notice exists
+        person: no delegation does this until the delay with notice exists
       x-launchway-error-codes:
         - not_found
         - variable_locked
@@ -27470,7 +27470,7 @@ components:
           description: The Organization's value wins everywhere.
           type: boolean
         trusted_only:
-          description: 'Only runs that are trusted read it: no run is untrusted yet.'
+          description: Only runs that are trusted may read it. A run for a pull request, which is not trusted, is given no variable at all, marked or not.
           type: boolean
         value:
           description: The value, as text.
@@ -37569,7 +37569,7 @@ components:
           description: The Organization's value wins everywhere.
           type: boolean
         trusted_only:
-          description: 'Only runs that are trusted read it: no run is untrusted yet.'
+          description: Only runs that are trusted may read it. A run for a pull request, which is not trusted, is given no variable at all, marked or not.
           type: boolean
         value:
           description: The value, as text.
@@ -37622,7 +37622,7 @@ components:
           description: The Organization's value wins everywhere.
           type: boolean
         trusted_only:
-          description: 'Only runs that are trusted read it: no run is untrusted yet.'
+          description: Only runs that are trusted may read it. A run for a pull request, which is not trusted, is given no variable at all, marked or not.
           type: boolean
         value:
           description: The value, as text.

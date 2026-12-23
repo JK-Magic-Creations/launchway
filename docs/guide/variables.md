@@ -35,7 +35,7 @@ Every change is in the records, with who made it, and the earlier values are in 
 
 The API is under `/v1/organizations/{organization}/variables` and `/v1/organizations/{organization}/projects/{project}/variables`; the command line and the tools endpoint have the same operations, by the same names. A Project's list gives each name's value in force and every value set for it.
 
-A value can be marked for trusted runs only (`trusted_only`). No run is untrusted yet, so the mark changes nothing today.
+A value can be marked for trusted runs only (`trusted_only`). A run for a pull request is untrusted and is given no variable at all, marked or not ([below](#give-a-run-its-inputs)). No other run is treated as untrusted, so the mark changes nothing today.
 
 ## Give a run its inputs
 

@@ -35,9 +35,10 @@ func onDefaultBranch(kind, ref, branch string) bool {
 }
 
 // report tells the register that a Flight started (no status) or ended, so that the Project's sums say it. It is part of the unit
-// that starts or ends the Flight.
+// that starts or ends the Flight. A Flight for a pull request is not told: it tries what nobody has agreed to, so it says nothing of the
+// pipeline's runs or failures, as a count of them anew does not.
 func (r *Records) report(ctx context.Context, u *work.Unit, fl pipelinesdb.PipelinesFlight, status string) error {
-	if r.register.places == nil {
+	if r.register.places == nil || isForPull(fl) {
 		return nil
 	}
 	branch, err := pipelinesdb.New(u.Tx()).DefaultBranchOf(ctx, pipelinesdb.DefaultBranchOfParams{OrgID: u.Organization(), ID: fl.PipelineID})
