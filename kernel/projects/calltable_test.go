@@ -19,7 +19,7 @@ import (
 // projectCalls is every query of the Projects part's generated package.
 func projectCalls() call.Table[projectsdb.Queries] {
 	return call.Table[projectsdb.Queries]{
-		Names: []string{"AddDay", "AnyChildOf", "AnyProjectChangedSince", "AnyResourceIn", "ArchivedIn", "CarryResource", "CountAliases", "CountProjects", "DeleteAlias", "DeleteAliasesIn", "DeleteDays", "DeleteProject", "DeleteReports", "DeleteReportsOfRuns", "DeleteResource", "DeleteSweep", "DeleteVariable", "DropOldestAliases", "ExistingProjects", "FindAliases", "ForgetWork", "GetFollows", "GetProject", "GetProjectByPath", "GetResource", "GetSettings", "GetWork", "InsertAlias", "InsertDefaultProject", "InsertProject", "InsertReport", "InsertResource", "InsertVariable", "InsertVariableChange", "LeaderProject", "ListChildProjects", "ListHookMarks", "ListProjectRange", "ListProjectResources", "ListProjectsAfterID", "ListProjectsAmong", "ListProjectsFiltered", "ListProjectsSinceAfterID", "ListResources", "ListTopProjects", "ListWaitingSweeps", "LockAncestors", "LockFollowers", "LockProject", "LockResource", "LockSweep", "LockWork", "MoveDescendants", "MoveResource", "PlacedResources", "ReopenHookMark", "ReportsOf", "ResourcesAfter", "SaveSweep", "SetFollows", "SetProjectState", "SetResourceVisibility", "SubtreeIDs", "SubtreeSize", "TryLockWork", "Unfollow", "UpdateProjectPlace", "UpdateVariable", "UpsertHookMark", "UpsertSettings", "UpsertWork", "VariableChanges", "VariableCount", "VariablesNamed", "WorkRows"},
+		Names: []string{"AddDay", "AnyChildOf", "AnyProjectChangedSince", "AnyResourceIn", "ArchivedIn", "CarryResource", "CountAliases", "CountProjects", "DeleteAlias", "DeleteAliasesIn", "DeleteDays", "DeleteProject", "DeleteReports", "DeleteReportsOfRuns", "DeleteResource", "DeleteSweep", "DeleteVariable", "DropOldestAliases", "ExistingProjects", "FindAliases", "ForgetWork", "GetFollows", "GetProject", "GetProjectByPath", "GetResource", "GetSettings", "GetWork", "InsertAlias", "InsertDefaultProject", "InsertProject", "InsertReport", "InsertResource", "InsertVariable", "InsertVariableChange", "LeaderProject", "ListChildProjects", "ListHookMarks", "ListProjectRange", "ListProjectResources", "ListProjectsAfterID", "ListProjectsAmong", "ListProjectsFiltered", "ListProjectsSinceAfterID", "ListResources", "ListTopProjects", "ListWaitingSweeps", "LockAncestors", "LockFollowers", "LockProject", "LockResource", "LockSweep", "LockWork", "MoveDescendants", "MoveResource", "PlacedResources", "ReopenHookMark", "ReportsOf", "ResourcesAfter", "SaveSweep", "SetFollows", "SetProjectState", "SetResourceVisibility", "SubtreeIDs", "SubtreeSize", "TrimVariableChanges", "TryLockWork", "Unfollow", "UpdateProjectPlace", "UpdateVariable", "UpsertHookMark", "UpsertSettings", "UpsertWork", "VariableChanges", "VariableCount", "VariablesNamed", "WorkRows"},
 		Calls: []call.Call[projectsdb.Queries]{
 			{Name: "AddDay", Run: runAddDay}, {Name: "DeleteDays", Run: runDeleteDays}, {Name: "DeleteReports", Run: runDeleteReports},
 			{Name: "DeleteReportsOfRuns", Run: runDeleteReportsOfRuns}, {Name: "GetWork", Run: runGetWork}, {Name: "InsertReport", Run: runInsertReport},
@@ -44,7 +44,8 @@ func projectCalls() call.Table[projectsdb.Queries] {
 			{Name: "SaveSweep", Run: runSaveSweep}, {Name: "SetProjectState", Run: runSetProjectState}, {Name: "SetResourceVisibility", Run: runSetResourceVisibility},
 			{Name: "SubtreeIDs", Run: runSubtreeIDs}, {Name: "SubtreeSize", Run: runSubtreeSize}, {Name: "UpdateProjectPlace", Run: runUpdateProjectPlace},
 			{Name: "UpsertHookMark", Run: runUpsertHookMark}, {Name: "UpsertSettings", Run: runUpsertSettings}, {Name: "DeleteVariable", Run: runDeleteVariable},
-			{Name: "InsertVariable", Run: runInsertVariable}, {Name: "InsertVariableChange", Run: runInsertVariableChange}, {Name: "UpdateVariable", Run: runUpdateVariable},
+			{Name: "InsertVariable", Run: runInsertVariable}, {Name: "InsertVariableChange", Run: runInsertVariableChange}, {Name: "TrimVariableChanges", Run: runTrimVariableChanges},
+			{Name: "UpdateVariable", Run: runUpdateVariable},
 			{Name: "VariableChanges", Run: runVariableChanges}, {Name: "VariableCount", Run: runVariableCount}, {Name: "VariablesNamed", Run: runVariablesNamed},
 		},
 	}
@@ -1627,4 +1628,13 @@ func collectprojectsdbVariablesNamedRow(dst *[]string, v projectsdb.VariablesNam
 	call.Text(dst, v.TypeName)
 	call.Text(dst, v.Value)
 	call.Text(dst, v.Description)
+}
+
+func runTrimVariableChanges(ctx context.Context, qr *projectsdb.Queries, v call.Values, tune call.TuneFunc) call.Outcome {
+	var out call.Outcome
+	a1 := projectsdb.TrimVariableChangesParams{OrgID: v.OrgID(), Name: v.Text(), ProjectID: call.Ptr(v.ID())}
+	call.Tune(tune, "TrimVariableChanges", &a1)
+	call.ID(&out.Given, a1.OrgID)
+	out.Err = qr.TrimVariableChanges(ctx, a1)
+	return out
 }

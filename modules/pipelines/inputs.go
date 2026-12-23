@@ -10,6 +10,7 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/jk-magic-creations/launchway-kernel/kernel/module"
+	"github.com/jk-magic-creations/launchway-kernel/kernel/tenancy"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/work"
 	"github.com/jk-magic-creations/launchway-kernel/modules/pipelines/definition"
 	"github.com/jk-magic-creations/launchway-kernel/modules/pipelines/pipelinesdb"
@@ -39,8 +40,8 @@ func checkGiven(given map[string]string) error {
 	}
 	for name, value := range given {
 		switch {
-		case name == "" || len(name) > 64:
-			return refuse(ErrInvalid, "the name of an input holds 1 to 64 characters")
+		case !definition.IsInputName(name):
+			return refuse(ErrInvalid, "the name of an input starts with a letter and holds at most 64 letters, digits, _ . and -")
 		case len(value) > definition.MaxInputBytes || strings.ContainsRune(value, 0):
 			return refuse(ErrInvalid, fmt.Sprintf("the value of an input holds at most %d bytes and no NUL byte", definition.MaxInputBytes))
 		case module.LooksLikeCredential(value), module.LooksLikeCredential(name):
@@ -82,30 +83,19 @@ func (f *Flights) resolveInputs(ctx context.Context, u *work.Unit, pipeline uuid
 	return values, inputProblems(refused), nil
 }
 
-// keptInputs are the rows of the inputs of those of the Flights that have any.
-func keptInputs(ctx context.Context, u *work.Unit, ids ...uuid.UUID) (map[uuid.UUID]pipelinesdb.InputsOfFlightsRow, error) {
-	rows, err := pipelinesdb.New(u.Tx()).InputsOfFlights(ctx, pipelinesdb.InputsOfFlightsParams{OrgID: u.Organization(), Ids: ids})
-	out := make(map[uuid.UUID]pipelinesdb.InputsOfFlightsRow, len(rows))
-	for _, r := range rows {
-		out[r.ID] = r
+// resolvedInputs are the values a Flight's inputs have, as kept; none before the definition was read.
+func resolvedInputs(ctx context.Context, u *work.Unit, id uuid.UUID) ([]definition.InputValue, error) {
+	raw, err := pipelinesdb.New(u.Tx()).ResolvedInputs(ctx, pipelinesdb.ResolvedInputsParams{OrgID: u.Organization(), ID: id})
+	if tenancy.IsNoRows(err) {
+		return nil, nil
 	}
-	return out, err
+	return inputValues(raw), err
 }
 
-// withInputs gives the Flights the values their inputs have; none before the definition was read.
-func withInputs(ctx context.Context, u *work.Unit, flights ...*Flight) error {
-	ids := make([]uuid.UUID, len(flights))
-	for i, f := range flights {
-		ids[i] = f.ID
-	}
-	kept, err := keptInputs(ctx, u, ids...)
-	if err != nil {
-		return err
-	}
-	for _, f := range flights {
-		f.Inputs = inputValues(kept[f.ID].Resolved)
-	}
-	return nil
+// withInputs gives a Flight the values its inputs have. A list of Flights does not carry them: one Flight shows them.
+func withInputs(ctx context.Context, u *work.Unit, f *Flight) (err error) {
+	f.Inputs, err = resolvedInputs(ctx, u, f.ID)
+	return err
 }
 
 // inputValues reads the values as they are kept.
@@ -121,11 +111,11 @@ func inputValues(raw []byte) []definition.InputValue {
 
 // inputEnv adds the variables a step reads the inputs of its Flight from.
 func inputEnv(ctx context.Context, u *work.Unit, flightID uuid.UUID, env map[string]string) error {
-	kept, err := keptInputs(ctx, u, flightID)
+	values, err := resolvedInputs(ctx, u, flightID)
 	if err != nil {
 		return err
 	}
-	for _, v := range inputValues(kept[flightID].Resolved) {
+	for _, v := range values {
 		env[definition.Input{Name: v.Name}.EnvName()] = v.Value
 	}
 	return nil
@@ -134,11 +124,10 @@ func inputEnv(ctx context.Context, u *work.Unit, flightID uuid.UUID, env map[str
 // giveInputs gives the declared inputs of a Flight whose definition has been read their values, once. It answers why when some
 // cannot have one.
 func (f *Flights) giveInputs(ctx context.Context, u *work.Unit, fl pipelinesdb.PipelinesFlight, def *definition.Definition) ([]definition.Problem, error) {
-	kept, err := keptInputs(ctx, u, fl.ID)
-	if err != nil {
+	row, err := pipelinesdb.New(u.Tx()).GivenInputs(ctx, pipelinesdb.GivenInputsParams{OrgID: u.Organization(), ID: fl.ID})
+	if err != nil && !tenancy.IsNoRows(err) {
 		return nil, err
 	}
-	row := kept[fl.ID]
 	if row.Resolved != nil || len(def.Inputs) == 0 && row.Given == nil {
 		return nil, nil
 	}

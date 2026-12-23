@@ -1,14 +1,18 @@
 package projects_test
 
 import (
+	"context"
 	"encoding/json"
 	"net/http"
+	"strconv"
 	"strings"
 	"testing"
 
 	"github.com/google/uuid"
 
+	"github.com/jk-magic-creations/launchway-kernel/internal/testlib/actortest"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/projects"
+	"github.com/jk-magic-creations/launchway-kernel/kernel/tenancy"
 )
 
 // The nearest value wins, an environment's own before the one for every environment, and a lock of the Organization over all.
@@ -99,4 +103,45 @@ func TestVariablesOverHTTP(t *testing.T) {
 	if got := w.do(http.MethodGet, "/v1/organizations/other/projects/"+project.ID.String()+"/variables", nil); got.status != 404 {
 		t.Fatalf("%d %s", got.status, got.body)
 	}
+}
+
+// A set that leaves the value as it was adds nothing to the history, the history keeps the newest hundred, and a description is
+// held to what a value is held to.
+func TestTheHistoryOfAVariableIsOfItsValuesAndBounded(t *testing.T) {
+	w := newAPIWorld(t)
+	path := base + "/variables/region"
+	set := func(value, description string, status int) {
+		t.Helper()
+		if r := w.do(http.MethodPut, path, map[string]any{"type": "string", "value": value, "description": description}); r.status != status {
+			t.Fatalf("set %q %q: %d %s, want %d", value, description, r.status, r.body, status)
+		}
+	}
+	changes := func() int {
+		t.Helper()
+		var out projects.VariableHistory
+		w.do(http.MethodGet, path+"/history", nil).into(t, &out)
+		return len(out.Items)
+	}
+	set("eu", "", 200)
+	set("eu", "", 200)
+	set("eu", "where it runs", 200)
+	if got := changes(); got != 1 {
+		t.Errorf("after one value and two sets that left it: %d changes", got)
+	}
+	// Past the limit of requests a client may make, so these go to the part itself.
+	if err := w.mem.InOrg(actortest.User(t.Context(), person, uuid.New()), w.scope, tenancy.Options{}, func(ctx context.Context, tx tenancy.Tx) error {
+		for n := range 105 {
+			if _, err := w.svc.SetVariable(ctx, tx, w.scope, projects.Variable{Name: "region", Type: "string", Value: "eu-" + strconv.Itoa(n)}); err != nil {
+				return err
+			}
+		}
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if got := changes(); got != 100 {
+		t.Errorf("after 106 values: %d changes, want 100", got)
+	}
+	set("us", "a\x00b", 422)
+	set("us", "AKIAABCDEFGHIJKLMNOP", 422)
 }

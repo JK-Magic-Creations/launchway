@@ -29,7 +29,7 @@ A name keeps the type the Organization gave it. Names begin with a letter or `_`
 | `variables.write` | maintainer, owner | Setting and deleting a Project's variables. |
 | `variables.manage` | owner | Setting, deleting, locking and unlocking the Organization's variables. |
 
-Every change is in the records, with who made it, and the earlier values are in the variable's history.
+Every change is in the records, with who made it, and the earlier values are in the variable's history. A set that leaves the value as it was adds nothing to the history.
 
 ## Set and read them
 
@@ -44,12 +44,19 @@ A pipeline declares [inputs](../reference/pipeline-file.md#an-input-inputsname),
 Start a Flight with values, on the API, the command line or the tools endpoint:
 
 ```json
-{"ref": "main", "inputs": {"target": "prod"}}
+{"ref": "main", "inputs": [{"name": "target", "value": "prod"}]}
 ```
 
-Whether the values fit is known once the definition has been read at the ref. A Flight whose inputs do not fit, or that lacks a required one, fails with the cause `inputs_refused` and says which. A push gives no values, so a pipeline a push starts needs a `from:` or a `default:` for every required input. A repeat of a Flight runs with the same values and reads no variable again. Inputs are shown with the Flight: a value shaped like a credential is refused.
+Whether the values fit is known once the definition has been read at the ref. A Flight whose inputs do not fit, or that lacks a required one, fails with the cause `inputs_refused` and says which. A push gives no values, so a pipeline a push starts needs a `from:` or a `default:` for every required input. A run for a pull request takes the defaults only: no variable and no value of a start reaches what is proposed there.
+
+`from:` reads the value in force for the Project the pipeline is in: the Project's over the Organization's, unless the Organization locked its own.
+
+A repeat of a Flight runs with the same values and reads no variable again. It keeps them even when a variable was changed or locked since.
+
+A Flight shows its inputs when you read that one Flight; the list of Flights leaves them out. A value shaped like a credential is refused.
+
+Deleting a Project deletes its variables and their history. A variable's history holds the newest 100 changes of its value.
 
 ## Not yet
 
-- A pipeline reads the Organization's variables only: a pipeline is not placed in a Project yet, so a Project's variables reach no run.
 - A variable's value for one environment reaches no run: a run has no environment yet.

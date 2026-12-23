@@ -92,6 +92,32 @@ func (q *Queries) InsertVariableChange(ctx context.Context, arg InsertVariableCh
 	return err
 }
 
+const trimVariableChanges = `-- name: TrimVariableChanges :exec
+DELETE FROM kernel.variable_changes c
+WHERE c.org_id = $1 AND c.name = $2 AND c.project_id IS NOT DISTINCT FROM $3
+  AND c.id IN (SELECT o.id FROM kernel.variable_changes o
+               WHERE o.org_id = $1 AND o.name = $2 AND o.project_id IS NOT DISTINCT FROM $3
+               ORDER BY o.id DESC OFFSET $4::int4)
+`
+
+type TrimVariableChangesParams struct {
+	OrgID     uuid.UUID
+	Name      string
+	ProjectID *uuid.UUID
+	Keep      int32
+}
+
+// Removes the changes of a name at a level beyond the newest kept of them.
+func (q *Queries) TrimVariableChanges(ctx context.Context, arg TrimVariableChangesParams) error {
+	_, err := q.db.Exec(ctx, trimVariableChanges,
+		arg.OrgID,
+		arg.Name,
+		arg.ProjectID,
+		arg.Keep,
+	)
+	return err
+}
+
 const updateVariable = `-- name: UpdateVariable :exec
 UPDATE kernel.variables
 SET type_name = $1, value = $2, description = $3, is_trusted_only = $4, is_locked = $5,

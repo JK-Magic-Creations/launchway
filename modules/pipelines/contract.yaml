@@ -2877,6 +2877,7 @@ components:
                 type: string
                 minLength: 1
                 maxLength: 64
+                pattern: "^[A-Za-z][A-Za-z0-9_.-]{0,63}$"
               value:
                 type: string
                 maxLength: 4096
@@ -3885,7 +3886,7 @@ components:
       properties:
         inputs:
           type: array
-          description: The value of each input the definition declares, and where it came from. Absent before the definition was read, or when it declares none.
+          description: The value of each input the definition declares, and where it came from. Absent before the definition was read, or when it declares none; a list of Flights leaves it out.
           maxItems: 30
           items:
             $ref: "#/components/schemas/FlightInput"

@@ -531,6 +531,11 @@ ON CONFLICT (org_id, id) DO UPDATE SET resolved = excluded.resolved;
 INSERT INTO pipelines.flight_inputs (org_id, id, given, resolved)
 SELECT s.org_id, @id, s.given, s.resolved FROM pipelines.flight_inputs s WHERE s.org_id = @org_id AND s.id = @source_id;
 
--- name: InputsOfFlights :many
--- The inputs of those of the Flights given that have any: a page of Flights at most.
-SELECT id, given, resolved FROM pipelines.flight_inputs WHERE org_id = @org_id AND id = ANY(@ids::uuid[]);
+-- name: GivenInputs :one
+-- What a Flight's start gave, with the values its inputs have once they have them.
+SELECT given, resolved FROM pipelines.flight_inputs WHERE org_id = @org_id AND id = @id;
+
+-- name: ResolvedInputs :one
+-- The values a Flight's inputs have; what its start gave is not read.
+SELECT resolved FROM pipelines.flight_inputs WHERE org_id = @org_id AND id = @id;
+

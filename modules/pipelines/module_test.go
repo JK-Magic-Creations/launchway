@@ -82,10 +82,6 @@ func tuned(_ string, params any) {
 		p.Sha256, p.Body = bytes.Repeat([]byte{7}, 32), []byte("steps: {}")
 	case *pipelinesdb.InsertGrantParams:
 		p.Store, p.KeyPattern, p.Field, p.Use, p.DefinitionPaths, p.TargetKind, p.GrantedByKind = "vault", "tuned", "", "secret", []string{}, "pipeline", "person"
-	case *pipelinesdb.SetFlightGivenParams:
-		p.ID, p.Given = seededFlight(p.OrgID, 1), []byte("{}")
-	case *pipelinesdb.SetFlightInputsParams:
-		p.ID, p.Resolved = seededFlight(p.OrgID, 0), []byte("[]")
 	case *pipelinesdb.InsertStepAttemptParams:
 		p.Step, p.Attempt, p.Status, p.Needs = "build", 1, "pending", []byte("[]")
 	case *pipelinesdb.InsertArtifactParams:
@@ -97,6 +93,22 @@ func tuned(_ string, params any) {
 		p.Files, p.Total, p.Passed, p.Failed, p.Errored, p.Skipped, p.Flaky, p.Listed, p.Problems = 1, 1, 1, 0, 0, 0, 0, 1, []byte("[]")
 	case *pipelinesdb.InsertTestFailureParams:
 		*p = failureParams(p.OrgID, p.ReportID, "tuned")
+	default:
+		tunedInputs(params)
+	}
+}
+
+// tunedInputs points the statements of a Flight's inputs at a seeded Flight.
+func tunedInputs(params any) {
+	switch p := params.(type) {
+	case *pipelinesdb.SetFlightGivenParams:
+		p.ID, p.Given = seededFlight(p.OrgID, 1), []byte("{}")
+	case *pipelinesdb.SetFlightInputsParams:
+		p.ID, p.Resolved = seededFlight(p.OrgID, 0), []byte("[]")
+	case *pipelinesdb.GivenInputsParams:
+		p.ID = seededFlight(p.OrgID, 0)
+	case *pipelinesdb.ResolvedInputsParams:
+		p.ID = seededFlight(p.OrgID, 0)
 	}
 }
 

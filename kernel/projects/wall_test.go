@@ -110,6 +110,8 @@ func tuneProjects(_ string, params any) {
 		p.TypeName, p.IsLocked = "string", false
 	case *projectsdb.InsertVariableChangeParams:
 		p.Action, p.ProjectID = "set", nil
+	case *projectsdb.TrimVariableChangesParams:
+		p.ProjectID, p.Keep = nil, 0
 	}
 }
 

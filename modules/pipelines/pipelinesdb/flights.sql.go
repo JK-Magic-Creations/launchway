@@ -1011,6 +1011,28 @@ func (q *Queries) GetStepAttempt(ctx context.Context, arg GetStepAttemptParams) 
 	return i, err
 }
 
+const givenInputs = `-- name: GivenInputs :one
+SELECT given, resolved FROM pipelines.flight_inputs WHERE org_id = $1 AND id = $2
+`
+
+type GivenInputsParams struct {
+	OrgID uuid.UUID
+	ID    uuid.UUID
+}
+
+type GivenInputsRow struct {
+	Given    []byte
+	Resolved []byte
+}
+
+// What a Flight's start gave, with the values its inputs have once they have them.
+func (q *Queries) GivenInputs(ctx context.Context, arg GivenInputsParams) (GivenInputsRow, error) {
+	row := q.db.QueryRow(ctx, givenInputs, arg.OrgID, arg.ID)
+	var i GivenInputsRow
+	err := row.Scan(&i.Given, &i.Resolved)
+	return i, err
+}
+
 const goingFlights = `-- name: GoingFlights :many
 SELECT f.id, f.number, f.status, f.ref, f.ref_kind, f.trigger_ref_kind, f.finished_at, f.created_at FROM pipelines.flights f
 WHERE f.org_id = $1 AND f.pipeline_id = $2 AND f.status IN ('queued', 'running') LIMIT $3
@@ -1096,42 +1118,6 @@ func (q *Queries) HasOpenOlderPush(ctx context.Context, arg HasOpenOlderPushPara
 	var open bool
 	err := row.Scan(&open)
 	return open, err
-}
-
-const inputsOfFlights = `-- name: InputsOfFlights :many
-SELECT id, given, resolved FROM pipelines.flight_inputs WHERE org_id = $1 AND id = ANY($2::uuid[])
-`
-
-type InputsOfFlightsParams struct {
-	OrgID uuid.UUID
-	Ids   []uuid.UUID
-}
-
-type InputsOfFlightsRow struct {
-	ID       uuid.UUID
-	Given    []byte
-	Resolved []byte
-}
-
-// The inputs of those of the Flights given that have any: a page of Flights at most.
-func (q *Queries) InputsOfFlights(ctx context.Context, arg InputsOfFlightsParams) ([]InputsOfFlightsRow, error) {
-	rows, err := q.db.Query(ctx, inputsOfFlights, arg.OrgID, arg.Ids)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	items := []InputsOfFlightsRow{}
-	for rows.Next() {
-		var i InputsOfFlightsRow
-		if err := rows.Scan(&i.ID, &i.Given, &i.Resolved); err != nil {
-			return nil, err
-		}
-		items = append(items, i)
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return items, nil
 }
 
 const insertFlight = `-- name: InsertFlight :one
@@ -3032,6 +3018,23 @@ func (q *Queries) RerunsOf(ctx context.Context, arg RerunsOfParams) ([]RerunsOfR
 		return nil, err
 	}
 	return items, nil
+}
+
+const resolvedInputs = `-- name: ResolvedInputs :one
+SELECT resolved FROM pipelines.flight_inputs WHERE org_id = $1 AND id = $2
+`
+
+type ResolvedInputsParams struct {
+	OrgID uuid.UUID
+	ID    uuid.UUID
+}
+
+// The values a Flight's inputs have; what its start gave is not read.
+func (q *Queries) ResolvedInputs(ctx context.Context, arg ResolvedInputsParams) ([]byte, error) {
+	row := q.db.QueryRow(ctx, resolvedInputs, arg.OrgID, arg.ID)
+	var resolved []byte
+	err := row.Scan(&resolved)
+	return resolved, err
 }
 
 const setFlightFile = `-- name: SetFlightFile :execrows

@@ -34,3 +34,11 @@ FROM kernel.variable_changes
 WHERE org_id = @org_id AND name = @name AND project_id IS NOT DISTINCT FROM sqlc.narg(project_id) AND id < @before
 ORDER BY id DESC
 LIMIT @row_limit;
+
+-- name: TrimVariableChanges :exec
+-- Removes the changes of a name at a level beyond the newest kept of them.
+DELETE FROM kernel.variable_changes c
+WHERE c.org_id = @org_id AND c.name = @name AND c.project_id IS NOT DISTINCT FROM sqlc.narg(project_id)
+  AND c.id IN (SELECT o.id FROM kernel.variable_changes o
+               WHERE o.org_id = @org_id AND o.name = @name AND o.project_id IS NOT DISTINCT FROM sqlc.narg(project_id)
+               ORDER BY o.id DESC OFFSET @keep::int4);

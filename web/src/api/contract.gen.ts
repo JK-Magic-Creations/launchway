@@ -1000,7 +1000,7 @@ export interface Schemas {
     readonly finished_at?: string;
     /** The id of the Flight; it never changes. */
     readonly id: string;
-    /** The value of each input the definition declares, and where it came from. Absent before the definition was read, or when it declares none. */
+    /** The value of each input the definition declares, and where it came from. Absent before the definition was read, or when it declares none; a list of Flights leaves it out. */
     readonly inputs?: readonly Schemas["FlightInput"][];
     /** The number of the Flight among those of its pipeline, from one. A number is never reused. */
     readonly number: number;

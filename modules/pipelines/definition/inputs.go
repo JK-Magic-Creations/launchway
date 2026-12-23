@@ -262,3 +262,6 @@ func (p *parser) parseInput(in *Input, n *yaml.Node, path string) {
 	}
 	p.inputDefault(in, defaultNode, path)
 }
+
+// IsInputName says whether a text is a name an input can have.
+func IsInputName(name string) bool { return runInputNameRe.MatchString(name) }

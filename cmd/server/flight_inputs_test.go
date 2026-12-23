@@ -47,3 +47,19 @@ func TestAProjectsVariableReachesTheRunsOfItsPipelines(t *testing.T) {
 	f.r.stop()
 	<-f.r.done
 }
+
+// The name of an input is held to the pipeline file's pattern before anything is kept: one no file can declare is refused, a NUL
+// byte included, which the database would not take.
+func TestAnInputNameNoFileCanDeclareIsRefused(t *testing.T) {
+	f := startFlights(t)
+	_, pool := f.joined(f.r, "acme")
+	f.makePipeline(pool)
+	for i, name := range []string{`a\u0000b`, `a b`, `1x`} {
+		status, text := f.start(developer, "start-bad-input-"+string(rune('a'+i)), `{"inputs":[{"name":"`+name+`","value":"x"}]}`)
+		if status < 400 || status >= 500 {
+			t.Errorf("%s: %d %s", name, status, text)
+		}
+	}
+	f.r.stop()
+	<-f.r.done
+}

@@ -596,7 +596,7 @@ func (f *Flights) GetFlightByNumber(ctx context.Context, u *work.Unit, pipeline 
 }
 
 // ListFlights reads a page of the Flights of the live pipeline with the name given, newest first: those with a number below before (zero
-// for the first page), at most size of them.
+// for the first page), at most size of them. They carry no inputs: one Flight shows its own.
 func (f *Flights) ListFlights(ctx context.Context, u *work.Unit, pipeline string, before int64, size int32, includeSkipped bool) ([]Flight, error) {
 	found, err := f.records.Find(ctx, u, pipeline)
 	if err != nil {
@@ -616,12 +616,10 @@ func (f *Flights) ListFlights(ctx context.Context, u *work.Unit, pipeline string
 		return nil, err
 	}
 	out := make([]Flight, len(rows))
-	read := make([]*Flight, len(rows))
 	for i, r := range rows {
 		out[i] = fromFlightRow(r)
-		read[i] = &out[i]
 	}
-	return out, withInputs(ctx, u, read...)
+	return out, nil
 }
 
 // FlightSteps reads a page of the attempts of the steps of a Flight of the unit's Organization, by step name and attempt: those after the
