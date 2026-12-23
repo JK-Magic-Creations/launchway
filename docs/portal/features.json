@@ -432,7 +432,7 @@
      "line": "Say when nobody should change production.",
      "detail": "Set a freeze with a reason, then ask whether now is a good time. Your own scripts can ask too.",
      "example": "launchway delivery check-environment <environment>",
-     "limit": "It answers the question. Nothing is stopped by it until launches are built.",
+     "limit": "Freezes, windows and approvals are not enforced yet: they are recorded and shown, and the check previews what freezes and windows would refuse, but no deployment is held by them.",
      "from": {
       "rows": [
        {

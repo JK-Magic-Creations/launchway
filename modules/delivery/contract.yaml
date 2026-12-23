@@ -1,6 +1,6 @@
 tags:
 - name: delivery
-  description: Delivery. The tiers an Organization names, its environments in promotion order with their change setting, approval policy and window, and the freezes on them.
+  description: 'Delivery. The tiers an Organization names, its environments in promotion order with their change setting, approval policy and window, and the freezes on them. Freezes, windows and approvals are not enforced yet: they are recorded and shown, and the check previews what freezes and windows would refuse, but no deployment is held by them.'
 x-launchway-permissions:
   delivery.read:
     description: Lets a member see the Organization's environments, tiers and freezes.
@@ -120,7 +120,7 @@ paths:
     post:
       operationId: deliveryCreateEnvironment
       summary: Make an environment
-      description: Makes an environment at the end of the promotion order. The name is unique in any case. The tier is read from the name when left out (dash, dot and underscore split it, digits at the end of a word are ignored, and a name that reads as nothing is taken to be production until a person sets its tier) and the environment is then marked tier_guessed. A tier less strict than the name reads as, or a setting looser than the tier's default (protection open, a change setting below the Organization's default, self-approval allow or an emergency rollback with allow in a production-like tier), is made only by a holder of delivery.protect, and the entry says weaker; without it the request is refused and names the setting. The entry records every setting that was given. The Organization may hold as many environments as its setting allows, archived ones included. Send an Idempotency-Key to make a retry safe.
+      description: 'Makes an environment at the end of the promotion order. The name is unique in any case. The tier is read from the name when left out (dash, dot and underscore split it, digits at the end of a word are ignored, and a name that reads as nothing is taken to be production until a person sets its tier) and the environment is then marked tier_guessed. A tier less strict than the name reads as, or a setting looser than the tier''s default (protection open, a change setting below the Organization''s default, self-approval allow or an emergency rollback with allow in a production-like tier), is made only by a holder of delivery.protect, and the entry says weaker; without it the request is refused and names the setting. The entry records every setting that was given. The Organization may hold as many environments as its setting allows, archived ones included. Send an Idempotency-Key to make a retry safe. Freezes, windows and approvals are not enforced yet: they are recorded and shown, and the check previews what freezes and windows would refuse, but no deployment is held by them.'
       tags:
       - delivery
       x-launchway-class: default
@@ -547,7 +547,7 @@ paths:
     put:
       operationId: deliveryProtectEnvironment
       summary: Change the protection of an environment
-      description: Changes the tier, change setting, protection, approvals, self-approval, emergency rollback or window of an environment, when If-Match holds the ETag of the version that was read. Each field changed is its own entry in the ledger with what it was and what it became, and says whether the change weakens a protection. A person decides this; an agent may propose it.
+      description: 'Changes the tier, change setting, protection, approvals, self-approval, emergency rollback or window of an environment, when If-Match holds the ETag of the version that was read. Each field changed is its own entry in the ledger with what it was and what it became, and says whether the change weakens a protection. A person decides this; an agent may propose it. Freezes, windows and approvals are not enforced yet: they are recorded and shown, and the check previews what freezes and windows would refuse, but no deployment is held by them.'
       tags:
       - delivery
       x-launchway-class: default
@@ -729,7 +729,7 @@ paths:
     post:
       operationId: deliveryArchiveEnvironment
       summary: Archive an environment
-      description: 'Marks an environment as archived: it keeps its record and its name and takes no launch (an environment with live deployments should not be archived: the deployment slice will refuse it), when If-Match holds the ETag of the version that was read.'
+      description: 'Marks an environment as archived: it keeps its record and its name and the check refuses a launch to it, though no deployment is held by that yet (an environment with live deployments should not be archived: the deployment slice will refuse it), when If-Match holds the ETag of the version that was read.'
       tags:
       - delivery
       x-launchway-class: default
@@ -960,7 +960,7 @@ paths:
     get:
       operationId: deliveryCheckEnvironment
       summary: Check whether a launch to an environment may go
-      description: 'Says whether a launch to the environment may go at a time (now when left out), for a purpose (launch when left out): open, waiting for its window, or refused because the environment is archived, in a freeze, or outside a window that refuses. A rollback is never held by a window or a freeze. It writes nothing, and it is advisory: a purpose given here is a preview, labeled so in the answer (basis is preview). When delivery launches something, the server sets the purpose from the run''s facts (a rollback is a target that is a release earlier deployed there), never from the caller. An emergency rollback that requires approval is held by the approval step, not by this check. A window inside the hour that a spring-forward day skips does not open that day.'
+      description: 'Says whether a launch to the environment may go at a time (now when left out), for a purpose (launch when left out): open, waiting for its window, or refused because the environment is archived, in a freeze, or outside a window that refuses. A rollback is never held by a window or a freeze. It writes nothing, and it is advisory: a purpose given here is a preview, labeled so in the answer (basis is preview). When delivery launches something, the server sets the purpose from the run''s facts (a rollback is a target that is a release earlier deployed there), never from the caller. This check does not look at approvals. A window inside the hour that a spring-forward day skips does not open that day. Freezes, windows and approvals are not enforced yet: they are recorded and shown, and the check previews what freezes and windows would refuse, but no deployment is held by them.'
       tags:
       - delivery
       x-launchway-class: default
@@ -1311,7 +1311,7 @@ paths:
     put:
       operationId: deliverySetDefaults
       summary: Set what the Organization sets for all its environments
-      description: 'Sets what every production-like environment follows when it names none of its own: the change setting (record makes a change record and does not wait, required makes the change wait for the Clearance its risk asks for), whether the person who made a change may approve it (deny until the Organization says allow), and whether a rollback may go with no one''s approval (allow until it says require_approval). Raising a default is a plain change; lowering one (to record, to allow, to allow) loosens every environment that follows it, so a person decides it and the entry says weaker, one entry for each field changed. An environment''s own setting wins over it. A compliance scope that forces required (a payment-data scope on a Project, say) arrives with the completeness slice and raises the setting for what it covers; nothing lowers it.'
+      description: 'Sets what every production-like environment follows when it names none of its own: the change setting (record makes a change record and does not wait, required says the change is to wait for the Clearance its risk asks for), whether the person who made a change may approve it (deny until the Organization says allow), and whether a rollback may go with no one''s approval (allow until it says require_approval). Raising a default is a plain change; lowering one (to record, to allow, to allow) loosens every environment that follows it, so a person decides it and the entry says weaker, one entry for each field changed. An environment''s own setting wins over it. A compliance scope that forces required (a payment-data scope on a Project, say) arrives with the completeness slice and raises the setting for what it covers; nothing lowers it. Freezes, windows and approvals are not enforced yet: they are recorded and shown, and the check previews what freezes and windows would refuse, but no deployment is held by them.'
       tags:
       - delivery
       x-launchway-class: default
@@ -1365,7 +1365,7 @@ paths:
     get:
       operationId: deliveryListFreezes
       summary: List the freezes of an Organization
-      description: Returns a page of the freezes, newest end first. The environment filter lists the freezes of that environment and the Organization-wide ones; state=current lists only those that have not ended or been lifted.
+      description: 'Returns a page of the freezes, newest end first. The environment filter lists the freezes of that environment and the Organization-wide ones; state=current lists only those that have not ended or been lifted. Freezes, windows and approvals are not enforced yet: they are recorded and shown, and the check previews what freezes and windows would refuse, but no deployment is held by them.'
       tags:
       - delivery
       x-launchway-class: default
@@ -1446,7 +1446,7 @@ paths:
     post:
       operationId: deliveryCreateFreeze
       summary: Set a freeze
-      description: 'Sets a freeze: no launch to the environment named, or to any environment when none is named, from its start to its end. It ends in the future, lasts at most a year and gives a reason. A freeze never holds a rollback. Send an Idempotency-Key to make a retry safe.'
+      description: 'Sets a freeze: a period, from its start to its end, in which no launch is meant to be made to the environment named, or to any environment when none is named. It ends in the future, lasts at most a year and gives a reason. A freeze never holds a rollback. Send an Idempotency-Key to make a retry safe. Freezes, windows and approvals are not enforced yet: they are recorded and shown, and the check previews what freezes and windows would refuse, but no deployment is held by them.'
       tags:
       - delivery
       x-launchway-class: default
@@ -1504,7 +1504,7 @@ paths:
     post:
       operationId: deliveryLiftFreeze
       summary: Lift a freeze
-      description: Ends a freeze that has not ended, now. Lifting a freeze lets launches go, so a person decides it; an agent may propose it. A freeze that is over or was lifted already is a conflict.
+      description: 'Ends a freeze that has not ended, now. Lifting a freeze takes away a protection, so a person decides it; an agent may propose it. A freeze that is over or was lifted already is a conflict. Freezes, windows and approvals are not enforced yet: they are recorded and shown, and the check previews what freezes and windows would refuse, but no deployment is held by them.'
       tags:
       - delivery
       x-launchway-class: default
@@ -1592,7 +1592,7 @@ components:
   schemas:
     DeliveryWindow:
       type: object
-      description: 'When launches to an environment are allowed: on the days, between from and to in the zone. Outside it a launch waits until the window opens, or is refused.'
+      description: 'When launches to an environment are meant to be made: on the days, between from and to in the zone. For a time outside it the check answers that a launch waits until the window opens, or is refused. Freezes, windows and approvals are not enforced yet: they are recorded and shown, and the check previews what freezes and windows would refuse, but no deployment is held by them.'
       additionalProperties: false
       properties:
         days:
@@ -1624,13 +1624,13 @@ components:
           maxLength: 64
         outside:
           type: string
-          description: 'What happens to a launch outside the window: wait until it opens, or refuse.'
+          description: 'What the check answers for a launch outside the window: wait until it opens, or refuse.'
           enum:
           - wait
           - refuse
     DeliveryEffective:
       type: object
-      description: What applies to an environment once the defaults of its tier are filled in.
+      description: 'What applies to an environment once the defaults of its tier are filled in. Freezes, windows and approvals are not enforced yet: they are recorded and shown, and the check previews what freezes and windows would refuse, but no deployment is held by them.'
       additionalProperties: false
       required:
       - production_like
@@ -1646,7 +1646,7 @@ components:
           description: 'Whether the tier of the environment is production-like: the meaning that rules key on.'
         change:
           type: string
-          description: 'The change setting that applies: none makes no change record, record makes one and does not wait, required makes one and waits for its Clearance.'
+          description: 'The change setting that applies: none makes no change record, record makes one and does not wait, required makes one and asks for its Clearance.'
           enum:
           - none
           - record
@@ -1656,7 +1656,7 @@ components:
           description: Whether the change setting follows the tier.
         protected:
           type: boolean
-          description: Whether approvals apply to launches to the environment.
+          description: Whether approvals are asked for launches to the environment.
         protected_inherited:
           type: boolean
           description: Whether protection follows the tier.
@@ -1674,7 +1674,7 @@ components:
           - require_approval
     DeliveryEnvironment:
       type: object
-      description: An environment of the Organization.
+      description: 'An environment of the Organization. Freezes, windows and approvals are not enforced yet: they are recorded and shown, and the check previews what freezes and windows would refuse, but no deployment is held by them.'
       additionalProperties: false
       required:
       - id
@@ -1737,7 +1737,7 @@ components:
           - tier
         min_approvals:
           type: integer
-          description: The fewest different people who must approve a launch here when it is protected.
+          description: The fewest different people who are to approve a launch here when it is protected.
           minimum: 1
           maximum: 10
         self_approval:
@@ -1749,7 +1749,7 @@ components:
           - deny
         emergency_rollback:
           type: string
-          description: 'Whether an emergency rollback waits for a reviewer: inherit, allow, or require_approval.'
+          description: 'Whether an emergency rollback is to wait for a reviewer: inherit, allow, or require_approval.'
           enum:
           - inherit
           - allow
@@ -1758,12 +1758,12 @@ components:
           $ref: '#/components/schemas/DeliveryWindow'
         window_unreadable:
           type: boolean
-          description: Whether the stored window cannot be read; launches are refused until a person sets it again.
+          description: Whether the stored window cannot be read; the check answers refused until a person sets it again.
         effective:
           $ref: '#/components/schemas/DeliveryEffective'
         archived:
           type: boolean
-          description: 'Whether the environment is archived: it keeps its record and name and takes no launch.'
+          description: 'Whether the environment is archived: it keeps its record and name, and the check refuses a launch to it.'
         created_at:
           type: string
           format: date-time
@@ -1789,7 +1789,7 @@ components:
           description: The cursor of the next page, absent on the last one.
     DeliveryEnvironmentNew:
       type: object
-      description: What an environment is made with. The tier is read from the name when left out (production, prod and live are production; staging, stage, stg, preprod and uat are staging; test, qa and testing are test; the rest are dev). The change setting and protection follow the tier unless given.
+      description: 'What an environment is made with. The tier is read from the name when left out (production, prod and live are production; staging, stage, stg, preprod and uat are staging; test, qa and testing are test; the rest are dev). The change setting and protection follow the tier unless given. Freezes, windows and approvals are not enforced yet: they are recorded and shown, and the check previews what freezes and windows would refuse, but no deployment is held by them.'
       additionalProperties: false
       required:
       - name
@@ -1825,7 +1825,7 @@ components:
           - tier
         min_approvals:
           type: integer
-          description: The fewest different people who must approve a launch here when it is protected.
+          description: The fewest different people who are to approve a launch here when it is protected.
           minimum: 1
           maximum: 10
         self_approval:
@@ -1872,7 +1872,7 @@ components:
           maxLength: 500
     DeliveryProtectionChange:
       type: object
-      description: A change of the protection of an environment. A field that is left out is not changed; remove_window removes the window.
+      description: 'A change of the protection of an environment. A field that is left out is not changed; remove_window removes the window. Freezes, windows and approvals are not enforced yet: they are recorded and shown, and the check previews what freezes and windows would refuse, but no deployment is held by them.'
       additionalProperties: false
       properties:
         tier:
@@ -1896,7 +1896,7 @@ components:
           - tier
         min_approvals:
           type: integer
-          description: The fewest different people who must approve.
+          description: The fewest different people who are to approve.
           minimum: 1
           maximum: 10
         self_approval:
@@ -1917,10 +1917,10 @@ components:
           $ref: '#/components/schemas/DeliveryWindow'
         remove_window:
           type: boolean
-          description: 'Remove the window: launches go at any time. Not with window.'
+          description: 'Remove the window: it is then always open. Not with window.'
     DeliveryDefaults:
       type: object
-      description: What the Organization sets for all its environments.
+      description: 'What the Organization sets for all its environments. Freezes, windows and approvals are not enforced yet: they are recorded and shown, and the check previews what freezes and windows would refuse, but no deployment is held by them.'
       additionalProperties: false
       required:
       - change
@@ -1989,7 +1989,7 @@ components:
           maxItems: 5000
     DeliveryFreeze:
       type: object
-      description: A period when no launch is allowed.
+      description: 'A period in which no launch is meant to be made. Freezes, windows and approvals are not enforced yet: they are recorded and shown, and the check previews what freezes and windows would refuse, but no deployment is held by them.'
       additionalProperties: false
       required:
       - id
@@ -2009,7 +2009,7 @@ components:
           maxLength: 64
         reason:
           type: string
-          description: Why launches are frozen.
+          description: Why the freeze was set.
           maxLength: 300
         starts_at:
           type: string
@@ -2025,7 +2025,7 @@ components:
           description: When the freeze was lifted before its end; absent if it was not.
         state:
           type: string
-          description: scheduled before it starts, active while it holds, ended after its end, lifted when it was lifted early, environment_removed when the environment it was on was removed for good (the freeze stays as history and holds nothing).
+          description: scheduled before it starts, active during its period, ended after its end, lifted when it was lifted early, environment_removed when the environment it was on was removed for good (the freeze stays as history and holds nothing).
           enum:
           - scheduled
           - active
@@ -2053,7 +2053,7 @@ components:
           description: The cursor of the next page, absent on the last one.
     DeliveryFreezeNew:
       type: object
-      description: What a freeze is made with.
+      description: 'What a freeze is made with. Freezes, windows and approvals are not enforced yet: they are recorded and shown, and the check previews what freezes and windows would refuse, but no deployment is held by them.'
       additionalProperties: false
       required:
       - reason
@@ -2168,7 +2168,7 @@ components:
           description: Whether the rules that guard production apply.
     DeliveryAdmission:
       type: object
-      description: Whether a launch to an environment may go at a time, and if not, why and until when. A rollback is never held by a window or a freeze.
+      description: 'Whether a launch to an environment may go at a time, and if not, why and until when. A rollback is never held by a window or a freeze. Freezes, windows and approvals are not enforced yet: they are recorded and shown, and the check previews what freezes and windows would refuse, but no deployment is held by them.'
       additionalProperties: false
       required:
       - environment
@@ -2198,7 +2198,7 @@ components:
           - preview
         state:
           type: string
-          description: 'open: it may go now. waiting: it goes when the window opens. refused: it does not go.'
+          description: 'What the check answers. open: it may go now. waiting: the window is closed and says to wait. refused: it is told not to go.'
           enum:
           - open
           - waiting
@@ -2223,4 +2223,4 @@ components:
           $ref: '#/components/schemas/DeliveryFreeze'
         exempt:
           type: boolean
-          description: 'Whether the purpose is not held by windows and freezes: a rollback.'
+          description: 'Whether the check passes over windows and freezes for this purpose: a rollback.'

@@ -10,7 +10,7 @@ question: "How will a change that passed its checks reach an environment, be ver
 **In short.** A Flight will end in a Launch: a recorded change of an environment, by commit and image digest, with Clearances where the policy asks for them. A Launch will be verified, and a failed one will return the environment to the last good digest. Environments, locks, freezes, change records and toggles belong to the same records.
 
 ::: warning Building
-Built: tiers, environments in promotion order with their protection, windows and freezes, and the check of whether a launch may go, served by the API, the command line and the tools endpoint ([Delivery: environments](../../architecture/delivery/index.md)). Not built: Launches, Clearances, promotion, verification and rollback, change records and toggles. The rest of this page states the design that the code is written against.
+Built: tiers, environments in promotion order with their protection, windows and freezes, and the check of whether a launch may go, served by the API, the command line and the tools endpoint ([Delivery: environments](../../architecture/delivery/index.md)). Freezes, windows and approvals are not enforced yet: they are recorded and shown, and the check previews what freezes and windows would refuse, but no deployment is held by them. Not built: Launches, Clearances, promotion, verification and rollback, change records and toggles. The rest of this page states the design that the code is written against.
 :::
 
 **Up:** [Product model](../product-model.md)  
