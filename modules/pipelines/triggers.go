@@ -396,12 +396,9 @@ func (f *Flights) takeItsPlace(ctx context.Context, u *work.Unit, row pipelinesd
 	if err = f.endOverdue(ctx, u, row.ID); err != nil {
 		return "", false, err
 	}
-	older, newer, err := waitingOfRef(ctx, u, row.ID, in)
-	if err != nil {
-		return "", false, err
-	}
-	if newer {
-		return "superseded: a newer push to the ref is waiting for its definition", false, nil
+	older, reason, err := overtaken(ctx, u, row.ID, in)
+	if err != nil || reason != "" {
+		return reason, false, err
 	}
 	// The Flights that wait for their definition are not open, so ending them makes no room among the open ones: that limit is looked at first.
 	full, err := f.openHeld(ctx, u, row)
@@ -420,6 +417,30 @@ func (f *Flights) takeItsPlace(ctx context.Context, u *work.Unit, row pipelinesd
 		return "", false, err
 	}
 	return "", true, f.queueHeld(ctx, u, in)
+}
+
+// overtaken gives the Flights of the ref that still wait for their definition, locked, or says why a newer push leaves nothing to start: it waits
+// too, or it started while this start was held, so that an old commit would follow a newer one (a tag is no line of commits). Whether one started is
+// asked once the waiting ones are locked: a newer Flight that is planned at this moment waits no more when the lock is given, and has started.
+func overtaken(ctx context.Context, u *work.Unit, pipeline uuid.UUID, in pushStart) (older []pipelinesdb.PipelinesFlight, reason string, err error) {
+	older, newer, err := waitingOfRef(ctx, u, pipeline, in)
+	if err != nil {
+		return nil, "", err
+	}
+	if newer {
+		return nil, "superseded: a newer push to the ref is waiting for its definition", nil
+	}
+	if in.Held == 0 || in.Kind == RefTag {
+		return older, "", nil
+	}
+	started, err := pipelinesdb.New(u.Tx()).HasStartedNewerPush(ctx, pipelinesdb.HasStartedNewerPushParams{OrgID: u.Organization(), PipelineID: pipeline, Ref: in.Name, Lane: in.lane(), PushOrder: in.Order})
+	if err != nil {
+		return nil, "", err
+	}
+	if started {
+		return nil, "superseded: a newer push to the ref started first", nil
+	}
+	return older, "", nil
 }
 
 // queueHeld queues the start of a push that found a limit held once more, after a wait.
@@ -525,16 +546,8 @@ func startable(ctx context.Context, u *work.Unit, pipeline uuid.UUID, t PushTrig
 	return row, err == nil, err
 }
 
-// holdsOff says why the start of a push is not made and not retried, or nothing when it may go on: it was held and a newer push to its
-// branch or pull request started in the meantime (it is superseded, so that an old commit does not follow a newer one; a tag is no line of
-// commits), or it was retried past its time and still finds a limit held (it is given up).
+// holdsOff says why the start of a push is given up, or nothing when it may go on: it was retried past its time and still finds a limit held.
 func (f *Flights) holdsOff(ctx context.Context, u *work.Unit, row pipelinesdb.PipelinesPipeline, in pushStart) (string, error) {
-	if in.Held > 0 && in.Kind != RefTag {
-		started, err := pipelinesdb.New(u.Tx()).HasStartedNewerPush(ctx, pipelinesdb.HasStartedNewerPushParams{OrgID: u.Organization(), PipelineID: row.ID, Ref: in.Name, Lane: in.lane(), PushOrder: in.Order})
-		if err != nil || started {
-			return "superseded: a newer push to the ref started first", err
-		}
-	}
 	if u.Now().After(in.Until) {
 		reason, err := f.limitHeld(ctx, u, row)
 		if err != nil || reason != "" {
