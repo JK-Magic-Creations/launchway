@@ -378,8 +378,8 @@ func (s *Storage) Repositories() ([][2]uuid.UUID, error) {
 
 // RestoreBundle makes the repository of an entry from its bundle, which is read from path: the repository is made as the server
 // makes any (so it is served as any is), the bundle's objects are put in it, its refs and its HEAD are set to what the entry says,
-// and what was made is read back and compared ref by ref. The repository must not exist. When the comparison fails the repository
-// is deleted again, and the error says so.
+// and what was made is read back and compared ref by ref. The repository must not exist. When a step after it is made fails, the
+// half-made repository is erased at once and not kept under .removed: it holds only what the bundle does, and the disk may be full.
 func (s *Storage) RestoreBundle(ctx context.Context, e BundleEntry, path string) (err error) {
 	ctx, cancel := context.WithTimeout(ctx, bundleTimeout)
 	defer cancel()
@@ -395,7 +395,7 @@ func (s *Storage) RestoreBundle(ctx context.Context, e BundleEntry, path string)
 	}
 	defer func() {
 		if err != nil {
-			err = errors.Join(err, s.Delete(ctx, e.Organization, e.Repository))
+			err = errors.Join(err, s.erase(ctx, e.Organization, e.Repository))
 		}
 	}()
 	return s.fill(ctx, e, path)
