@@ -62,6 +62,17 @@ func Handler(source func() (git.Browser, bool), log *slog.Logger) http.Handler {
 	return mux
 }
 
+// logFailed writes why a call failed, which the server that asks is not told. A Git that failed or did not answer may be a disk that fails, so it is a
+// warning, unless the caller left: Git is ended then. The text of such an error is made for a log: the role keeps credentials and files out of it.
+func logFailed(ctx context.Context, log *slog.Logger, op string, who gitview.Caller, err error) {
+	level := slog.LevelDebug
+	if ctx.Err() == nil && (errors.Is(err, gitview.ErrNotReady) || errors.Is(err, gitview.ErrCommandFailed)) {
+		level = slog.LevelWarn
+	}
+	log.LogAttrs(ctx, level, "a call of a cell peer failed", slog.String("operation", op), slog.String("organization", who.Organization.String()),
+		slog.String("repository", who.Repository.String()), slog.Any("error", err))
+}
+
 // archiveHandler answers a snapshot with its bytes and their length, and a failure as every call does.
 func archiveHandler(source func() (git.Browser, bool), log *slog.Logger) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
@@ -77,7 +88,7 @@ func archiveHandler(source func() (git.Browser, bool), log *slog.Logger) http.Ha
 			rc, size, err = b.Archive(r.Context(), in.Caller, in.Args)
 		}
 		if err != nil {
-			log.Debug("a call of a cell peer failed", "operation", opArchive, "error", err)
+			logFailed(r.Context(), log, opArchive, in.Caller, err)
 			w.Header().Set("Content-Type", "application/json")
 			if werr := json.NewEncoder(w).Encode(answer[struct{}]{Error: encodeError(err)}); werr != nil {
 				log.Warn("the answer to a cell peer could not be sent", "operation", opArchive, "error", werr)
@@ -139,9 +150,10 @@ func handle[A, R any](mux *http.ServeMux, source func() (git.Browser, bool), log
 		var out answer[R]
 		b, ready := source()
 		if !ready {
+			logFailed(r.Context(), log, op, in.Caller, gitview.ErrNotReady)
 			out.Error = encodeError(gitview.ErrNotReady)
 		} else if result, err := run(r.Context(), b, in.Caller, in.Args); err != nil {
-			log.Debug("a call of a cell peer failed", "operation", op, "error", err)
+			logFailed(r.Context(), log, op, in.Caller, err)
 			out.Error = encodeError(err)
 		} else {
 			out.Result = result
