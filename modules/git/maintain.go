@@ -46,6 +46,11 @@ func (h *Hosting) maintainLater(ctx context.Context, u *work.Unit, repo uuid.UUI
 
 // maintain packs the repository on disk. It changes no record, so it records nothing.
 func (h *Hosting) maintain(ctx context.Context, ref work.Ref, payload []byte) (jobs.Record, error) {
+	return h.maintainFor(ctx, ref.Organization(), payload)
+}
+
+// maintainFor is the job for the Organization given.
+func (h *Hosting) maintainFor(ctx context.Context, org uuid.UUID, payload []byte) (jobs.Record, error) {
 	var t maintainTask
 	if err := json.Unmarshal(payload, &t); err != nil || t.Repository == uuid.Nil {
 		return nil, fmt.Errorf("git: the maintenance job names no repository: %w", err)
@@ -53,13 +58,13 @@ func (h *Hosting) maintain(ctx context.Context, ref work.Ref, payload []byte) (j
 	if h.disk == nil {
 		return nil, ErrDiskNotReady
 	}
-	err := h.disk.Maintain(ctx, ref.Organization(), t.Repository)
+	err := h.disk.Maintain(ctx, org, t.Repository)
 	switch {
 	case errors.Is(err, gitview.ErrMaintainLater):
 		return func(ctx context.Context, u *work.Unit) error { return h.maintainLater(ctx, u, t.Repository) }, nil
 	case errors.Is(err, gitview.ErrMaintainNoRoom):
 		h.log.LogAttrs(ctx, slog.LevelWarn, "a repository is not repacked: less than twice its size is free on the Git disk",
-			slog.String("organization", ref.Organization().String()), slog.String("repository", t.Repository.String()))
+			slog.String("organization", org.String()), slog.String("repository", t.Repository.String()))
 		return nil, nil
 	}
 	return nil, err

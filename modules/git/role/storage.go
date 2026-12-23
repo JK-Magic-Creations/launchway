@@ -79,6 +79,7 @@ type Storage struct {
 	retention  time.Duration
 	syncer     func(rel string) error
 	statfs     func(fd int) (int64, error)
+	free       func(dir string) (float64, error) // the room left on the disk of a directory (a seam for tests)
 	trustDate  string
 	warnings   []string
 	untrusted  error     // why the clock cannot be trusted since the storage opened (clockguard.go)

@@ -75,7 +75,7 @@ func (s *Storage) maintain(ctx context.Context, org, repo uuid.UUID, loose, pack
 	if err = removeLeftOvers(l.path); err != nil {
 		return err
 	}
-	if err = roomToRepack(l.path, (counted(out, "size")+counted(out, "size-pack"))*1024); err != nil {
+	if err = s.roomToRepack(l.path, (counted(out, "size")+counted(out, "size-pack"))*1024); err != nil {
 		return err
 	}
 	// The cruft pack takes what nothing reaches, so that it leaves the loose objects; it never expires.
@@ -121,16 +121,28 @@ func removeLeftOvers(repo string) error {
 }
 
 // roomToRepack refuses a run that may fill the disk: a repack writes the objects again before it removes what held them.
-func roomToRepack(repo string, held int64) error {
-	var st syscall.Statfs_t
-	if err := syscall.Statfs(repo, &st); err != nil {
+func (s *Storage) roomToRepack(repo string, held int64) error {
+	free := s.free
+	if free == nil {
+		free = freeBytes
+	}
+	left, err := free(repo)
+	if err != nil {
 		return err
 	}
-	// In floating point, which no size of a disk overflows.
-	if float64(st.Bavail)*float64(st.Bsize) < 2*float64(held) {
+	if left < 2*float64(held) {
 		return gitview.ErrMaintainNoRoom
 	}
 	return nil
+}
+
+// freeBytes is the room the disk of a directory has left, in floating point, which no size of a disk overflows.
+func freeBytes(dir string) (float64, error) {
+	var st syscall.Statfs_t
+	if err := syscall.Statfs(dir, &st); err != nil {
+		return 0, err
+	}
+	return float64(st.Bavail) * float64(st.Bsize), nil
 }
 
 // counted is one number of what count-objects -v printed, 0 when it is not there.
@@ -154,9 +166,17 @@ func (s *Storage) writeCommand(ctx context.Context, l *lease, args ...string) er
 	var stdout, stderr bytes.Buffer
 	c := gitCommand{repo: l.path, gitDir: l.path, args: args, fsyncAll: true}
 	if err := s.git.runner.Run(ctx, s.git.process(c, nil, &limitedBuffer{buf: &stdout, max: 64 << 10}, &limitedBuffer{buf: &stderr, max: 64 << 10})); err != nil {
-		return fmt.Errorf("role: git %s: %w: %s", args[0], err, strings.TrimSpace(stderr.String()))
+		return fmt.Errorf("role: git %s: %w: %s", subcommand(args), err, strings.TrimSpace(stderr.String()))
 	}
 	return nil
+}
+
+// subcommand is the Git command among the arguments, after the settings given with -c.
+func subcommand(args []string) string {
+	for len(args) > 2 && args[0] == "-c" {
+		args = args[2:]
+	}
+	return args[0]
 }
 
 // startMaintaining takes the server's one place for a run. others says the place is held by another repository.

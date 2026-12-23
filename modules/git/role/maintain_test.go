@@ -50,6 +50,12 @@ func TestMaintenancePacksARepositoryAndLosesNothing(t *testing.T) {
 	}
 	// What no ref reaches any more is kept, however old it is: pull request revisions and runs name it.
 	h.client("alice").must(path, "cat-file", "-e", gone)
+	// Old enough that the default of Git would drop it: every file of the objects is three weeks old, and another run keeps it.
+	ageObjects(t, path)
+	if err = h.storage.maintain(t.Context(), org, repo, 0, 0); err != nil {
+		t.Fatal(err)
+	}
+	h.client("alice").must(path, "cat-file", "-e", gone)
 	h.client("alice").must(path, "fsck", "--full", "--strict", "--no-progress")
 	if after := alice.must(work, "ls-remote", "origin"); after != before {
 		t.Errorf("the refs changed: %q, were %q", after, before)
@@ -65,6 +71,29 @@ func TestMaintenancePacksARepositoryAndLosesNothing(t *testing.T) {
 	}
 	if err = h.storage.Maintain(t.Context(), org, newID(t)); err != nil {
 		t.Errorf("a repository that is not there: %v", err)
+	}
+}
+
+// ageObjects makes every file of the objects of a repository three weeks old.
+func ageObjects(t *testing.T, repo string) {
+	t.Helper()
+	root, err := os.OpenRoot(filepath.Join(repo, "objects"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		if cerr := root.Close(); cerr != nil {
+			t.Error(cerr)
+		}
+	})
+	old := time.Now().Add(-21 * 24 * time.Hour)
+	if err = fs.WalkDir(root.FS(), ".", func(name string, d fs.DirEntry, werr error) error {
+		if werr != nil || d.IsDir() {
+			return werr
+		}
+		return root.Chtimes(name, old, old)
+	}); err != nil {
+		t.Fatal(err)
 	}
 }
 
@@ -103,5 +132,29 @@ func TestMaintenanceClearsLeftOversAndPacksOneRepositoryAtATime(t *testing.T) {
 	}
 	if _, err = os.Stat(fresh); err != nil {
 		t.Errorf("a fresh temporary file: %v", err)
+	}
+}
+
+// A repository that does not fit twice on what is left of the disk is not packed, and nothing of it is touched.
+func TestARepositoryWithoutRoomForItselfTwiceIsNotPacked(t *testing.T) {
+	h := newHarness(t)
+	org, repo := newID(t), newID(t)
+	h.repository(org, repo, "main", policy{writers: people("alice")})
+	alice := h.client("alice")
+	work := alice.workdir(h.url(org, repo))
+	alice.commit(work, "a", "a", "a")
+	alice.must(work, "push", "--quiet", "origin", "main")
+	path, err := h.storage.path(org, repo)
+	if err != nil {
+		t.Fatal(err)
+	}
+	loose := func() int64 { return counted(alice.must(path, "count-objects", "-v"), "count") }
+	before := loose()
+	h.storage.free = func(string) (float64, error) { return 1, nil }
+	if err = h.storage.maintain(t.Context(), org, repo, 0, 0); !errors.Is(err, gitview.ErrMaintainNoRoom) {
+		t.Errorf("with a byte left: %v", err)
+	}
+	if got := loose(); got != before || before == 0 {
+		t.Errorf("%d loose objects, %d before", got, before)
 	}
 }
