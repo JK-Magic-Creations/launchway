@@ -520,7 +520,6 @@ func (s *Server) sshReceive(ctx context.Context, r SSHRequest, c *call, l *lease
 	var stderr bytes.Buffer
 	head := io.MultiReader(bytes.NewReader(req.encode()), in)
 	proc := s.packProcess(c, l, "", s.limits.MaxPushBytes, req.updates, head, pushOut, &stderr)
-	note(s.log, "tell which refs are taken", tellRefused(pushOut, req.sideband, req.updates))
 	runErr := s.storage.git.runner.Run(runCtx, proc)
 	res := rep.result(req.updates)
 	c.push = res.State

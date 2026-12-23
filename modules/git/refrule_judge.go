@@ -124,8 +124,7 @@ func (h *Hosting) secretRefsForAgent(ctx context.Context, u *work.Unit, repo uui
 		if err != nil {
 			return nil, err
 		}
-		// Nothing runs for a note, so no secret is in its reach.
-		if len(covering) == 0 && !isZeroObject(c.New) && !strings.HasPrefix(c.Ref, "refs/notes/") {
+		if len(covering) == 0 && !isZeroObject(c.New) {
 			refs = append(refs, c.Ref)
 		}
 	}

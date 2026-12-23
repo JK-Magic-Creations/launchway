@@ -39,9 +39,6 @@ const (
 	// ErrConflict means another caller changed the Organization's keys while this call prepared its change (a rotation that
 	// another server made first): nothing was changed, and the call may be made again.
 	ErrConflict Err = "crypt: the Organization's keys changed meanwhile: try again"
-	// ErrRestartFirst means the peer key was rotated before and the caller has not said that every server started since: rotating it
-	// now could shut a server out of its cell.
-	ErrRestartFirst Err = "crypt: the peer key was rotated before: restart every server first, then say that they were"
 	// ErrSnapshot means the Organization's keys are not in memory and the caller's transaction cannot read them: it keeps one
 	// snapshot from its start (REPEATABLE READ, SERIALIZABLE), which may be older than a shred, or its context is not the one the
 	// door gave it. Call Warm before such a transaction, or run the work at READ COMMITTED.
