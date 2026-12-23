@@ -7,6 +7,7 @@ package pipelinesdb
 
 import (
 	"context"
+	"time"
 
 	"github.com/google/uuid"
 )
@@ -911,6 +912,23 @@ func (q *Queries) RestorePipeline(ctx context.Context, arg RestorePipelineParams
 	return i, err
 }
 
+const timeOfChange = `-- name: TimeOfChange :one
+SELECT now()::timestamptz AS changed_at FROM pipelines.pipelines WHERE org_id = $1 AND id = $2
+`
+
+type TimeOfChangeParams struct {
+	OrgID uuid.UUID
+	ID    uuid.UUID
+}
+
+// The time of the transaction by the clock of the database, which the times of Flights are of too.
+func (q *Queries) TimeOfChange(ctx context.Context, arg TimeOfChangeParams) (time.Time, error) {
+	row := q.db.QueryRow(ctx, timeOfChange, arg.OrgID, arg.ID)
+	var changed_at time.Time
+	err := row.Scan(&changed_at)
+	return changed_at, err
+}
+
 const trashPipeline = `-- name: TrashPipeline :one
 UPDATE pipelines.pipelines SET state = 'trashed', trashed_at = now(), version = version + 1, updated_at = now()
 WHERE org_id = $1 AND id = $2 AND state = 'live' AND version = $3
@@ -992,12 +1010,11 @@ UPDATE pipelines.pipelines
 SET repository_url = $1, credential_store = $2, credential_key = $3,
     credential_field = $4, default_branch = $5, definition_path = $6,
     settings = $7::jsonb, pool_id = $8, repository_id = $9, secret_refs = $10::text[],
-    secret_refs_since = (SELECT jsonb_object_agg(n.ref, COALESCE(secret_refs_since -> n.ref, to_jsonb(now()))) FROM unnest($10::text[]) AS n (ref)
-        WHERE secret_refs_since -> n.ref IS NOT NULL OR NOT (n.ref = ANY (COALESCE(secret_refs, '{}')))),
+    secret_refs_since = $11::jsonb,
     source_set_at = CASE WHEN repository_url = $1 AND definition_path = $6 AND repository_id IS NOT DISTINCT FROM $9
         THEN source_set_at ELSE now() END,
-    is_archived = $11, version = version + 1, updated_at = now()
-WHERE org_id = $12 AND id = $13 AND state = 'live' AND version = $14
+    is_archived = $12, version = version + 1, updated_at = now()
+WHERE org_id = $13 AND id = $14 AND state = 'live' AND version = $15
 RETURNING org_id, id, name, name_key, repository_url, credential_store, credential_key, credential_field, default_branch, definition_path, settings, is_archived, state, version, trashed_at, created_at, updated_at, pool_id, repository_id, secret_refs, purging_at, secret_refs_since, source_set_at
 `
 
@@ -1012,14 +1029,15 @@ type UpdatePipelineParams struct {
 	PoolID          *uuid.UUID
 	RepositoryID    *uuid.UUID
 	SecretRefs      []string
+	SecretRefsSince []byte
 	IsArchived      bool
 	OrgID           uuid.UUID
 	ID              uuid.UUID
 	Version         int64
 }
 
-// The new values of a live pipeline, at the version that was read; no row when the version moved. A ref that is named for secrets now and was not
-// before is allowed from now on, and so is what the pipeline reads when it reads from elsewhere.
+// The new values of a live pipeline, at the version that was read; no row when the version moved. What the pipeline reads is allowed from now on
+// when it reads from elsewhere.
 func (q *Queries) UpdatePipeline(ctx context.Context, arg UpdatePipelineParams) (PipelinesPipeline, error) {
 	row := q.db.QueryRow(ctx, updatePipeline,
 		arg.RepositoryUrl,
@@ -1032,6 +1050,7 @@ func (q *Queries) UpdatePipeline(ctx context.Context, arg UpdatePipelineParams) 
 		arg.PoolID,
 		arg.RepositoryID,
 		arg.SecretRefs,
+		arg.SecretRefsSince,
 		arg.IsArchived,
 		arg.OrgID,
 		arg.ID,

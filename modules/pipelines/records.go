@@ -457,11 +457,16 @@ func (r *Records) Update(ctx context.Context, u *work.Unit, id uuid.UUID, versio
 	if err = r.checkSecrets(ctx, u, fromRow(row), next, c.Proof); err != nil {
 		return Pipeline{}, err
 	}
+	since, err := secretRefsSince(ctx, q, row, next.SecretRefs)
+	if err != nil {
+		return Pipeline{}, err
+	}
 	updated, err := q.UpdatePipeline(ctx, pipelinesdb.UpdatePipelineParams{
 		OrgID: org, ID: id, Version: version, RepositoryUrl: next.RepositoryURL,
 		CredentialStore: nullable(next.Credential.Store), CredentialKey: nullable(next.Credential.Key),
 		CredentialField: nullable(next.Credential.Field), DefaultBranch: next.DefaultBranch, DefinitionPath: next.DefinitionPath,
-		Settings: next.Settings, PoolID: poolColumn(next.PoolID), RepositoryID: poolColumn(next.RepositoryID), SecretRefs: secretRefsColumn(next.SecretRefs), IsArchived: next.Archived,
+		Settings: next.Settings, PoolID: poolColumn(next.PoolID), RepositoryID: poolColumn(next.RepositoryID), SecretRefs: secretRefsColumn(next.SecretRefs), SecretRefsSince: since,
+		IsArchived: next.Archived,
 	})
 	if err != nil {
 		return Pipeline{}, err
@@ -631,6 +636,33 @@ func secretRefsColumn(s []string) []string {
 		return nil
 	}
 	return s
+}
+
+// secretRefsSince is the value of the column that says since when each pattern is named for secrets, for a pipeline that is locked: a pattern
+// that is named now and was not before has the time of this change, one that stays keeps what it has, and one that goes takes its time along.
+func secretRefsSince(ctx context.Context, q *pipelinesdb.Queries, row pipelinesdb.PipelinesPipeline, refs []string) ([]byte, error) {
+	had := map[string]time.Time{}
+	if len(row.SecretRefsSince) > 0 {
+		if err := json.Unmarshal(row.SecretRefsSince, &had); err != nil {
+			return nil, err
+		}
+	}
+	now, err := q.TimeOfChange(ctx, pipelinesdb.TimeOfChangeParams{OrgID: row.OrgID, ID: row.ID})
+	if err != nil {
+		return nil, err
+	}
+	since := map[string]time.Time{}
+	for _, ref := range refs {
+		if at, ok := had[ref]; ok {
+			since[ref] = at
+		} else if !slices.Contains(row.SecretRefs, ref) {
+			since[ref] = now
+		}
+	}
+	if len(since) == 0 {
+		return nil, nil
+	}
+	return json.Marshal(since)
 }
 
 func setRepository(p *Pipeline, c Change) (string, bool, error) {
