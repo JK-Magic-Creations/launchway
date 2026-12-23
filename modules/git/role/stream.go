@@ -217,19 +217,31 @@ const (
 	accessSpread  = 5 * time.Second
 )
 
+// watched is the rhythm of one question a running transfer is held to, and what it is ended with when no answer comes.
+type watched struct {
+	name                 string
+	every, timeout, kept time.Duration
+	unread               error
+}
+
+var (
+	accessWatch = watched{name: "git access watch", every: accessEvery, timeout: accessTimeout, kept: accessKept, unread: ErrAccessEnded}
+	rulesWatch  = watched{name: "git rules watch", every: judgeEvery, timeout: judgeTimeout, kept: judgeKept, unread: &Refusal{Message: msgRulesUnread}}
+)
+
 // watchAccess ends a transfer, by cancelling its context with ErrAccessEnded, once its caller may no longer make it: a member who was
 // removed, a token that was revoked. A *Refusal, which is what a push that would no longer be allowed is answered with, ends it as itself.
 // Access is decided before Git starts, and a clone can run for an hour after that. It returns the function that stops the watch.
-func watchAccess(ctx context.Context, cancel context.CancelCauseFunc, log *slog.Logger, clk clock.Clock, pacer wait.Pacer, still func(context.Context) error) (stop func()) {
+func watchAccess(ctx context.Context, cancel context.CancelCauseFunc, log *slog.Logger, clk clock.Clock, pacer wait.Pacer, w watched, still func(context.Context) error) (stop func()) {
 	if still == nil {
 		return func() {}
 	}
 	watchCtx, stopWatch := context.WithCancel(ctx)
 	good := clk.Now()
-	kept := accessKept - time.Duration(good.UnixNano())%accessSpread // the moment it began draws its place in the spread
-	task := spawn.Go(watchCtx, "git access watch", func(c context.Context) error {
-		return wait.EveryOn(c, pacer, accessEvery, func(c context.Context) {
-			ask, done := context.WithTimeout(c, accessTimeout)
+	kept := w.kept - time.Duration(good.UnixNano())%accessSpread // the moment it began draws its place in the spread
+	task := spawn.Go(watchCtx, w.name, func(c context.Context) error {
+		return wait.EveryOn(c, pacer, w.every, func(c context.Context) {
+			ask, done := context.WithTimeout(c, w.timeout)
 			defer done()
 			err := still(ask)
 			if refusal, ok := errors.AsType[*Refusal](err); ok {
@@ -242,19 +254,20 @@ func watchAccess(ctx context.Context, cancel context.CancelCauseFunc, log *slog.
 				return
 			case c.Err() != nil:
 				return
-			case !errors.Is(err, ErrAccessEnded):
-				if clk.Now().Sub(good) < kept {
-					return
-				}
-				log.Error("a transfer is ended: whether its caller may go on could not be read", "error", err)
+			case errors.Is(err, ErrAccessEnded):
+				cancel(ErrAccessEnded)
+				return
+			case clk.Now().Sub(good) < kept:
+				return
 			}
-			cancel(ErrAccessEnded)
+			log.Error("a transfer is ended: whether it may go on could not be read", "watch", w.name, "error", err)
+			cancel(w.unread)
 		})
 	})
 	return func() {
 		stopWatch()
 		if err := task.Wait(ctx); err != nil && !errors.Is(err, context.Canceled) && !errors.Is(err, context.DeadlineExceeded) {
-			log.Error("the access watch of a transfer ended badly", "error", err)
+			log.Error("a watch of a transfer ended badly", "watch", w.name, "error", err)
 		}
 	}
 }

@@ -25,6 +25,11 @@ import (
 	"github.com/jk-magic-creations/launchway-kernel/kernel/tenancy/directory"
 )
 
+// BranchHoldersBy is BranchHolders with pages of the size given.
+func BranchHoldersBy(ctx context.Context, tx tenancy.Tx, org uuid.UUID, now time.Time, page int32) ([]BranchHolder, error) {
+	return branchHolders(ctx, tx, org, now, page)
+}
+
 // HoldReads takes every place to read sessions from the database, as a flood of requests would, and returns their release.
 func (s *Service) HoldReads() func() { return holdPlaces(s.fallback) }
 

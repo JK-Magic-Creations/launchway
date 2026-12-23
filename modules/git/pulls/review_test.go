@@ -84,6 +84,22 @@ func TestWhatTheReviewersSayNow(t *testing.T) {
 	}
 }
 
+// Whoever ever brought the commit is not independent of it, last or not; the rule of the latest pusher is another matter.
+func TestWhoEverBroughtACommitIsNotIndependentOfIt(t *testing.T) {
+	first, last, other := Party{"person", uuid.New()}, Party{"person", uuid.New()}, Party{"person", uuid.New()}
+	c := Change{Head: "new", Author: Party{"person", uuid.New()}, Pusher: last, Brought: []uuid.UUID{first.ID, last.ID}}
+	var given []Given
+	for i, p := range []Party{first, last, other} {
+		given = append(given, Given{ID: uuid.New(), By: p, Verdict: Approve, Head: "new", Seq: int64(i + 1)})
+	}
+	if got := Independent(given, c); len(got) != 1 || got[0] != other.ID {
+		t.Errorf("independent: %v, want %v alone", got, other.ID)
+	}
+	if got := Stand(given[:1], c, ReviewRule{NotByPusher: true}); got[0].NotCounted != "" {
+		t.Errorf("the rule of the latest pusher holds the first one back: %+v", got[0])
+	}
+}
+
 func TestARuleIsKeptByTheNamesOfWhatItAsksAndOneItDoesNotKnowIsTheStrictest(t *testing.T) {
 	for _, r := range []ReviewRule{{}, {FreshOnly: true}, {NotByAuthor: true}, {NotByPusher: true}, {FreshOnly: true, NotByAuthor: true, NotByPusher: true}} {
 		if got := RuleOf(r.Asks()); got != r {

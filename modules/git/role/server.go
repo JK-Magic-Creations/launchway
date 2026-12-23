@@ -181,10 +181,12 @@ type call struct {
 	// room is the most the pack of a push may hold for the repository to stay within its size limit; 0 is no limit of its own.
 	room int64
 	// judged is the push once it was judged and allowed: from then on it is judged again while its pack comes in (standing).
-	judged  atomic.Pointer[Push]
-	startBy time.Time
-	still   func(context.Context) error
-	version int64
+	judged atomic.Pointer[Push]
+	// mayForce is the directory of the repository once Git runs on it for the push without the refusal of non-fast-forward updates.
+	mayForce atomic.Pointer[string]
+	startBy  time.Time
+	still    func(context.Context) error
+	version  int64
 	// access is the request as it was first put to the Authorizer, before a decision replaced its provisional ids. A stale
 	// decision is put again with it before Git starts.
 	access Access

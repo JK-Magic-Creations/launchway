@@ -274,7 +274,7 @@ A transfer may take up to six hours, and its sender decides how fast the pack co
 - **Once more right before Git starts.** Over HTTPS the whole pack is there by then. Over SSH Git reads the pack from the client itself, so there the question every two seconds is what holds.
 - **Once more right before Git moves the branch** for a commit made through the API.
 
-What is left is the time between the last answer and the move of the ref: about two seconds over SSH, and over the other ways the start of Git. A change made in that time holds from the next push. A push is refused on the trail once, however often it was asked about, and a judge that does not answer for half a minute ends the push too.
+What is left is the time between the last answer and the move of the ref: about two seconds over SSH, and over the other ways the start of Git. A change made in that time holds from the next push. A push is refused on the trail once, however often it was asked about, and a judge that does not answer for half a minute ends the push too. One answer may take ten seconds, and a judge that failed is asked no sooner than one that did not. Whether an update is a forced one only Git can tell, and it is told to refuse one when it starts: when a rule that forbids it is made after that, or the branch becomes the default one, the push is ended with the advice to push again, forced or not.
 
 ### The default branch
 

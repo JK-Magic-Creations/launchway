@@ -25,40 +25,46 @@ const branchHoldersPage = 1000
 // BranchHolders lists them all, in the transaction given: first the tokens, then the accounts, then the keys. It reads what is there before
 // the upgrade as well as after it, and writes nothing.
 func BranchHolders(ctx context.Context, tx tenancy.Tx, org uuid.UUID, now time.Time) ([]BranchHolder, error) {
+	return branchHolders(ctx, tx, org, now, branchHoldersPage)
+}
+
+func branchHolders(ctx context.Context, tx tenancy.Tx, org uuid.UUID, now time.Time, page int32) ([]BranchHolder, error) {
 	q := tokendb.New(tx)
 	var out []BranchHolder
 	for after := uuid.Nil; ; {
-		rows, err := q.ListBranchAuths(ctx, tokendb.ListBranchAuthsParams{OrgID: org, After: after, Now: now, PageSize: branchHoldersPage})
+		rows, err := q.ListBranchAuths(ctx, tokendb.ListBranchAuthsParams{OrgID: org, After: after, Now: now, PageSize: page})
 		if err != nil {
 			return nil, err
 		}
 		for _, r := range rows {
 			out, after = append(out, BranchHolder{Kind: "token", ID: r.ID, Role: r.Role}), r.ID
 		}
-		if len(rows) < branchHoldersPage {
+		if len(rows) < int(page) {
 			break
 		}
 	}
 	for after := uuid.Nil; ; {
-		rows, err := q.ListBranchServiceAccounts(ctx, tokendb.ListBranchServiceAccountsParams{OrgID: org, After: after, PageSize: branchHoldersPage})
+		rows, err := q.ListBranchServiceAccounts(ctx, tokendb.ListBranchServiceAccountsParams{OrgID: org, After: after, PageSize: page})
 		if err != nil {
 			return nil, err
 		}
 		for _, r := range rows {
 			out, after = append(out, BranchHolder{Kind: r.Kind, ID: r.ID, Role: r.Role}), r.ID
 		}
-		if len(rows) < branchHoldersPage {
+		if len(rows) < int(page) {
 			break
 		}
 	}
-	keys, err := accessdb.New(tx).ListDeployKeys(ctx, org)
-	if err != nil {
-		return nil, err
-	}
-	for _, k := range keys {
-		if k.AllowWrite && (k.ExpiresAt == nil || k.ExpiresAt.After(now)) {
-			out = append(out, BranchHolder{Kind: "deploy_key", ID: k.ID})
+	for after := uuid.Nil; ; {
+		ids, err := accessdb.New(tx).ListDeployKeysThatPush(ctx, accessdb.ListDeployKeysThatPushParams{OrganizationID: org, After: after, Now: now, PageSize: page})
+		if err != nil {
+			return nil, err
+		}
+		for _, id := range ids {
+			out, after = append(out, BranchHolder{Kind: "deploy_key", ID: id}), id
+		}
+		if len(ids) < int(page) {
+			return out, nil
 		}
 	}
-	return out, nil
 }

@@ -56,7 +56,7 @@ func TestTheAccessWatchForgivesAnAnswerThatDoesNotComeForAWhileOnly(t *testing.T
 			asks := 0
 			asked := make(chan struct{})
 			pacer, clk := wait.NewFakePacer(), clock.NewFake(time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC))
-			stop := watchAccess(ctx, cancel, slog.New(slog.DiscardHandler), clk, pacer, func(context.Context) error {
+			stop := watchAccess(ctx, cancel, slog.New(slog.DiscardHandler), clk, pacer, accessWatch, func(context.Context) error {
 				asks++
 				defer func() {
 					select {
@@ -89,6 +89,57 @@ func TestTheAccessWatchForgivesAnAnswerThatDoesNotComeForAWhileOnly(t *testing.T
 			stop()
 			if got := errors.Is(context.Cause(ctx), ErrAccessEnded); got != c.ended {
 				t.Errorf("ended: %v, want %v", got, c.ended)
+			}
+		})
+	}
+}
+
+// A judgement that is slow to come ends no push, and one that never comes ends it in words that say so. It is asked for no sooner after a failure.
+func TestAPushIsNotEndedByAJudgementThatIsSlow(t *testing.T) {
+	if judgeTimeout <= 4*accessTimeout || judgeKept < 2*judgeTimeout {
+		t.Errorf("a judgement may take %s, and a push goes on for %s without one", judgeTimeout, judgeKept)
+	}
+	for name, c := range map[string]struct {
+		answer error
+		ended  bool
+	}{"slow": {nil, false}, "never": {errors.New("the database is away"), true}} {
+		t.Run(name, func(t *testing.T) {
+			ctx, cancel := context.WithCancelCause(t.Context())
+			defer cancel(nil)
+			asked := make(chan time.Duration, 1)
+			pacer, clk := wait.NewFakePacer(), clock.NewFake(time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC))
+			start := time.Now()
+			stop := watchAccess(ctx, cancel, slog.New(slog.DiscardHandler), clk, pacer, rulesWatch, func(ask context.Context) error {
+				until, _ := ask.Deadline()
+				asked <- until.Sub(start)
+				return c.answer
+			})
+			defer stop()
+			for pacer.Beats() == 0 {
+				runtime.Gosched()
+			}
+			for passed := time.Duration(0); passed <= judgeKept && ctx.Err() == nil; passed += judgeEvery {
+				clk.Advance(judgeEvery - accessEvery)
+				pacer.Advance(judgeEvery - accessEvery)
+				if len(asked) > 0 {
+					t.Fatal("it was asked for before its time")
+				}
+				clk.Advance(accessEvery)
+				pacer.Advance(accessEvery)
+				select {
+				case left := <-asked:
+					if left < judgeTimeout {
+						t.Fatalf("the judgement had %s", left)
+					}
+				case <-ctx.Done():
+				}
+			}
+			if c.ended {
+				<-ctx.Done()
+			}
+			var why *Refusal
+			if got := errors.As(context.Cause(ctx), &why); got != c.ended || got && why.Message != msgRulesUnread {
+				t.Errorf("ended with %v", context.Cause(ctx))
 			}
 		})
 	}

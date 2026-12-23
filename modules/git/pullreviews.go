@@ -552,6 +552,14 @@ func (h *Hosting) readReviews(ctx context.Context, u *work.Unit, repo uuid.UUID,
 	}
 	out := reviewsRead{rule: rule, at: make(map[uuid.UUID]time.Time, len(given)), change: pulls.Change{Head: row.Head, Author: pulls.Party{Kind: row.AuthorActorKind, ID: row.AuthorPrincipal},
 		OnBehalfOf: row.AuthorOnBehalfOf, Pusher: pulls.Party{Kind: pusher.ActorKind, ID: pusher.Actor}}}
+	people := make([]uuid.UUID, 0, len(given))
+	for _, g := range given {
+		people = append(people, g.Actor)
+	}
+	out.change.Brought, err = q.PullHeadBringers(ctx, gitdb.PullHeadBringersParams{OrgID: org, PullRequestID: row.ID, Head: row.Head, People: people, Cap: int32(len(people))})
+	if err != nil {
+		return reviewsRead{}, err
+	}
 	for _, g := range ofBranch(given, row.TargetBranch) {
 		out.given = append(out.given, pulls.Given{ID: g.ID, By: pulls.Party{Kind: g.ActorKind, ID: g.Actor}, Verdict: pulls.Verdict(g.Verdict), Head: g.Head, Seq: int64(g.Seq)})
 		out.at[g.ID] = g.CreatedAt.UTC()

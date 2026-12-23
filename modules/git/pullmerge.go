@@ -121,7 +121,7 @@ func (h *Hosting) gateOf(ctx context.Context, u *work.Unit, repo Repository, row
 	return g, nil
 }
 
-// agreed says whether somebody who may move the default branch approved the very commit, and neither wrote nor pushed it.
+// agreed says whether somebody who may move the default branch approved the very commit, and neither wrote it nor ever pushed it.
 func (h *Hosting) agreed(ctx context.Context, u *work.Unit, read reviewsRead) (bool, error) {
 	for _, person := range pulls.Independent(read.given, read.change) {
 		if h.memberHolds == nil {
@@ -141,7 +141,7 @@ func branchBlocker(refused *api.RefusedPush, target string) pulls.Blocker {
 	}
 	if refused.Record != nil {
 		if kind := refused.Record.Facts["forbade"]; kind == kindDefaultBranch || kind == kindSecretRef {
-			return pulls.Blocker{Code: pulls.BlockPermission, Text: fmt.Sprintf("only maintainers and Owners move %s; one of them merges it, or approves this commit, which you may then merge. The approval of the author or of the one who pushed last is not enough", target)}
+			return pulls.Blocker{Code: pulls.BlockPermission, Text: fmt.Sprintf("only maintainers and Owners move %s; one of them merges it, or approves this commit, which you may then merge. The approval of the author or of one who pushed this commit is not enough", target)}
 		}
 	}
 	_, lines, _ := strings.Cut(refused.Message, "\n")
@@ -384,7 +384,7 @@ func (l *landing) decide(ctx context.Context, call *api.OrgCall) (MergedBody, er
 // merged is what the intent says of the merge.
 func (l *landing) merged() mergeOf {
 	method := string(l.method)
-	out := mergeOf{pull: &l.row.ID, method: &method, head: &l.row.Head}
+	out := mergeOf{pull: &l.row.ID, method: &method, head: &l.row.Head, source: l.row.SourceBranch}
 	if l.drop {
 		out.drop = &l.row.SourceBranch
 	}
@@ -468,6 +468,7 @@ func (l *landing) publish(ctx context.Context) error {
 	case errors.Is(err, gitview.ErrConflict):
 		if l.madeBeside(ctx, err) {
 			l.beside = false // the other request and this one are one move, which whoever is first records (endIntent)
+			l.sourceStays(ctx)
 			return nil
 		}
 		l.refused = api.NewError("conflict", "A push reached the branches while the merge was made. Nothing was merged and nothing was lost; look at the pull request again and merge.")
@@ -475,6 +476,16 @@ func (l *landing) publish(ctx context.Context) error {
 		l.refused = commitProblem(err, CommitFilesBody{})
 	}
 	return nil
+}
+
+// sourceStays looks whether the source branch went with a merge that another request made: that one may have kept it, or the target may have
+// come to the same commit by a push. What is not known to be gone is not said to be.
+func (l *landing) sourceStays(ctx context.Context) {
+	tip, err := branchTip(ctx, l.b, l.c, l.row.SourceBranch)
+	l.branchStays = err != nil || tip != ""
+	if l.drop && l.branchStays {
+		l.drop, l.kept = false, fmt.Sprintf("The merge was made by another request at the same moment, and the branch %s was not deleted with it.", l.row.SourceBranch)
+	}
 }
 
 // record is the third step, in a unit of its own: the push and the merge are recorded, unless the job was first.

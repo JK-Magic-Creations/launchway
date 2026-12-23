@@ -297,6 +297,7 @@ func TestAPushThatIsHeldBackIsJudgedByWhatIsTrueWhenItEnds(t *testing.T) {
 				}
 			})
 		}
+		w.forced(t, door)
 		t.Run(door+", nothing changes", func(t *testing.T) {
 			name := strings.ToLower(door) + "-calm"
 			local, first := w.seeded(t, name)
@@ -309,6 +310,43 @@ func TestAPushThatIsHeldBackIsJudgedByWhatIsTrueWhenItEnds(t *testing.T) {
 			}
 			if at := w.remoteRef(t, local, name, "refs/heads/topic"); !strings.HasPrefix(at, head) {
 				t.Errorf("topic is at %q, want %s", at, head)
+			}
+		})
+	}
+}
+
+// forced holds back a push that rewrites a branch, while such a push becomes one that is not taken. Only Git can tell that it is a forced one: over
+// HTTPS Git starts after the last byte and is told then, over SSH it has started, so the push is ended.
+func (w *heldWorld) forced(t *testing.T, door string) {
+	for i, c := range []heldCase{
+		{what: "a rule forbids forced pushes", by: w.dev, change: func(t *testing.T, name string) {
+			w.change(t, http.MethodPost, name, "/ref-rules", string(wholeRule(`{"pattern":"refs/heads/topic","allow_direct":true}`)))
+		}},
+		{what: "the branch becomes the default one of one who may move it", by: w.lead, change: func(t *testing.T, name string) {
+			w.change(t, http.MethodPatch, name, "", `{"default_branch":"topic"}`)
+		}},
+	} {
+		t.Run(door+", forced, "+c.what, func(t *testing.T) {
+			name := fmt.Sprintf("%s-forced-%d", strings.ToLower(door), i)
+			w.role(t, w.lead, access.RoleMaintainer)
+			local, first := w.seeded(t, name)
+			w.must(t, local, "", "commit", "-q", "--amend", "--allow-empty", "-m", "Rewritten")
+			p := w.hold(t, door, c.by, name, w.request(t, local, "refs/heads/topic", first))
+			c.change(t, name)
+			words := "changed while the push was running"
+			if door == "HTTPS" {
+				words = "ng refs/heads/topic"
+				passes(t, time.Second)
+				p.finish(t)
+			}
+			if said := p.answer(t); !strings.Contains(said, words) {
+				t.Errorf("the answer: %q", said)
+			}
+			if door == "SSH" {
+				p.finish(t)
+			}
+			if at := w.remoteRef(t, local, name, "refs/heads/topic"); !strings.HasPrefix(at, first) {
+				t.Errorf("topic was rewritten to %q", at)
 			}
 		})
 	}

@@ -40,7 +40,7 @@ func (s *Server) transfer(parent context.Context, w *respWriter, r *http.Request
 func (s *Server) stage(parent context.Context, c *call, l *lease) (context.Context, deadlines, func()) {
 	ctx, cancel := context.WithCancelCause(parent)
 	touch, stopIdle := watchIdle(ctx, cancel, s.log, s.clock, s.pacer, s.limits.IdleTimeout)
-	stopAccess := watchAccess(ctx, cancel, s.log, s.clock, s.pacer, s.standing(c))
+	stopAccess := s.watchCall(ctx, cancel, c)
 	stopGuard := guard(ctx, cancel, l.gone(), c.rc, s.clock, s.log)
 	c.stop = func() {
 		stopGuard()
@@ -434,6 +434,9 @@ func (s *Server) packProcess(c *call, l *lease, protocol string, limit int64, up
 		cmd.denyNonFastForward = c.denyForce || s.storage.touchesDefault(l.path, updates)
 		if c.room > 0 {
 			cmd.maxInput = min(cmd.maxInput, c.room)
+		}
+		if !cmd.denyNonFastForward && !c.req.advertise {
+			c.mayForce.Store(&l.path)
 		}
 	}
 	return s.storage.git.process(cmd, stdin, out, &limitedBuffer{buf: stderr, max: 64 << 10})
