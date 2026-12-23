@@ -169,6 +169,9 @@ type finder interface {
 // LookupRepository is the lookup of the Git module that says whether an id names a live repository of the Organization.
 const LookupRepository = "git.repository"
 
+// attributeDefaultBranchSet is the attribute of that lookup that says when the default branch was last made another.
+const attributeDefaultBranchSet = "default_branch_set_at"
+
 // ErrNoRepository means the repository a pipeline is to be linked to is not one of the Organization.
 var ErrNoRepository = errors.New("pipelines: no such repository")
 

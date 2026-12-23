@@ -194,7 +194,7 @@ func (f *Flights) HeldPlan(ctx context.Context, u *work.Unit, item uuid.UUID, fe
 		return PlanWork{}, notFound(err)
 	}
 	out := PlanWork{RepositoryURL: pr.RepositoryUrl, Ref: planRef(fl), DefinitionPath: pr.DefinitionPath, FlightRef: fullRefOf(fl), RefKind: refKindOf(fl), Event: eventOf(fl)}
-	gitDefault, grants, stale, err := f.linkAndGrants(ctx, u, pr)
+	branch, grants, stale, err := f.linkAndGrants(ctx, u, pr)
 	if err != nil {
 		return PlanWork{}, err
 	}
@@ -206,7 +206,7 @@ func (f *Flights) HeldPlan(ctx context.Context, u *work.Unit, item uuid.UUID, fe
 		}
 		withholdStale(&out.Credential, &out.CredentialWithheld, stale)
 	}
-	if wantsCloneToken(pr, gitDefault) {
+	if wantsCloneToken(pr, branch.name) {
 		if out.CloneToken, err = f.cloneToken(ctx, u, item, fence, fl.ID, *pr.RepositoryID); err != nil {
 			return PlanWork{}, err
 		}

@@ -244,6 +244,10 @@ func (h *Hosting) sendRemoved(ctx context.Context, u *work.Unit, repository uuid
 // LookupRepository is the lookup of a live repository by id, for the modules that link to one.
 const LookupRepository = "git.repository"
 
+// AttributeDefaultBranchSet is the attribute of a repository that says when its default branch was last made another (RFC 3339), by the clock of
+// the database. A repository whose default branch never changed has none.
+const AttributeDefaultBranchSet = "default_branch_set_at"
+
 // lookupRepository says whether an id names a live repository of the unit's Organization.
 func (h *Hosting) lookupRepository(ctx context.Context, u *work.Unit, id uuid.UUID) (module.Found, bool, error) {
 	row, err := gitdb.New(u.Tx()).LiveByID(ctx, gitdb.LiveByIDParams{OrgID: u.Organization(), ID: id})
@@ -254,6 +258,9 @@ func (h *Hosting) lookupRepository(ctx context.Context, u *work.Unit, id uuid.UU
 		return module.Found{}, false, err
 	}
 	found := module.Found{Name: row.Name, DefaultBranch: row.DefaultBranch}
+	if row.DefaultBranchSetAt != nil {
+		found.Attributes = map[string]string{AttributeDefaultBranchSet: row.DefaultBranchSetAt.UTC().Format(time.RFC3339Nano)}
+	}
 	rules, err := h.refRulesOf(ctx, u, row.ID)
 	if err != nil {
 		return module.Found{}, false, err

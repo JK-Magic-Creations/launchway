@@ -3763,7 +3763,7 @@ export interface Schemas {
     readonly event: "push" | "manual";
     /** The Flight the step belongs to. */
     readonly flight: string;
-    /** For secrets_withheld no_grant, exactly which grant is missing and how it is made; for granted_after_start, how to run it with the secret. */
+    /** For secrets_withheld no_grant, exactly which grant is missing and how it is made; for granted_after_start and allowed_after_start, how to run it with the secret. */
     readonly grant_hint?: string;
     /** The image the step runs in. */
     readonly image: {
@@ -3812,12 +3812,13 @@ export interface Schemas {
       readonly refs: readonly string[];
       readonly store: string;
     }[];
-    /** Why the step, which names secrets, was given none or only some. unlinked means the pipeline is linked to no repository of the server, ref_not_allowed that the ref of the Flight is not one the secrets may be used on, no_grant that no grant covers a secret for the pipeline, granted_after_start that the grant was made after what the Flight runs was asked for (its start, the push that started it, or the first Flight of those it repeats), so a new Flight or a repeat by a signed-in person gets it, commit_not_on_ref that the Flight repeats another and its commit is no longer in the history of its ref; withheld lists those it was given none of. Absent when the step was given its secrets. */
+    /** Why the step, which names secrets, was given none or only some. unlinked means the pipeline is linked to no repository of the server, ref_not_allowed that the ref of the Flight is not one the secrets may be used on, no_grant that no grant covers a secret for the pipeline, granted_after_start that the grant was made after what the Flight runs was asked for (its start, the push that started it, or the first Flight of those it repeats), so a new Flight or a repeat by a signed-in person gets it, allowed_after_start the same for a ref that was allowed after that (a pattern of secret_refs or another default branch) and for a pipeline that read from elsewhere then, commit_not_on_ref that the Flight repeats another and its commit is no longer in the history of its ref; withheld lists those it was given none of. Absent when the step was given its secrets. */
     readonly secrets_withheld?:
       | "unlinked"
       | "ref_not_allowed"
       | "no_grant"
       | "granted_after_start"
+      | "allowed_after_start"
       | "commit_not_on_ref";
     /** The name of the step. */
     readonly step: string;
