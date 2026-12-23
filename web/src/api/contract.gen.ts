@@ -976,7 +976,7 @@ export interface Schemas {
     readonly number: number;
     /** The id of the pipeline the Flight runs. */
     readonly pipeline_id: string;
-    /** The problems of a definition that could not be planned, at most a hundred, with line and column; or why a Station could not read the repository (code credential_refused or unreachable), or that the log of a step was not kept (log_not_kept). Absent otherwise. */
+    /** The problems of a definition that could not be planned, at most a hundred, with line and column; or why a Station could not read the repository (code credential_refused, no_repository or unreachable), or that the log of a step was not kept (log_not_kept). Absent otherwise. */
     readonly problems?: readonly Schemas["FlightProblem"][];
     /** The branch, tag or commit the Flight was asked to run at, as given. */
     readonly ref: string;
@@ -1004,7 +1004,7 @@ export interface Schemas {
   };
   /** Why a Flight is canceled. */
   readonly FlightCancel: {
-    /** True ends a Flight that was canceled and is stopping although a Station does not answer. The step may still be running on that Station until the time in its may_run_until, so use it only when its machine is known to be gone: a Flight that is started anew does not wait for that time. It takes no reason, and is a conflict for a Flight that was not canceled and for one whose Stations answer. */
+    /** True ends a Flight that was canceled and is stopping although a Station does not answer, and stops its clean-up at once, also when a service account or an agent sends it. The step may still be running on that Station until the time in its may_run_until, so use it only when its machine is known to be gone: a Flight that is started anew does not wait for that time. It takes no reason, and is a conflict for a Flight that was not canceled and for one whose Stations answer. */
     readonly force?: boolean;
     /** Why, in one line of text for the people who read the Flight. None when not given. */
     readonly reason?: string;

@@ -43,6 +43,9 @@ func run(args []string, stdin io.Reader, stdout, stderr io.Writer, clk clock.Clo
 		return join(args[1:], stdin, stderr, clk)
 	case "run":
 		return runCommand(args[1:], stderr, clk)
+	case "netguard":
+		// What a holder container runs, started by the Station itself (--block-metadata); not for people.
+		return netguard(stdout, stderr)
 	case "rotate-key":
 		return rotateKey(args[1:], stderr, clk)
 	case flight.ReportCommand:

@@ -24,7 +24,9 @@ import (
 	"log/slog"
 	"net/http"
 	"net/url"
+	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -64,6 +66,10 @@ type Config struct {
 	// seconds, at most a minute).
 	StopGrace time.Duration
 	Poll      time.Duration
+	// GuardProgram, when set, is the Station's own program, a static one: each step then shares the network of a holder
+	// that runs it, so the step cannot reach the machine's cloud metadata service (guard.go). Empty, steps have the runtime's
+	// default network as it is. The program is read here and made into the holders' image.
+	GuardProgram string
 	// Log receives what the executor cannot tell its caller, such as a step that could not be asked to end; nil logs nothing.
 	Log *slog.Logger
 }
@@ -118,6 +124,10 @@ type Executor struct {
 
 	mu      sync.Mutex
 	running map[*stepRun]struct{}
+
+	// guardImage is the id of the holders' image once it is made (guard.go).
+	guardMu    sync.Mutex
+	guardImage string
 }
 
 // stepRun is a step while it runs: the cancel of its own context, which ends at the step's deadline or a Cancel, and the reason Cancel
@@ -219,7 +229,17 @@ func (e *Executor) Run(ctx context.Context, stdout, stderr io.Writer, s agent.St
 	defer e.untrack(st)
 	endWatch := e.watchStop(sctx, s, st)
 	defer endWatch()
+	// The holder that guards the step's network comes first, so that nothing of the step, a service neither, ever has a network that is not
+	// guarded. Its removal is deferred before every other, so it runs after them.
 	beside := &beside{e: e, ids: map[string]string{}}
+	release, gerr := beside.fence(ctx, sctx, s)
+	defer release()
+	if gerr != nil {
+		if reason := e.cancelled(st); reason != "" && ctx.Err() == nil {
+			return out, fmt.Errorf("%w: %s", ErrCancelled, reason)
+		}
+		return out, gerr
+	}
 	defer func() {
 		if rerr := beside.remove(ctx); rerr != nil {
 			e.cfg.Log.Warn("the services of a step were not removed", "error", rerr)
@@ -246,7 +266,17 @@ func (e *Executor) runBeside(ctx, sctx context.Context, stdout, stderr io.Writer
 	size := e.sizeOf(s)
 	rctx, cancel := context.WithTimeout(sctx, limit)
 	defer cancel()
-	id, cerr := e.create(ctx, stepBody(s, size, beside.network()))
+	binds, unplace, perr := placeFiles(s)
+	// Deferred before the step's own removal, so it runs after it. How the step ended does not depend on this.
+	defer func() {
+		if rerr := unplace(); rerr != nil {
+			e.cfg.Log.Warn("the files of a step were not removed", "error", rerr)
+		}
+	}()
+	if perr != nil {
+		return out, perr
+	}
+	id, cerr := e.create(ctx, stepBody(s, size, beside.network(), binds))
 	if cerr != nil {
 		return out, beside.why(ctx, stderr, s, "", cerr)
 	}
@@ -273,6 +303,10 @@ func (e *Executor) runBeside(ctx, sctx context.Context, stdout, stderr io.Writer
 	if serr := e.start(ctx, id); serr != nil {
 		return out, beside.why(ctx, stderr, s, "", serr)
 	}
+	// The step is removed, running or not, on return.
+	if gerr := beside.guarded(ctx); gerr != nil {
+		return out, fmt.Errorf("%w: %w", agent.ErrBegun, gerr)
+	}
 	// A step stopped while it was being started is stopped as a running one is (outcome): asked to end, then killed after the grace. Its
 	// output is attached, so it may have run, and said so, before the start was answered.
 	if out, err = e.outcome(ctx, rctx, id, st); err != nil {
@@ -283,7 +317,7 @@ func (e *Executor) runBeside(ctx, sctx context.Context, stdout, stderr io.Writer
 
 // ended waits for the copy of the output of a container that has ended, and says last that the memory was used up, of which it had as much as is given. A step whose output was lost
 // keeps the exit status it ended with, unless it was killed: that may have been for the lost output (attach), and says nothing of the step.
-func (e *Executor) ended(ctx context.Context, output *spawn.Task, out agent.Outcome, stderr io.Writer, memory int64) (agent.Outcome, error) {
+func (*Executor) ended(ctx context.Context, output *spawn.Task, out agent.Outcome, stderr io.Writer, memory int64) (agent.Outcome, error) {
 	drained, cancel := context.WithTimeout(ctx, drainWait)
 	defer cancel()
 	switch err := output.Wait(drained); {
@@ -529,25 +563,26 @@ func (e *Executor) Sweep(ctx context.Context, workspaces string) (int, error) {
 	if !filepath.IsAbs(workspaces) {
 		return 0, fmt.Errorf("%w: the directory of the workspaces is an absolute path", ErrStep)
 	}
-	filters, err := json.Marshal(map[string][]string{"label": {labelWorkspace}})
+	// A Station that ended mid-step left its files, a sign-in among them.
+	left, err := filepath.Glob(filepath.Join(filepath.Clean(workspaces), ".files-*"))
 	if err != nil {
 		return 0, err
 	}
-	var list []struct {
-		ID     string            `json:"Id"`
-		Labels map[string]string `json:"Labels"`
+	for _, dir := range left {
+		if rerr := os.RemoveAll(dir); rerr != nil {
+			return 0, rerr
+		}
 	}
-	if err := e.call(ctx, http.MethodGet, "/containers/json", url.Values{"all": {"1"}, "filters": {string(filters)}}, nil, &list); err != nil {
+	list, err := e.labelled(ctx, labelWorkspace)
+	if err != nil {
 		return 0, err
 	}
 	under := filepath.Clean(workspaces) + string(filepath.Separator)
 	removed := 0
 	var errs []error
-	for _, c := range list {
-		if !strings.HasPrefix(c.Labels[labelWorkspace], under) {
-			continue
-		}
-		if err := e.remove(ctx, c.ID); err != nil && !isStatus(err, http.StatusNotFound) {
+	ours := slices.DeleteFunc(list, func(c listed) bool { return !strings.HasPrefix(c.Labels[labelWorkspace], under) })
+	for _, id := range guardsLast(ours) {
+		if err := e.remove(ctx, id); err != nil && !isStatus(err, http.StatusNotFound) {
 			errs = append(errs, err)
 			continue
 		}
@@ -560,6 +595,9 @@ func (e *Executor) Sweep(ctx context.Context, workspaces string) (int, error) {
 // what is left is a container Run could not remove because its context had ended; Cleanup removes it under the caller's context, if that
 // is still live.
 func (e *Executor) Cleanup(ctx context.Context, s agent.Step) error {
+	if err := os.RemoveAll(filesDir(s)); err != nil {
+		return err
+	}
 	ids, err := e.containersOf(ctx, s)
 	if err != nil {
 		return err
@@ -593,12 +631,7 @@ func (e *Executor) EndLeft(ctx context.Context, workspaces string) error {
 	if err != nil {
 		return err
 	}
-	var ids []string
-	for _, c := range list {
-		if filepath.Dir(c.Labels[labelWorkspace]) == filepath.Clean(workspaces) {
-			ids = append(ids, c.ID)
-		}
-	}
+	ids := guardsLast(slices.DeleteFunc(list, func(c listed) bool { return filepath.Dir(c.Labels[labelWorkspace]) != filepath.Clean(workspaces) }))
 	if len(ids) > 0 {
 		e.cfg.Log.Warn("ending the containers of steps that an earlier run of the Station left", "containers", len(ids))
 	}
@@ -629,11 +662,7 @@ func (e *Executor) containersOf(ctx context.Context, s agent.Step) ([]string, er
 	if err != nil {
 		return nil, err
 	}
-	ids := make([]string, 0, len(list))
-	for _, c := range list {
-		ids = append(ids, c.ID)
-	}
-	return ids, nil
+	return guardsLast(list), nil
 }
 
 // listed is a container in the runtime's list.
@@ -701,6 +730,53 @@ func checkStep(s agent.Step) error {
 	return nil
 }
 
+// filesDir is where the files of a step are while it runs: beside its workspace, so neither a cache nor an artifact of the workspace
+// holds them.
+func filesDir(s agent.Step) string {
+	return filepath.Join(filepath.Dir(s.Workspace), ".files-"+filepath.Base(s.Workspace))
+}
+
+// placeFiles writes the step's files and gives the binds that show them to it, and how to remove them. The directory above them is the
+// Station's alone; what is shown to the step is readable by whatever user its image runs as.
+func placeFiles(s agent.Step) (binds []string, remove func() error, err error) {
+	if len(s.Files) == 0 {
+		return nil, func() error { return nil }, nil
+	}
+	root := filesDir(s)
+	remove = func() error { return os.RemoveAll(root) }
+	if err = errors.Join(remove(), os.MkdirAll(root, 0o700)); err != nil {
+		return nil, remove, fmt.Errorf("container: the files of the step: %w", err)
+	}
+	for _, set := range s.Files {
+		if !element(set.Name) {
+			return nil, remove, fmt.Errorf("%w: a directory of files has a name that is not one path element", ErrStep)
+		}
+		dir := filepath.Join(root, set.Name)
+		if err = errors.Join(os.Mkdir(dir, 0o700), showToStep(dir, 0o755)); err != nil {
+			return nil, remove, fmt.Errorf("container: the files of the step: %w", err)
+		}
+		for name, content := range set.Files {
+			if !element(name) {
+				return nil, remove, fmt.Errorf("%w: a file has a name that is not one path element", ErrStep)
+			}
+			file := filepath.Join(dir, name)
+			if err = errors.Join(os.WriteFile(file, []byte(content), 0o400), showToStep(file, 0o444)); err != nil {
+				return nil, remove, fmt.Errorf("container: the files of the step: %w", err)
+			}
+		}
+		binds = append(binds, dir+":"+agent.FilesAt+"/"+set.Name+":ro")
+	}
+	return binds, remove, nil
+}
+
+// showToStep lets whatever user a step's image runs as read what is bound into it; the directory above is the Station's alone.
+func showToStep(name string, mode os.FileMode) error { return os.Chmod(name, mode) }
+
+// element says the name is one path element that a bind can name.
+func element(name string) bool {
+	return name != "" && name != "." && name != ".." && !strings.ContainsAny(name, "/:\x00")
+}
+
 // noLogs is the log driver of a step's container: none, which Docker and Podman both take.
 const noLogs = "none"
 
@@ -740,8 +816,8 @@ type containerBody struct {
 	HostConfig hostConfig        `json:"HostConfig"`
 }
 
-// stepBody is the container of a step, on the network named.
-func stepBody(s agent.Step, size size, network string) containerBody {
+// stepBody is the container of a step, on the network named, with the workspace and the step's files bound into it.
+func stepBody(s agent.Step, size size, network string, binds []string) containerBody {
 	return containerBody{
 		Image:      s.Image,
 		Entrypoint: []string{"/bin/sh", "-c", firstProcess},
@@ -750,7 +826,7 @@ func stepBody(s agent.Step, size size, network string) containerBody {
 		WorkingDir: "/workspace",
 		Labels:     map[string]string{labelWorkspace: s.Workspace},
 		HostConfig: hostConfig{
-			Binds:      []string{s.Workspace + ":/workspace:rw"},
+			Binds:      append([]string{s.Workspace + ":/workspace:rw"}, binds...),
 			Memory:     size.memory,
 			NanoCpus:   size.nanoCPUs,
 			PidsLimit:  pids,
@@ -966,6 +1042,9 @@ func (e *Executor) call(ctx context.Context, method, path string, query url.Valu
 	return closeErr
 }
 
+// tarBody is a request body that is an archive, sent as it is.
+type tarBody []byte
+
 // open makes a request to the runtime and returns its answer when it is a success. The caller closes the body. A failure is the
 // runtime's message, read from its answer.
 func (e *Executor) open(ctx context.Context, method, path string, query url.Values, body any) (*http.Response, error) {
@@ -979,7 +1058,10 @@ func openWith(ctx context.Context, client *httpclient.Client, method, path strin
 		target += "?" + query.Encode()
 	}
 	var rd io.Reader
-	if body != nil {
+	contentType := "application/json"
+	if archive, ok := body.(tarBody); ok {
+		rd, contentType = bytes.NewReader(archive), "application/x-tar"
+	} else if body != nil {
 		raw, err := json.Marshal(body)
 		if err != nil {
 			return nil, err
@@ -991,7 +1073,7 @@ func openWith(ctx context.Context, client *httpclient.Client, method, path strin
 		return nil, fmt.Errorf("container: %s %s: %w", method, path, err)
 	}
 	if body != nil {
-		req.Header.Set("Content-Type", "application/json")
+		req.Header.Set("Content-Type", contentType)
 	}
 	resp, err := client.Do(ctx, req)
 	if err != nil {

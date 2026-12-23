@@ -2,6 +2,7 @@ package container_test
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"encoding/binary"
 	"encoding/json"
@@ -83,6 +84,17 @@ type fakeEngine struct {
 	// not the container has ended: what a runtime does whose stream breaks.
 	out       []byte
 	cutOutput bool
+	// guardSays is what a holder writes (empty is its ready line), and removed the containers removed, in order.
+	guardSays string
+	removed   []string
+	// held are the images the engine lists, and untagged the names taken from them.
+	held     []map[string]any
+	untagged []string
+	// imports are the archives of the holders' images; guardRestarts makes a holder look started again once a step has started,
+	// guardStays refuses its removal, and guardImageGone answers the next holder's creation with no such image.
+	imports                                   [][]byte
+	guardRestarts, guardStays, guardImageGone bool
+	stepStarted                               bool
 }
 
 // frameOut is one frame of a container's output.
@@ -146,6 +158,10 @@ func (f *fakeEngine) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	defer f.mu.Unlock()
 	p := r.URL.Path
 	switch {
+	case r.Method == http.MethodGet && p == "/images/json":
+		writeJSON(f.t, w, f.held)
+	case r.Method == http.MethodDelete && strings.HasPrefix(p, "/images/"):
+		f.untagged = append(f.untagged, strings.TrimPrefix(p, "/images/"))
 	case strings.HasPrefix(p, "/images/"):
 		f.image(w, r)
 	case r.Method == http.MethodPost && p == "/containers/create":
@@ -170,6 +186,15 @@ func (f *fakeEngine) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 func (f *fakeEngine) image(w http.ResponseWriter, r *http.Request) {
 	p := r.URL.Path
 	switch {
+	case r.Method == http.MethodPost && p == "/images/create" && r.URL.Query().Get("fromSrc") == "-":
+		archive, err := io.ReadAll(r.Body)
+		if err != nil {
+			f.t.Error(err)
+		}
+		f.imports = append(f.imports, archive)
+		writeJSON(f.t, w, map[string]string{"status": "sha256:imported"})
+	case r.Method == http.MethodGet && strings.HasPrefix(p, "/images/localhost/launchway-guard:"):
+		writeJSON(f.t, w, map[string]any{"Id": fmt.Sprintf("sha256:guard%d", len(f.imports))})
 	case r.Method == http.MethodPost && p == "/images/create":
 		f.pulls++
 		if f.pullStatus != 0 {
@@ -217,6 +242,12 @@ func (f *fakeEngine) inspect(w http.ResponseWriter, c *fakeContainer) {
 		state = map[string]any{"Status": "exited", "ExitCode": c.code}
 	default:
 	}
+	if c.labels["launchway.station.guard"] != "" {
+		state = map[string]any{"Running": true, "StartedAt": "first"}
+		if f.guardRestarts && f.stepStarted {
+			state["StartedAt"] = "second"
+		}
+	}
 	writeJSON(f.t, w, map[string]any{"State": state})
 }
 
@@ -232,6 +263,11 @@ func (f *fakeEngine) create(w http.ResponseWriter, r *http.Request) {
 	var body map[string]any
 	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
 		f.t.Error(err)
+	}
+	if labels, ok := body["Labels"].(map[string]any); ok && labels["launchway.station.guard"] != nil && f.guardImageGone {
+		f.guardImageGone = false
+		http.Error(w, `{"message":"no such image"}`, http.StatusNotFound)
+		return
 	}
 	f.creates = append(f.creates, body)
 	f.nextID++
@@ -255,6 +291,11 @@ func (f *fakeEngine) create(w http.ResponseWriter, r *http.Request) {
 		c.out = f.out
 	}
 	c.cut = f.cutOutput
+	if labels["launchway.station.guard"] != "" {
+		var heard bytes.Buffer
+		frame(f.t, &heard, 1, cmp.Or(f.guardSays, container.GuardReady+"\n"))
+		c.out, c.cut, c.exit, c.hang, c.later = heard.Bytes(), false, 0, false, false
+	}
 	f.containers[id] = c
 	w.WriteHeader(http.StatusCreated)
 	writeJSON(f.t, w, map[string]any{"Id": id})
@@ -305,22 +346,22 @@ func (f *fakeEngine) container(w http.ResponseWriter, r *http.Request, id, actio
 		http.Error(w, "no such container", http.StatusNotFound)
 		return
 	}
-	switch {
-	case r.Method == http.MethodPost && action == "start":
+	switch r.Method + " " + action {
+	case "POST start":
 		f.start(w, c)
-	case r.Method == http.MethodPost && (action == "exec" || action == "kill"):
+	case "POST exec", "POST kill":
 		f.signal(w, c, action)
-	case r.Method == http.MethodPost && action == "wait":
+	case "POST wait":
 		f.wait(w, r, c)
-	case r.Method == http.MethodGet && action == "json":
+	case "GET json":
 		f.inspect(w, c)
-	case r.Method == http.MethodPost && action == "attach":
+	case "POST attach":
 		f.attach(w, r, c)
-	case r.Method == http.MethodGet && action == "logs":
+	case "GET logs":
 		if _, err := w.Write(c.out); err != nil {
 			f.t.Error(err)
 		}
-	case r.Method == http.MethodDelete && action == "":
+	case "DELETE ":
 		f.remove(w, r, c)
 	default:
 		http.Error(w, "no route", http.StatusNotFound)
@@ -330,6 +371,7 @@ func (f *fakeEngine) container(w http.ResponseWriter, r *http.Request, id, actio
 // start starts a container.
 func (f *fakeEngine) start(w http.ResponseWriter, c *fakeContainer) {
 	close(c.running)
+	f.stepStarted = f.stepStarted || c.labels["launchway.station.guard"] == ""
 	if f.starting != nil {
 		f.starting()
 	}
@@ -339,12 +381,17 @@ func (f *fakeEngine) start(w http.ResponseWriter, c *fakeContainer) {
 
 // remove removes a container, unless the engine was told to refuse it.
 func (f *fakeEngine) remove(w http.ResponseWriter, r *http.Request, c *fakeContainer) {
+	if f.guardStays && c.labels["launchway.station.guard"] != "" {
+		http.Error(w, `{"message":"busy"}`, http.StatusInternalServerError)
+		return
+	}
 	if f.refuseRemoval {
 		http.Error(w, "removal refused", http.StatusInternalServerError)
 		return
 	}
 	f.deletes = append(f.deletes, r.URL.Query())
 	c.deleted = true
+	f.removed = append(f.removed, c.id)
 	w.WriteHeader(http.StatusNoContent)
 }
 

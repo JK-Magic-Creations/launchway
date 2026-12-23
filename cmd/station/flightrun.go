@@ -8,8 +8,10 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"time"
 
+	"github.com/jk-magic-creations/launchway-kernel/kernel/awsauth"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/clock"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/wait"
 	"github.com/jk-magic-creations/launchway-kernel/station/agent"
@@ -36,9 +38,11 @@ type flightFlags struct {
 	maxStep                        time.Duration
 	namespace, kubeconfig, kubectx string
 	helperImage                    string
-	workDir, gitProgram            string
-	reportFiles                    int
-	reportFileMiB, reportsMiB      int
+	// blockMetadata is --block-metadata; guardProgram is what it came to for a container Station.
+	blockMetadata, guardProgram string
+	workDir, gitProgram         string
+	reportFiles                 int
+	reportFileMiB, reportsMiB   int
 	// caFile is the bundle of certificate authorities Git verifies HTTPS servers with, made from --git-ca-file; empty when none was given.
 	caFile string
 }
@@ -58,6 +62,7 @@ func addFlightFlags(fs *flag.FlagSet, f *flightFlags) {
 	fs.StringVar(&f.namespace, "namespace", "", "the namespace steps run in, for --executor kubernetes")
 	fs.StringVar(&f.kubeconfig, "kubeconfig", "", "the kubeconfig file, for --executor kubernetes (default: the pod's own account, or the usual rules)")
 	fs.StringVar(&f.kubectx, "context", "", "the context of the kubeconfig, for --executor kubernetes")
+	fs.StringVar(&f.blockMetadata, "block-metadata", "auto", "keep the steps of --executor container from the cloud metadata service: auto (on, unless this runtime cannot do it and the Station has no cloud identity), on or off")
 	fs.StringVar(&f.helperImage, "helper-image", "", "the image that copies a step's workspace into its pod, for --executor kubernetes (required there: it has no default)")
 	most := flight.DefaultReportLimits()
 	fs.IntVar(&f.reportFiles, "reports-files", most.Files, "the most files of test results read for one attempt of a step")
@@ -76,10 +81,19 @@ func (f flightFlags) fault() string {
 		return "--work-dir is an absolute path"
 	case f.gitProgram == "" || !filepath.IsAbs(f.gitProgram):
 		return "--git is the absolute path of the git program"
+	case !slices.Contains([]string{"", "auto", "on", "off"}, f.blockMetadata):
+		return "--block-metadata is auto, on or off"
 	case f.executor == "container" && (f.runtime == "" || f.socket == ""):
 		return "--executor container needs --runtime and --socket"
 	case f.executor == "kubernetes" && (f.namespace == "" || f.helperImage == ""):
 		return "--executor kubernetes needs --namespace and --helper-image"
+	}
+	return f.reportFault()
+}
+
+// reportFault says what is wrong with the limits of the reading of test results.
+func (f flightFlags) reportFault() string {
+	switch {
 	case f.reportFiles < 1 || f.reportFiles > 100000:
 		return "--reports-files is from 1 to 100000"
 	case f.reportFileMiB < 1 || f.reportFileMiB > 1024 || f.reportsMiB < f.reportFileMiB || f.reportsMiB > 16384:
@@ -115,6 +129,13 @@ func (f flightFlags) readReports(steps *flight.StepHandler) error {
 
 // registerFlight makes the executor and the Git client the flags name and registers the plan and step handlers with the agent.
 func registerFlight(ctx context.Context, a *agent.Agent, f flightFlags, station string, log *slog.Logger, clk clock.Clock, layer *secrets.Layer) error {
+	workspaces := filepath.Join(f.workDir, "workspaces")
+	if f.executor == "container" {
+		var gerr error
+		if f.guardProgram, gerr = guardProgram(ctx, f.blockMetadata, cloudIdentity(layer, clk), f.tryGuard(station, workspaces, log, clk), log); gerr != nil {
+			return fmt.Errorf("--block-metadata: %w", gerr)
+		}
+	}
 	exec, err := f.executorFor(station, log, clk)
 	if err != nil {
 		return err
@@ -125,7 +146,6 @@ func registerFlight(ctx context.Context, a *agent.Agent, f flightFlags, station 
 		return fmt.Errorf("the git client: %w", err)
 	}
 	a.Register(kindPlan, &flight.PlanHandler{Git: gc, Log: log})
-	workspaces := filepath.Join(f.workDir, "workspaces")
 	sweep(ctx, exec, workspaces, log)
 	steps := flight.NewStepHandler(exec, gc, nil, workspaces, filepath.Join(f.workDir, "logs"))
 	steps.Log = log
@@ -151,6 +171,31 @@ func sweep(ctx context.Context, exec agent.Executor, workspaces string, log *slo
 	} else if removed > 0 {
 		log.Info("removed the containers an earlier run left", "removed", removed)
 	}
+}
+
+// tryGuard makes and removes one holder with the program, under a limit.
+func (f flightFlags) tryGuard(station, workspaces string, log *slog.Logger, clk clock.Clock) func(context.Context, string) error {
+	return func(ctx context.Context, program string) error {
+		f.guardProgram = program
+		exec, err := f.executorFor(station, log, clk)
+		if err != nil {
+			return err
+		}
+		containers, ok := exec.(*container.Executor)
+		if !ok {
+			return nil
+		}
+		within, cancel := context.WithTimeout(ctx, sweepTime)
+		defer cancel()
+		return containers.TryGuard(within, workspaces)
+	}
+}
+
+// cloudIdentity says the Station is set to use a cloud identity of its own: a store that signs with a role, or the variables AWS sets
+// to hand a pod one.
+func cloudIdentity(layer *secrets.Layer, clk clock.Clock) bool {
+	cfg := awsauth.Env(func(name string) string { v, _ := lookupEnv(name); return v }, clk)
+	return cfg.WebIdentityTokenFile != "" || cfg.ContainerURI != "" || layer != nil && layer.UsesCloudIdentity()
 }
 
 // sweepTime bounds the removal of what an earlier run left.
@@ -207,7 +252,7 @@ func (f flightFlags) executorFor(station string, log *slog.Logger, clk clock.Clo
 		if f.diskMiB != 0 {
 			return nil, flagError{"--step-disk-mib", "is for --executor kubernetes: a container runtime here has no limit of a step's disk"}
 		}
-		return container.New(container.Config{Runtime: f.runtime, Socket: f.socket, MemoryBytes: int64(f.memoryMiB) << 20, CPUs: f.cpus, MaxTimeout: f.maxStep, Log: log,
+		return container.New(container.Config{Runtime: f.runtime, Socket: f.socket, MemoryBytes: int64(f.memoryMiB) << 20, CPUs: f.cpus, MaxTimeout: f.maxStep, Log: log, GuardProgram: f.guardProgram,
 			MaxMemoryBytes: int64(f.memoryMaxMiB) << 20, MaxCPUs: f.cpusMax, ServicesMemoryBytes: f.servicesBytes()})
 	default:
 		cfg, err := f.podConfig()

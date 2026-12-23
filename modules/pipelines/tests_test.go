@@ -3,7 +3,9 @@ package pipelines_test
 import (
 	"context"
 	"errors"
+	"fmt"
 	"io"
+	"slices"
 	"strings"
 	"testing"
 
@@ -145,9 +147,7 @@ func TestTheTestsOfAStepAreKeptWithItsResult(t *testing.T) {
 		t.Fatalf("%d reports, want 1", len(got))
 	}
 	r := got[0]
-	if c := r.Counts; r.Step != "build" || r.Attempt != 1 || r.Commit != testCommit || c.Files != 1 || c.Total != 5 || c.Passed != 3 || c.Failed != 1 || c.Errored != 1 || c.DurationMs != 40 || !r.HasList || r.Bytes != 6 {
-		t.Errorf("the report: %+v", r)
-	}
+	checkTheReport(t, r)
 	named := b.flightFailures(t, pipelines.FlightFailures{})
 	if len(named) != 2 || named[0].Name != "writes" || named[0].Message != "want 200, got 500 in writes" || named[0].IsFlaky || named[0].Attempt != 1 || named[1].Status != pipelines.TestErrored {
 		t.Errorf("the tests that did not succeed: %+v", named)
@@ -157,6 +157,18 @@ func TestTheTestsOfAStepAreKeptWithItsResult(t *testing.T) {
 	}
 	if _, kept := b.store.objects[list]; !kept || len(b.store.released) != 0 {
 		t.Errorf("the list was let go of: %v", b.store.released)
+	}
+}
+
+// checkTheReport checks the report of the step that three tests passed in, one failed and one could not run.
+func checkTheReport(t *testing.T, r pipelines.TestReport) {
+	t.Helper()
+	if r.Step != "build" || r.Attempt != 1 || r.Commit != testCommit || !r.HasList || r.Bytes != 6 {
+		t.Errorf("the report: %+v", r)
+	}
+	c := r.Counts
+	if counts := fmt.Sprint(c.Files, c.Total, c.Passed, c.Failed, c.Errored, c.DurationMs); counts != "1 5 3 1 1 40" {
+		t.Errorf("the counts: %s of %+v", counts, c)
 	}
 }
 
@@ -320,13 +332,7 @@ func TestAStepThatIsTakenOverShowsItsTestsAndThePurgeLetsGoOfTheListOnce(t *test
 		t.Fatal(err)
 	}
 	b.drain(t, p.ID, 100)
-	times := 0
-	for _, id := range b.store.released {
-		if id == list {
-			times++
-		}
-	}
-	if times != 1 {
+	if times := len(b.store.released) - len(slices.DeleteFunc(slices.Clone(b.store.released), func(id uuid.UUID) bool { return id == list })); times != 1 {
 		t.Errorf("the list was let go of %d times, want 1", times)
 	}
 	if reports, rows := b.testRows(t); len(reports)+len(rows) != 0 {

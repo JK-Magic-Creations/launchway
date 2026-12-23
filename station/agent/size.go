@@ -14,6 +14,7 @@ type TooLargeError struct{ Why string }
 
 func (e *TooLargeError) Error() string { return ErrTooLarge.Error() + ": " + e.Why }
 
+// Is says that every TooLargeError is an ErrTooLarge.
 func (*TooLargeError) Is(target error) bool { return target == ErrTooLarge }
 
 const (

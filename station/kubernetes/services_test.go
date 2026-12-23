@@ -40,6 +40,13 @@ func TestAStepsServicesAreContainersOfItsPod(t *testing.T) {
 	}
 	checkConfined(t, db)
 	checkConfined(t, queue)
+	checkSizes(t, all)
+}
+
+// checkSizes checks the processors, the memory and the disk of the step and its two services.
+func checkSizes(t *testing.T, all []corev1.Container) {
+	t.Helper()
+	db, queue := all[2], all[3]
 	size := func(c corev1.Container) string {
 		return fmt.Sprintf("%s/%s %s/%s", c.Resources.Requests.Cpu(), c.Resources.Limits.Cpu(), c.Resources.Requests.Memory(), c.Resources.Limits.Memory())
 	}
