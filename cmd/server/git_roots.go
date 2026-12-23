@@ -184,6 +184,9 @@ func storageAdopt(ctx context.Context, args []string, out, errOut io.Writer, w w
 			slog.New(slog.NewTextHandler(errOut, nil)).Error("server: storage-adopt: close the root", slog.Any("error", cerr))
 		}
 	}()
+	if err = storage.CheckRestored(); err != nil {
+		return fail(errOut, "server: storage-adopt", err)
+	}
 	done, err := data.AdoptStorageRoot(ctx, pool, storage, gitRootKind, f.holder, dir, f.verified, f.empty, clk.Now())
 	if err != nil {
 		return fail(errOut, "server: storage-adopt", err)

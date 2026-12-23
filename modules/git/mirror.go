@@ -34,7 +34,10 @@ const (
 	KindMirrorRetry = "git.mirror_retry"
 	// KindMirrorLost is the job the queue's loss of a mirror's item is handed to.
 	KindMirrorLost = "git.mirror_push_lost"
-	// KindMirrorResync is the job that pushes a mirror again when its interval is over.
+	// KindMirrorInterval is the job that pushes a mirror again when its interval is over.
+	KindMirrorInterval = "git.mirror_interval"
+	// KindMirrorResync is the job an older build queued for the interval, one for each push it saw succeed, which multiplied without
+	// end. It is queued no more; one that is waiting, or that an older server still adds during a rollout, ends here.
 	KindMirrorResync = "git.mirror_resync"
 	// TargetMirror is the kind of target of an entry about a push mirror.
 	TargetMirror = "git.push_mirror"
@@ -283,7 +286,7 @@ func (h *Hosting) CreateMirror(ctx context.Context, u *work.Unit, repo uuid.UUID
 	}
 	row, err = h.dispatch(ctx, u, row)
 	if err == nil {
-		err = h.scheduleResync(ctx, u, row.set)
+		err = h.keepSchedule(ctx, u, row.set)
 	}
 	return row.mirror(), err
 }
@@ -396,7 +399,7 @@ func (h *Hosting) UpdateMirror(ctx context.Context, u *work.Unit, repo, id uuid.
 		}
 	}
 	if err == nil {
-		err = h.scheduleResync(ctx, u, set)
+		err = h.keepSchedule(ctx, u, set)
 	}
 	return row.mirror(), err
 }
@@ -587,7 +590,7 @@ func (h *Hosting) finishMirror(ctx context.Context, u *work.Unit, mirror, item u
 	if _, err = h.dispatch(ctx, u, mirrorRow{set: set, st: st}); err != nil {
 		return err
 	}
-	return h.scheduleResync(ctx, u, set)
+	return h.keepSchedule(ctx, u, set)
 }
 
 // mirrorCodeNoSource is the result code of a Station that was told of no address to read the repository from: the installation has
@@ -623,9 +626,11 @@ func (h *Hosting) pushFailed(ctx context.Context, u *work.Unit, cur gitdb.GitPus
 	return h.enqueueRetry(ctx, u, cur.ID, next.Sub(u.Now()))
 }
 
-// mirrorTask is the payload of the retry job: a mirror of the Organization the job belongs to, and nothing else.
+// mirrorTask is the payload of the jobs of a mirror: a mirror of the Organization the job belongs to, and for the job of the
+// interval the moment it was queued for, in microseconds.
 type mirrorTask struct {
 	Mirror string `json:"mirror"`
+	Due    int64  `json:"due,omitempty"`
 }
 
 // retryMirror is the retry job: the mirror's backoff is over, so its item is queued if it is still due.
@@ -662,45 +667,105 @@ func (h *Hosting) enqueueRetry(ctx context.Context, u *work.Unit, id uuid.UUID, 
 	return err
 }
 
-// scheduleResync queues the job that pushes a mirror again after its interval, when it has one and is enabled. It is queued when the
-// mirror is made or changed and each time a push of it succeeds, so the chain goes on as long as the mirror does.
-func (h *Hosting) scheduleResync(ctx context.Context, u *work.Unit, set gitdb.GitPushMirror) error {
-	if h.jobs == nil || set.IntervalMs == 0 || !set.IsEnabled {
+// A mirror with an interval has one schedule: the moment in its schedule row, and one job that names that moment. Only queueInterval
+// writes the one and adds the other; a job that names another moment does nothing, so there is never a second chain.
+
+// keepSchedule sees that a mirror has its schedule: none when it has no interval or is disabled, the one it has when that one is still
+// to run within an interval from now, and otherwise (there is none, its job was lost, or the interval got shorter) a new one an
+// interval from now. It is called when a mirror is made or changed and when a push of it succeeds.
+func (h *Hosting) keepSchedule(ctx context.Context, u *work.Unit, set gitdb.GitPushMirror) error {
+	if h.jobs == nil {
 		return nil
 	}
-	wait := time.Duration(set.IntervalMs) * time.Millisecond
-	key := mirrorJobKey("resync", set.ID, u.Now().Add(wait))
-	_, err := h.jobs.EnqueueFor(ctx, u, KindMirrorResync, mirrorTask{Mirror: set.ID.String()}, jobs.Delay(wait), jobs.DedupKey(key))
+	q := gitdb.New(u.Tx())
+	if set.IntervalMs == 0 || !set.IsEnabled {
+		return q.DropMirrorSchedule(ctx, gitdb.DropMirrorScheduleParams{OrgID: u.Organization(), ID: set.ID})
+	}
+	interval := time.Duration(set.IntervalMs) * time.Millisecond
+	due, err := q.MirrorSchedule(ctx, gitdb.MirrorScheduleParams{OrgID: u.Organization(), ID: set.ID})
+	switch {
+	case tenancy.IsNoRows(err):
+	case err != nil:
+		return err
+	// A job more than an interval late is taken for lost; one that is only waiting its turn does nothing when it finds another.
+	case due.After(u.Now().Add(-interval)) && !due.After(u.Now().Add(interval)):
+		return nil
+	}
+	return h.queueInterval(ctx, u, set.ID, u.Now().Add(interval))
+}
+
+// mirrorIntervalAttempts is how often the job of a mirror's interval is tried. A mirror has only that one job, so one that gives up
+// ends its repeats until somebody pushes or changes the mirror: the queue's usual five tries are over in half a minute. The queue
+// waits at most ten minutes between tries, at least five of them, so a thousand last three and a half days or more, longer than an
+// outage nobody sees over a weekend, and a job that can never work still ends and is listed as failed.
+const mirrorIntervalAttempts = 1000
+
+// queueInterval makes at the moment the interval of a mirror is next due, and queues the job of that moment.
+func (h *Hosting) queueInterval(ctx context.Context, u *work.Unit, id uuid.UUID, at time.Time) error {
+	at = at.Truncate(time.Microsecond) // the database keeps microseconds, and the job compares what it reads with what it names
+	if err := gitdb.New(u.Tx()).SetMirrorSchedule(ctx, gitdb.SetMirrorScheduleParams{OrgID: u.Organization(), ID: id, DueAt: at}); err != nil {
+		return err
+	}
+	_, err := h.jobs.EnqueueFor(ctx, u, KindMirrorInterval, mirrorTask{Mirror: id.String(), Due: at.UnixMicro()}, jobs.Delay(at.Sub(u.Now())), jobs.MaxAttempts(mirrorIntervalAttempts))
 	return err
 }
 
-// resyncMirror is the job of the interval: a mirror at rest is out of date again and pushed; one that is not at rest is left to finish,
-// and the job is queued again so the chain of the interval is not lost.
-func (h *Hosting) resyncMirror(ctx context.Context, u *work.Unit, raw []byte) error {
+// intervalMirror is the job of the interval. A mirror at rest whose last success is an interval old is out of date again and pushed;
+// one pushed more recently waits until it is that old; one that is not at rest is left to finish. In each case the next run is queued.
+func (h *Hosting) intervalMirror(ctx context.Context, u *work.Unit, raw []byte) error {
+	row, t, err := taskMirror(ctx, u, raw)
+	if err != nil || row.set.ID == uuid.Nil {
+		return err
+	}
+	q := gitdb.New(u.Tx())
+	due, err := q.MirrorSchedule(ctx, gitdb.MirrorScheduleParams{OrgID: u.Organization(), ID: row.set.ID})
+	if tenancy.IsNoRows(err) || (err == nil && due.UnixMicro() != t.Due) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	if row.set.IntervalMs == 0 || !row.set.IsEnabled {
+		return q.DropMirrorSchedule(ctx, gitdb.DropMirrorScheduleParams{OrgID: u.Organization(), ID: row.set.ID})
+	}
+	interval := time.Duration(row.set.IntervalMs) * time.Millisecond
+	if row.st.State == MirrorIdle {
+		if last := row.st.LastSuccessAt; last != nil && last.Add(interval).After(u.Now()) {
+			return h.queueInterval(ctx, u, row.set.ID, last.Add(interval))
+		}
+		st, merr := q.MarkMirrorDue(ctx, gitdb.MarkMirrorDueParams{OrgID: u.Organization(), ID: row.set.ID, Now: u.Now()})
+		if merr != nil {
+			return merr
+		}
+		if _, merr = h.dispatch(ctx, u, mirrorRow{set: row.set, st: st}); merr != nil {
+			return merr
+		}
+	}
+	return h.queueInterval(ctx, u, row.set.ID, u.Now().Add(interval))
+}
+
+// endResyncChain is the job an older build queued for the interval (KindMirrorResync): it pushes nothing and queues no job of its
+// kind. It only sees that the mirror has its one schedule, so a mirror that had nothing but such a chain goes on.
+func (h *Hosting) endResyncChain(ctx context.Context, u *work.Unit, raw []byte) error {
+	row, _, err := taskMirror(ctx, u, raw)
+	if err != nil || row.set.ID == uuid.Nil {
+		return err
+	}
+	return h.keepSchedule(ctx, u, row.set)
+}
+
+// taskMirror reads the payload of a job of a mirror, and locks and reads the mirror it names; one that is gone is the zero row.
+func taskMirror(ctx context.Context, u *work.Unit, raw []byte) (mirrorRow, mirrorTask, error) {
 	var t mirrorTask
 	if err := json.Unmarshal(raw, &t); err != nil {
-		return fmt.Errorf("git: the payload of a mirror resync: %w", err)
+		return mirrorRow{}, t, fmt.Errorf("git: the payload of a job of a mirror: %w", err)
 	}
 	id, err := uuid.Parse(t.Mirror)
 	if err != nil {
-		return fmt.Errorf("git: the mirror resync names no mirror: %q", t.Mirror)
+		return mirrorRow{}, t, fmt.Errorf("git: the job of a mirror names no mirror: %q", t.Mirror)
 	}
 	row, err := lockMirrorByID(ctx, u, id)
-	if err != nil || row.set.ID == uuid.Nil || row.set.IntervalMs == 0 || !row.set.IsEnabled {
-		return err
-	}
-	if row.st.State != MirrorIdle {
-		return h.scheduleResync(ctx, u, row.set)
-	}
-	st, err := gitdb.New(u.Tx()).MarkMirrorDue(ctx, gitdb.MarkMirrorDueParams{OrgID: u.Organization(), ID: id, Now: u.Now()})
-	if err != nil {
-		return err
-	}
-	row, err = h.dispatch(ctx, u, mirrorRow{set: row.set, st: st})
-	if err != nil {
-		return err
-	}
-	return h.scheduleResync(ctx, u, row.set)
+	return row, t, err
 }
 
 // lockMirrorByID locks and reads a mirror by its id alone; a mirror that is gone is the zero row and no error.

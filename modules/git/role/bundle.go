@@ -29,11 +29,23 @@ import (
 // its objects in it. What the manifest says of a repository is what `git bundle list-heads` says of the bundle that was kept, never
 // what the refs were before or after.
 
-// readTimeout is the longest a listing of refs may take.
+// readTimeout is the longest a read of a repository's refs and counts may take.
 const readTimeout = 5 * time.Minute
 
-// bundleTimeout is the longest one bundle may take to make and check.
-const bundleTimeout = 2 * time.Hour
+// The longest one bundle may take to make and check, unless the storage is given another (WithBundleTimeout), and the longest it can
+// be given. One that takes longer keeps the entry of the earlier run, marked as failed.
+const (
+	DefaultBundleTimeout = 2 * time.Hour
+	MaxBundleTimeout     = 24 * time.Hour
+)
+
+// restoreTimeout is the longest one repository may take to be checked or put back from its bundle. It is the longest a command may
+// run at all and no setting: a restore holds up nothing but itself, and a repository it cannot put back is not restored at all. These
+// two are the only limits on the commands that work through a whole repository (see bundleCommand).
+const restoreTimeout = MaxBundleTimeout
+
+// WithBundleTimeout sets the longest one bundle may take to make and check.
+func WithBundleTimeout(d time.Duration) StorageOption { return func(s *Storage) { s.bundleLimit = d } }
 
 // maxListBytes is the most the list of refs of one repository may come to, read into memory.
 const maxListBytes = 64 << 20
@@ -88,13 +100,25 @@ func (b *strictBuffer) Write(p []byte) (int, error) {
 	return b.buf.Write(p)
 }
 
-// readCommand runs one Git command on the repository of a lease and returns what it printed.
+// readCommand runs one short Git command on the repository of a lease, under readTimeout, and returns what it printed.
 func (s *Storage) readCommand(ctx context.Context, l *lease, args ...string) (string, error) {
+	ctx, cancel := context.WithTimeout(ctx, readTimeout)
+	defer cancel()
+	return s.leaseCommand(ctx, l, args...)
+}
+
+// bundleCommand runs one Git command that works through a whole bundle, whose time grows with the size of the repository: it has the
+// time ctx has, which Bundle and RestoreBundle set, and no shorter one of its own.
+func (s *Storage) bundleCommand(ctx context.Context, l *lease, args ...string) error {
+	_, err := s.leaseCommand(ctx, l, append([]string{"bundle"}, args...)...)
+	return err
+}
+
+// leaseCommand runs one Git command on the repository of a lease, for as long as ctx says, and returns what it printed.
+func (s *Storage) leaseCommand(ctx context.Context, l *lease, args ...string) (string, error) {
 	if err := l.verify(); err != nil {
 		return "", err
 	}
-	ctx, cancel := context.WithTimeout(ctx, readTimeout)
-	defer cancel()
 	var out strictBuffer
 	out.max = maxListBytes
 	var stderr bytes.Buffer
@@ -198,7 +222,7 @@ func (s *Storage) Bundle(ctx context.Context, org, repo uuid.UUID, dir *os.Root)
 	defer l.release()
 	ctx, end := leaseContext(ctx, l)
 	defer func() { err = errors.Join(err, end()) }()
-	ctx, cancel := context.WithTimeout(ctx, bundleTimeout)
+	ctx, cancel := context.WithTimeout(ctx, s.bundleLimit)
 	defer cancel()
 	e, err := s.snapshot(ctx, l, org, repo)
 	if err != nil || len(e.Refs) == 0 {
@@ -207,10 +231,10 @@ func (s *Storage) Bundle(ctx context.Context, org, repo uuid.UUID, dir *os.Root)
 	tmp := ".making-" + uuid.NewString()
 	abs := filepath.Join(dir.Name(), tmp)
 	defer func() { err = errors.Join(err, removeIfThere(dir, tmp)) }()
-	if _, err = s.readCommand(ctx, l, "bundle", "create", "--quiet", abs, "--all"); err != nil {
+	if err = s.bundleCommand(ctx, l, "create", "--quiet", abs, "--all"); err != nil {
 		return e, err
 	}
-	if _, err = s.readCommand(ctx, l, "bundle", "verify", abs); err != nil {
+	if err = s.bundleCommand(ctx, l, "verify", abs); err != nil {
 		return e, fmt.Errorf("%w: %w", ErrBundle, err)
 	}
 	heads, err := s.readCommand(ctx, l, "bundle", "list-heads", abs)
@@ -365,10 +389,10 @@ func (s *Storage) Repositories() ([][2]uuid.UUID, error) {
 
 // RestoreBundle makes the repository of an entry from its bundle, which is read from path: the repository is made as the server
 // makes any (so it is served as any is), the bundle's objects are put in it, its refs and its HEAD are set to what the entry says,
-// and what was made is read back and compared ref by ref. The repository must not exist. When the comparison fails the repository
-// is deleted again, and the error says so.
+// and what was made is read back and compared ref by ref. The repository must not exist. When a step after it is made fails, the
+// half-made repository is erased at once and not kept under .removed: it holds only what the bundle does, and the disk may be full.
 func (s *Storage) RestoreBundle(ctx context.Context, e BundleEntry, path string) (err error) {
-	ctx, cancel := context.WithTimeout(ctx, bundleTimeout)
+	ctx, cancel := context.WithTimeout(ctx, restoreTimeout)
 	defer cancel()
 	if err = checkBundleBytes(e, path); err != nil {
 		return err
@@ -382,7 +406,7 @@ func (s *Storage) RestoreBundle(ctx context.Context, e BundleEntry, path string)
 	}
 	defer func() {
 		if err != nil {
-			err = errors.Join(err, s.Delete(ctx, e.Organization, e.Repository))
+			err = errors.Join(err, s.erase(ctx, e.Organization, e.Repository))
 		}
 	}()
 	return s.fill(ctx, e, path)
@@ -418,7 +442,7 @@ func (s *Storage) fill(ctx context.Context, e BundleEntry, path string) (err err
 	ctx, end := leaseContext(ctx, l)
 	defer func() { err = errors.Join(err, end()) }()
 	if e.File != "" {
-		if _, err = s.readCommand(ctx, l, "bundle", "unbundle", path); err != nil {
+		if err = s.bundleCommand(ctx, l, "unbundle", path); err != nil {
 			return err
 		}
 		if err = s.setRefs(ctx, l, e.Refs); err != nil {

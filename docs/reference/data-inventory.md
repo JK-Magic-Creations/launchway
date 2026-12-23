@@ -15,14 +15,14 @@ This page is generated from the declarations in the migrations (`make data-inven
 
 ## Summary
 
-168 tables and 1738 columns.
+169 tables and 1741 columns.
 
 | Class | Columns |
 |---|---|
 | secret | 23 |
 | personal | 18 |
 | customer-content | 14 |
-| operational | 1677 |
+| operational | 1680 |
 | public | 6 |
 
 ## Tables
@@ -55,6 +55,7 @@ This page is generated from the declarations in the migrations (`make data-inven
 | `git.pull_threads` | secret | the threads of comments of a pull request: what each is about, and whether it is resolved |
 | `git.pull_viewed` | operational | which files of a pull request a person marked as viewed, and which change to each |
 | `git.push_counters` | operational | the number of the last push of each Organization, which numbers the next one |
+| `git.push_mirror_schedules` | operational | when the interval of each push mirror that has one is next due |
 | `git.push_mirror_states` | operational | the state of the copying of each push mirror |
 | `git.push_mirrors` | operational | the places outside this server that every push to a repository is copied to |
 | `git.ref_rules` | operational | the rules of the refs of a repository and of the Organization, by pattern of full ref names |
@@ -504,6 +505,9 @@ This page is generated from the declarations in the migrations (`make data-inven
 | `git.push_counters` | `org_id` | operational | clear | - | - | - |
 | `git.push_counters` | `id` | operational | clear | - | - | - |
 | `git.push_counters` | `last_order` | operational | clear | - | - | the number the last push was given |
+| `git.push_mirror_schedules` | `org_id` | operational | clear | - | - | - |
+| `git.push_mirror_schedules` | `id` | operational | clear | - | - | - |
+| `git.push_mirror_schedules` | `due_at` | operational | clear | - | - | when the job of the interval is next due |
 | `git.push_mirror_states` | `org_id` | operational | clear | - | - | - |
 | `git.push_mirror_states` | `id` | operational | clear | - | - | - |
 | `git.push_mirror_states` | `state` | operational | clear | - | - | - |

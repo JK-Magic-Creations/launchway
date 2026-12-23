@@ -2,6 +2,7 @@ package role
 
 import (
 	"bytes"
+	"context"
 	"errors"
 	"log/slog"
 	"os"
@@ -352,6 +353,37 @@ func TestARepositoryThatCannotBeBundledKeepsItsOldEntryAndTheRunSaysSo(t *testin
 	}
 	if b.Status().Err == nil {
 		t.Error("the status does not say what failed")
+	}
+}
+
+// A bundle that takes longer than it may is a repository that could not be bundled: the earlier entry and its file are what the backup
+// keeps, marked, and the status the probe shows counts it.
+func TestABundleThatTimesOutKeepsTheOldEntryAndTheStatusCountsIt(t *testing.T) {
+	s := newStorage(t)
+	org, repo := newID(t), newID(t)
+	if err := s.Create(t.Context(), org, repo, "main"); err != nil {
+		t.Fatal(err)
+	}
+	push(t, s, org, repo, "main", "a.txt")
+	b, dir := newBundler(t, s, machineClock{})
+	if _, err := b.RunOnce(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	old := readManifestFile(t, dir).Entries[0]
+	push(t, s, org, repo, "main2", "b.txt")
+	WithBundleTimeout(time.Nanosecond)(s)
+	if _, err := b.RunOnce(t.Context()); !errors.Is(err, context.DeadlineExceeded) {
+		t.Fatalf("a bundle given no time: %v", err)
+	}
+	m := readManifestFile(t, dir)
+	if len(m.Entries) != 1 || !m.Entries[0].Failed || m.Entries[0].File != old.File || len(m.Entries[0].Refs) != len(old.Refs) {
+		t.Fatalf("the manifest holds %+v, want the earlier entry marked as carried over", m.Entries)
+	}
+	if _, err := os.Stat(filepath.Join(dir, BundlesDir, old.File)); err != nil {
+		t.Errorf("the earlier bundle: %v", err)
+	}
+	if st := b.Status(); st.Failed != 1 || st.Err == nil {
+		t.Errorf("the status: %+v", st)
 	}
 }
 

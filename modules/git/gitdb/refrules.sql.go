@@ -12,6 +12,35 @@ import (
 	"github.com/google/uuid"
 )
 
+const countOrgRefRules = `-- name: CountOrgRefRules :one
+SELECT count(*) FROM git.ref_rules WHERE org_id = $1 AND repository_id IS NULL
+`
+
+// How many rules the Organization has of its own. The maker of one holds LockOrgRefRules.
+func (q *Queries) CountOrgRefRules(ctx context.Context, orgID uuid.UUID) (int64, error) {
+	row := q.db.QueryRow(ctx, countOrgRefRules, orgID)
+	var count int64
+	err := row.Scan(&count)
+	return count, err
+}
+
+const countRefRules = `-- name: CountRefRules :one
+SELECT count(*) FROM git.ref_rules WHERE org_id = $1 AND repository_id = $2::uuid
+`
+
+type CountRefRulesParams struct {
+	OrgID        uuid.UUID
+	RepositoryID uuid.UUID
+}
+
+// How many rules a repository has. The maker of one holds the lock of the repository's row, so two do not both pass the bound.
+func (q *Queries) CountRefRules(ctx context.Context, arg CountRefRulesParams) (int64, error) {
+	row := q.db.QueryRow(ctx, countRefRules, arg.OrgID, arg.RepositoryID)
+	var count int64
+	err := row.Scan(&count)
+	return count, err
+}
+
 const createRefRule = `-- name: CreateRefRule :one
 INSERT INTO git.ref_rules (org_id, id, repository_id, pattern, allow_delete, allow_force, allow_direct, allow_create, creator_ids, bypass_ids, bypass_reason, is_default, created_at, made_by,
     approval_asks, required_approvals, required_checks)
@@ -103,20 +132,74 @@ func (q *Queries) DeleteRefRule(ctx context.Context, arg DeleteRefRuleParams) (i
 	return result.RowsAffected(), nil
 }
 
-const listRefRules = `-- name: ListRefRules :many
+const listOrgRefRules = `-- name: ListOrgRefRules :many
 SELECT org_id, id, repository_id, pattern, allow_delete, allow_force, allow_direct, allow_create, creator_ids, bypass_ids, bypass_reason, is_default, created_at, made_by, approval_asks, required_approvals, required_checks FROM git.ref_rules
-WHERE org_id = $1 AND repository_id IS NOT DISTINCT FROM $2::uuid AND id > $3::uuid
+WHERE org_id = $1 AND repository_id IS NULL AND id > $2::uuid
+ORDER BY id LIMIT $3
+`
+
+type ListOrgRefRulesParams struct {
+	OrgID uuid.UUID
+	After uuid.UUID
+	Size  int32
+}
+
+// The rules of the Organization, in the order of their ids, after a cursor.
+func (q *Queries) ListOrgRefRules(ctx context.Context, arg ListOrgRefRulesParams) ([]GitRefRule, error) {
+	rows, err := q.db.Query(ctx, listOrgRefRules, arg.OrgID, arg.After, arg.Size)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []GitRefRule{}
+	for rows.Next() {
+		var i GitRefRule
+		if err := rows.Scan(
+			&i.OrgID,
+			&i.ID,
+			&i.RepositoryID,
+			&i.Pattern,
+			&i.AllowDelete,
+			&i.AllowForce,
+			&i.AllowDirect,
+			&i.AllowCreate,
+			&i.CreatorIds,
+			&i.BypassIds,
+			&i.BypassReason,
+			&i.IsDefault,
+			&i.CreatedAt,
+			&i.MadeBy,
+			&i.ApprovalAsks,
+			&i.RequiredApprovals,
+			&i.RequiredChecks,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listRefRules = `-- name: ListRefRules :many
+
+SELECT org_id, id, repository_id, pattern, allow_delete, allow_force, allow_direct, allow_create, creator_ids, bypass_ids, bypass_reason, is_default, created_at, made_by, approval_asks, required_approvals, required_checks FROM git.ref_rules
+WHERE org_id = $1 AND repository_id = $2::uuid AND id > $3::uuid
 ORDER BY id LIMIT $4
 `
 
 type ListRefRulesParams struct {
 	OrgID        uuid.UUID
-	RepositoryID *uuid.UUID
+	RepositoryID uuid.UUID
 	After        uuid.UUID
 	Size         int32
 }
 
-// The rules of the Organization (repository none) or of one repository, in the order of their ids, after a cursor.
+// A place is the Organization (no repository) or one repository. PostgreSQL walks no index for IS NOT DISTINCT FROM, so the two
+// places are read by two statements, each with the index of the patterns of its place.
+// The rules of one repository, in the order of their ids, after a cursor.
 func (q *Queries) ListRefRules(ctx context.Context, arg ListRefRulesParams) ([]GitRefRule, error) {
 	rows, err := q.db.Query(ctx, listRefRules,
 		arg.OrgID,
@@ -170,23 +253,6 @@ func (q *Queries) LockOrgRefRules(ctx context.Context, key string) error {
 	return err
 }
 
-const lockRefRules = `-- name: LockRefRules :one
-SELECT count(*) FROM git.ref_rules WHERE org_id = $1 AND repository_id IS NOT DISTINCT FROM $2::uuid
-`
-
-type LockRefRulesParams struct {
-	OrgID        uuid.UUID
-	RepositoryID *uuid.UUID
-}
-
-// The count of the rules of a place, taken with a lock on the repository's row (or none for the Organization's) so two makers do not both pass the bound.
-func (q *Queries) LockRefRules(ctx context.Context, arg LockRefRulesParams) (int64, error) {
-	row := q.db.QueryRow(ctx, lockRefRules, arg.OrgID, arg.RepositoryID)
-	var count int64
-	err := row.Scan(&count)
-	return count, err
-}
-
 const refRuleByID = `-- name: RefRuleByID :one
 SELECT org_id, id, repository_id, pattern, allow_delete, allow_force, allow_direct, allow_create, creator_ids, bypass_ids, bypass_reason, is_default, created_at, made_by, approval_asks, required_approvals, required_checks FROM git.ref_rules
 WHERE org_id = $1 AND id = $2 AND repository_id IS NOT DISTINCT FROM $3::uuid
@@ -225,21 +291,22 @@ func (q *Queries) RefRuleByID(ctx context.Context, arg RefRuleByIDParams) (GitRe
 }
 
 const refRulesOf = `-- name: RefRulesOf :many
-SELECT org_id, id, repository_id, pattern, allow_delete, allow_force, allow_direct, allow_create, creator_ids, bypass_ids, bypass_reason, is_default, created_at, made_by, approval_asks, required_approvals, required_checks FROM git.ref_rules
-WHERE org_id = $1 AND (repository_id IS NULL OR repository_id = $2::uuid)
+SELECT o.org_id, o.id, o.repository_id, o.pattern, o.allow_delete, o.allow_force, o.allow_direct, o.allow_create, o.creator_ids, o.bypass_ids, o.bypass_reason, o.is_default, o.created_at, o.made_by, o.approval_asks, o.required_approvals, o.required_checks FROM git.ref_rules o WHERE o.org_id = $2 AND o.repository_id IS NULL
+UNION ALL
+SELECT r.org_id, r.id, r.repository_id, r.pattern, r.allow_delete, r.allow_force, r.allow_direct, r.allow_create, r.creator_ids, r.bypass_ids, r.bypass_reason, r.is_default, r.created_at, r.made_by, r.approval_asks, r.required_approvals, r.required_checks FROM git.ref_rules r WHERE r.org_id = $2 AND r.repository_id = $3::uuid
 ORDER BY repository_id NULLS FIRST, pattern
-LIMIT $3
+LIMIT $1
 `
 
 type RefRulesOfParams struct {
+	Cap          int32
 	OrgID        uuid.UUID
 	RepositoryID uuid.UUID
-	Cap          int32
 }
 
 // Every rule that can cover a ref of a repository: the Organization's and the repository's own.
 func (q *Queries) RefRulesOf(ctx context.Context, arg RefRulesOfParams) ([]GitRefRule, error) {
-	rows, err := q.db.Query(ctx, refRulesOf, arg.OrgID, arg.RepositoryID, arg.Cap)
+	rows, err := q.db.Query(ctx, refRulesOf, arg.Cap, arg.OrgID, arg.RepositoryID)
 	if err != nil {
 		return nil, err
 	}

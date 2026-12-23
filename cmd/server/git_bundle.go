@@ -27,6 +27,8 @@ type bundleArgs struct {
 	// dir is the absolute directory the schedule writes into; empty leaves the schedule off.
 	dir   string
 	every time.Duration
+	// timeout is the longest one repository may take to bundle; 0 is role.DefaultBundleTimeout.
+	timeout time.Duration
 	// link is made by serve, so the probe port, made before the transport, can be told of the schedule.
 	link *bundleLink
 }
@@ -34,6 +36,7 @@ type bundleArgs struct {
 func (b *bundleArgs) register(fs *flag.FlagSet) {
 	fs.StringVar(&b.dir, "git-bundle-dir", "", "the absolute directory the Git repositories are copied into as verified bundles with a manifest, for backups; empty leaves it off")
 	fs.DurationVar(&b.every, "git-bundle-every", defaultBundleEvery, "the time between two runs of the bundle schedule (at least a minute); used with -git-bundle-dir")
+	fs.DurationVar(&b.timeout, "git-bundle-timeout", role.DefaultBundleTimeout, "the longest one repository may take to be bundled and checked (from a minute to 24h); one that takes longer keeps its earlier bundle and is counted as failed")
 }
 
 // validate refuses a schedule with no transport, a relative directory or too short an interval.
@@ -46,6 +49,9 @@ func (b bundleArgs) validate(listen string) error {
 	}
 	if !filepath.IsAbs(b.dir) || b.every < role.MinBundleEvery {
 		return fmt.Errorf("server: -git-bundle-dir is an absolute path and -git-bundle-every at least %s", role.MinBundleEvery)
+	}
+	if b.timeout != 0 && (b.timeout < time.Minute || b.timeout > role.MaxBundleTimeout) {
+		return fmt.Errorf("server: -git-bundle-timeout is from a minute to %s, not %s", role.MaxBundleTimeout, b.timeout)
 	}
 	return nil
 }

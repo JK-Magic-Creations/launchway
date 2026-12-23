@@ -158,6 +158,21 @@ func (q *Queries) DisableMirror(ctx context.Context, arg DisableMirrorParams) (i
 	return result.RowsAffected(), nil
 }
 
+const dropMirrorSchedule = `-- name: DropMirrorSchedule :exec
+DELETE FROM git.push_mirror_schedules WHERE org_id = $1 AND id = $2
+`
+
+type DropMirrorScheduleParams struct {
+	OrgID uuid.UUID
+	ID    uuid.UUID
+}
+
+// A mirror with no interval, or disabled, has no moment to come.
+func (q *Queries) DropMirrorSchedule(ctx context.Context, arg DropMirrorScheduleParams) error {
+	_, err := q.db.Exec(ctx, dropMirrorSchedule, arg.OrgID, arg.ID)
+	return err
+}
+
 const listMirrors = `-- name: ListMirrors :many
 SELECT org_id, id, repository_id, target_url, credential_store, credential_key, prune_mode, pool_id, interval_ms, refs_filter, is_enabled, allow_internal, created_at FROM git.push_mirrors WHERE org_id = $1 AND repository_id = $2 AND id > $3::uuid ORDER BY id LIMIT $4
 `
@@ -629,6 +644,23 @@ func (q *Queries) MirrorRest(ctx context.Context, arg MirrorRestParams) (GitPush
 	return i, err
 }
 
+const mirrorSchedule = `-- name: MirrorSchedule :one
+SELECT due_at FROM git.push_mirror_schedules WHERE org_id = $1 AND id = $2
+`
+
+type MirrorScheduleParams struct {
+	OrgID uuid.UUID
+	ID    uuid.UUID
+}
+
+// When the interval of a mirror is next due.
+func (q *Queries) MirrorSchedule(ctx context.Context, arg MirrorScheduleParams) (time.Time, error) {
+	row := q.db.QueryRow(ctx, mirrorSchedule, arg.OrgID, arg.ID)
+	var due_at time.Time
+	err := row.Scan(&due_at)
+	return due_at, err
+}
+
 const mirrorState = `-- name: MirrorState :one
 SELECT org_id, id, state, due_gen, queued_gen, item_id, attempts, next_due_at, last_success_at, last_result FROM git.push_mirror_states WHERE org_id = $1 AND id = $2
 `
@@ -728,6 +760,24 @@ func (q *Queries) QueueMirror(ctx context.Context, arg QueueMirrorParams) (GitPu
 		&i.LastResult,
 	)
 	return i, err
+}
+
+const setMirrorSchedule = `-- name: SetMirrorSchedule :exec
+INSERT INTO git.push_mirror_schedules (org_id, id, due_at)
+VALUES ($1, $2, $3::timestamptz)
+ON CONFLICT (org_id, id) DO UPDATE SET due_at = excluded.due_at
+`
+
+type SetMirrorScheduleParams struct {
+	OrgID uuid.UUID
+	ID    uuid.UUID
+	DueAt time.Time
+}
+
+// The one moment the interval of a mirror is next due.
+func (q *Queries) SetMirrorSchedule(ctx context.Context, arg SetMirrorScheduleParams) error {
+	_, err := q.db.Exec(ctx, setMirrorSchedule, arg.OrgID, arg.ID, arg.DueAt)
+	return err
 }
 
 const updateMirror = `-- name: UpdateMirror :one

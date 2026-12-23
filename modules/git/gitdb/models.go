@@ -441,6 +441,16 @@ type GitPushMirror struct {
 	CreatedAt time.Time
 }
 
+// class=operational; about=when the interval of each push mirror that has one is next due
+type GitPushMirrorSchedule struct {
+	// class=operational
+	OrgID uuid.UUID
+	// class=operational
+	ID uuid.UUID
+	// class=operational; note=when the job of the interval is next due
+	DueAt time.Time
+}
+
 // class=operational; about=the state of the copying of each push mirror
 type GitPushMirrorState struct {
 	// class=operational
