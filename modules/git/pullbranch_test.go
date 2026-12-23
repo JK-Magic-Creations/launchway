@@ -112,7 +112,7 @@ func TestTheRevisionsOfAPushAreWrittenWithNoJoinOfTheirLists(t *testing.T) {
 	p := testlib.ExplainGenericBound(t, w.appURL, org, "modules/git/gitdb", "insertPendingPullRevisions",
 		"'"+org+"'::uuid", list("uuid", func(int) string { return uuid.NewString() }), "'"+w.repo.ID.String()+"'::uuid", list("uuid", same(pull.String())),
 		list("int", func(i int) string { return strconv.Itoa(i + 2) }), list("text", same(hex("1"))), list("text", same(hex("2"))), list("text", same("source")),
-		"'person'", "'"+uuid.NewString()+"'::uuid", "now()")
+		"'person'", "'"+uuid.NewString()+"'::uuid", "'person'", "'"+uuid.NewString()+"'::uuid", "now()")
 	if p.Joins != 0 {
 		t.Errorf("the statement that writes %d revisions joins its lists %d times, want no join", many, p.Joins)
 	}

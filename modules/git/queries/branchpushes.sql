@@ -1,8 +1,9 @@
 -- name: RecordBranchPush :exec
 -- Who pushed a branch last and what they left it at. A push of the same Organization that is recorded waits for the one before it, at the counter of
--- pushes, so two never wait for each other here.
+-- pushes, so two never wait for each other here. Nothing is kept for a repository that is gone.
 INSERT INTO git.branch_pushes (org_id, id, repository_id, branch, commit, actor_kind, actor, pushed_at)
-VALUES (@org_id, @id, @repository_id, @branch, @commit, @actor_kind, @actor, @now::timestamptz)
+SELECT r.org_id, @id::uuid, r.id, @branch::text, @commit::text, @actor_kind::text, @actor::uuid, @now::timestamptz
+FROM git.repositories r WHERE r.org_id = @org_id AND r.id = @repository_id
 ON CONFLICT (org_id, repository_id, branch) DO UPDATE SET commit = excluded.commit, actor_kind = excluded.actor_kind, actor = excluded.actor, pushed_at = excluded.pushed_at;
 
 -- name: ForgetBranchPush :exec

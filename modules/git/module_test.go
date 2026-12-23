@@ -160,13 +160,13 @@ func tunePullParams(params any) bool {
 		p.BodySealed = crypttest.Envelope()
 	case *gitdb.InsertPullRevisionParams:
 		p.RepositoryID, p.PullRequestID, p.Seq = anchorRepo(p.OrgID), anchorPull(p.OrgID), 9000
-		p.Head, p.Base, p.ActorKind = sha, sha, "person"
+		p.Head, p.Base, p.ActorKind, p.PusherKind = sha, sha, "person", ptr("person")
 	case *gitdb.TakePullNumberParams:
 		p.RepositoryID = anchorRepo(p.OrgID)
 	case *gitdb.InsertPendingPullRevisionsParams:
 		p.RepositoryID, p.ActorKind, p.Actor = anchorRepo(p.OrgID), "person", uuid.New()
 		p.Ids, p.PullRequestIds, p.Seqs = []uuid.UUID{uuid.New()}, []uuid.UUID{anchorPull(p.OrgID)}, []int32{pendingSeq + 1}
-		p.Heads, p.Bases, p.Sides = []string{sha}, []string{sha}, []string{"source"}
+		p.Heads, p.Bases, p.Sides, p.PusherKind = []string{sha}, []string{sha}, []string{"source"}, ptr("person")
 	case *gitdb.ClaimPendingPullRevisionsParams:
 		p.RepositoryID, p.PageSize, p.LeaseBefore, p.Now = anchorRepo(p.OrgID), 50, claimTime.Add(time.Hour), claimTime.Add(2*time.Hour)
 	case *gitdb.SettlePullRevisionParams:

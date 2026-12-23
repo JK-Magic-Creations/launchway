@@ -143,7 +143,15 @@ A module that needs to know whether a thing of another module exists, such as th
 
 The needs of modules form no cycle, so a module that is needed cannot subscribe to a signal of one that needs it. When it has to keep something the other did, such as the result of a run on a commit, it declares a report (`Manifest.Reports`, named with the module's name and a dot) and binds the function that takes it (`Kit.Report`); a module that lists it in `Needs` sends one (`Kit.Reports().Send`). A server whose module declares a report and binds no function does not start, and a module that does not need the taker is refused.
 
-The function runs at once, for the sender's Organization, and writes the taker's own tables. It is lent the sender's transaction for that one call, with a time limit, and is not given the sender's unit, in whose name it could record, queue and signal. When it answers an error, nothing it wrote is kept. What it writes and what the sender did exist together or not at all, so nobody reads one without the other, and there is no queue between them. The price is that an error of the function fails the sender's unit: the function writes little, takes no lock but on its own rows, and answers no error for a report about a thing that is gone. The entry of the ledger is the sender's. The body is JSON of at most 4 KiB, of a type that belongs to the taker: the kernel carries it and does not read it, the taker refuses a field it does not know, and a contract test that both modules run holds the two sides together. Use a signal when the change may follow a moment later, a lookup to ask, and a report when the taker has to be right in the same transaction.
+The function runs at once, for the sender's Organization, and writes the taker's own tables. It is lent the sender's transaction for that one call, with a time limit, and is not given the sender's unit, in whose name it could record, queue and signal. When it answers an error, nothing it wrote is kept. What it writes and what the sender did exist together or not at all, so nobody reads one without the other, and there is no queue between them. The price is that an error of the function fails the sender's unit: the function writes little, takes no lock but on its own rows, and answers no error for a report about a thing that is gone. The entry of the ledger is the sender's. The body is JSON of at most 4 KiB, of a type that belongs to the taker: the kernel carries it and does not read it, the taker refuses a field it does not know, and a contract test that both modules run holds the two sides together.
+
+Which of the three to take:
+
+| The module | Takes | Because |
+|---|---|---|
+| needs an answer from a module it needs | a lookup | it asks in its own unit and changes nothing there |
+| did something that others may follow a moment later | a signal | the change does not wait for them, and one that fails is tried again |
+| did something that a module it needs has to know before it decides | a report | a signal would come after the fact: a pull request could be merged before Git knows that its check runs again |
 
 ### Hooks on Projects
 
