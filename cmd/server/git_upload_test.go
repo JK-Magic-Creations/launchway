@@ -29,7 +29,7 @@ func upload(ctx context.Context, w *gitTokenWorld, query, digest string, body io
 	req.Header.Set("X-Content-SHA256", digest)
 	// The body is sent only when the server asks for it, so a byte the client has sent says the server has taken the upload.
 	req.Header.Set("Expect", "100-continue")
-	res, err := (&http.Client{Transport: &http.Transport{ExpectContinueTimeout: time.Minute, DisableKeepAlives: true}}).Do(req)
+	res, err := (&http.Transport{ExpectContinueTimeout: time.Minute, DisableKeepAlives: true}).RoundTrip(req)
 	if err != nil {
 		return 0, "", err
 	}

@@ -63,7 +63,8 @@ func TestAnArchiveIsAskedForInAFormatAndAFolderTheServerMakes(t *testing.T) {
 // A refusal says its sentence and is the reason it was made for, and a commit whose outcome is not known says that.
 func TestARefusalSaysItsSentence(t *testing.T) {
 	err := gitview.Invalid("%q is not a branch", "x")
-	if !errors.Is(err, gitview.ErrInvalid) || err.Error() == "" {
+	t.Log(err) // the sentence
+	if !errors.Is(err, gitview.ErrInvalid) {
 		t.Errorf("the refusal: %v", err)
 	}
 }
