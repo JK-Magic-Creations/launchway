@@ -3,6 +3,7 @@ package role
 import (
 	"context"
 	"errors"
+	"log/slog"
 	"slices"
 	"strings"
 	"testing"
@@ -131,6 +132,13 @@ func TestAMergeBaseThatWasNotToldIsAnError(t *testing.T) {
 	}
 }
 
+// logged is the line of a log that an error is written to.
+func logged(err error) string {
+	var line strings.Builder
+	slog.New(slog.NewTextHandler(&line, nil)).Error("a read failed", "error", err)
+	return line.String()
+}
+
 // A Git that could not be started or was killed did not say that a ref or a commit is missing: a reader that takes a missing one for deleted must
 // be told of the failure.
 func TestAGitThatDidNotEndByItselfIsNoMissingCommit(t *testing.T) {
@@ -138,17 +146,22 @@ func TestAGitThatDidNotEndByItselfIsNoMissingCommit(t *testing.T) {
 	_, _, third := hs.standard()
 	inner := hs.h.srv.storage.git.runner
 	for _, c := range []struct{ rev, command string }{{"refs/tags/v1", "for-each-ref"}, {"refs/tags/v2", "rev-parse"}, {third, "rev-parse"}} {
-		for failure, absent := range map[error]bool{errors.New("fork: resource temporarily unavailable"): false, exited(-1): false, exited(128): true} {
+		for _, f := range []struct {
+			failure error
+			absent  bool
+			says    string // of a Git that did not end by itself, the log says why
+		}{
+			{errors.New("fork: resource temporarily unavailable"), false, "fork: resource temporarily unavailable"},
+			{exited(-1), false, "the process ended with a status"}, {exited(128), true, ""},
+		} {
 			hs.h.srv.storage.git.runner = runnerFunc(func(ctx context.Context, p Process) error {
 				if slices.Contains(p.Args, c.command) {
-					return failure
+					return f.failure
 				}
 				return inner.Run(ctx, p)
 			})
-			if _, err := hs.h.srv.Commits(t.Context(), hs.caller, gitview.CommitQuery{Rev: c.rev, Limit: 1}); err == nil || errors.Is(err, gitview.ErrNotFound) != absent || errors.Is(err, gitview.ErrUnreachable) == absent || errors.Is(err, gitview.ErrNotReady) == absent {
-				t.Errorf("%s when %s fails with %v: %v, want not found: %v", c.rev, c.command, failure, err, absent)
-			} else if !absent && !strings.Contains(err.Error(), failure.Error()) {
-				t.Errorf("%s when %s fails with %v: the error does not say why: %v", c.rev, c.command, failure, err)
+			if _, err := hs.h.srv.Commits(t.Context(), hs.caller, gitview.CommitQuery{Rev: c.rev, Limit: 1}); err == nil || errors.Is(err, gitview.ErrNotFound) != f.absent || errors.Is(err, gitview.ErrUnreachable) == f.absent || errors.Is(err, gitview.ErrNotReady) == f.absent || !strings.Contains(logged(err), f.says) {
+				t.Errorf("%s when %s fails with %v: %v, want not found: %v, and a log that says %q", c.rev, c.command, f.failure, err, f.absent, f.says)
 			}
 		}
 	}

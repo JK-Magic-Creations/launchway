@@ -105,8 +105,9 @@ func failedLine(log string) string {
 	return ""
 }
 
-// The server that asks is told that Git did not answer and not why, so the Git server says it: at Warn, with what became of Git.
-func TestAKilledGitIsInTheLogOfTheGitServerAndNotInItsAnswer(t *testing.T) {
+// mortalServer is a Git server with one empty repository, whose reader is who.
+func mortalServer(t *testing.T) (srv *role.Server, runner *mortalGit, who gitview.Caller) {
+	t.Helper()
 	binary, root, runner := testlib.NeedTool(t, "git"), filepath.Join(t.TempDir(), "storage"), &mortalGit{}
 	if err := os.Mkdir(root, 0o700); err != nil {
 		t.Fatal(err)
@@ -115,14 +116,20 @@ func TestAKilledGitIsInTheLogOfTheGitServerAndNotInItsAnswer(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	who := gitview.Caller{Key: "k", Organization: uuid.New(), Repository: uuid.New()}
+	who = gitview.Caller{Key: "k", Organization: uuid.New(), Repository: uuid.New()}
 	if err = storage.Create(t.Context(), who.Organization, who.Repository, "trunk"); err != nil {
 		t.Fatal(err)
 	}
-	srv, err := role.NewServer(role.Config{Storage: storage, Authorizer: noDoor{}, Clock: clock.NewFake(time.Unix(1_800_000_000, 0)), Context: t.Context()})
+	srv, err = role.NewServer(role.Config{Storage: storage, Authorizer: noDoor{}, Clock: clock.NewFake(time.Unix(1_800_000_000, 0)), Context: t.Context()})
 	if err != nil {
 		t.Fatal(err)
 	}
+	return srv, runner, who
+}
+
+// The server that asks is told that Git did not answer and not why, so the Git server says it: at Warn, with what became of Git.
+func TestAKilledGitIsInTheLogOfTheGitServerAndNotInItsAnswer(t *testing.T) {
+	srv, runner, who := mortalServer(t)
 	c, log, wire := logged(t, srv)
 	runner.dying.Store(true)
 	for name, ask := range map[string]func() error{
@@ -135,9 +142,10 @@ func TestAKilledGitIsInTheLogOfTheGitServerAndNotInItsAnswer(t *testing.T) {
 			return aerr
 		},
 	} {
-		got := ask()
-		if !errors.Is(got, gitview.ErrNotReady) || strings.Contains(got.Error(), "killed") {
-			t.Errorf("%s: the server that asked has %v", name, got)
+		got, asker := ask(), &written{}
+		slog.New(slog.NewTextHandler(asker, nil)).Error("a call failed", "error", got)
+		if line := asker.take(); !errors.Is(got, gitview.ErrNotReady) || !strings.Contains(line, "not_ready") || strings.Contains(line, "killed") {
+			t.Errorf("%s: the server that asked logs %q", name, line)
 		}
 		if line := failedLine(log.take()); !strings.Contains(line, "level=WARN") || !strings.Contains(line, "signal: killed") || !strings.Contains(line, "operation="+name) ||
 			!strings.Contains(line, who.Repository.String()) {
