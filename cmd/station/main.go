@@ -41,6 +41,12 @@ func run(args []string, stdin io.Reader, stdout, stderr io.Writer, clk clock.Clo
 	case "netguard":
 		// What a holder container runs, started by the Station itself (--block-metadata); not for people.
 		return netguard(stdout, stderr)
+	case "sandbox-map":
+		// What a container of the Station's own image runs before a step may install packages; not for people.
+		return sandboxMap(stdout, stderr)
+	case "sandbox-own":
+		// The same, to give a step's workspace back after it; not for people.
+		return sandboxOwn(stderr)
 	case "rotate-key":
 		return rotateKey(args[1:], stderr, clk)
 	case "version":
