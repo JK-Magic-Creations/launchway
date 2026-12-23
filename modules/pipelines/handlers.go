@@ -464,7 +464,7 @@ func besides(call *api.OrgCall) Proof {
 		if fresh(call)() == nil {
 			return nil
 		}
-		return api.NewError("step_up_required", "This brings the pipeline to a secret, by a credential it names or by the grants of a repository, so it needs a passkey of the last five minutes; a token and a sign-in through an identity provider are not enough. If you have no passkey yet, add one first. Or leave the credential, or the link to the repository, out: a person adds it afterwards.")
+		return api.NewError("step_up_required", "This brings the pipeline to a secret, by a credential it names, by another file the credential would read or by the grants of a repository, so it needs a passkey of the last five minutes; a token and a sign-in through an identity provider are not enough. If you have no passkey yet, add one first. Or leave the credential, or the link to the repository, out: a person adds it afterwards.")
 	}
 }
 

@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"errors"
+	"fmt"
 	"strings"
 	"testing"
 
@@ -128,6 +129,32 @@ func TestAFileWithAMistakeIsShownWithItsProblems(t *testing.T) {
 	}
 	if checked, cerr := got.Checked(t.Context()); cerr != nil || checked.Valid || len(checked.Problems) == 0 {
 		t.Errorf("its check: %+v, %v", checked, cerr)
+	}
+}
+
+// A path that leads to some other file does not bring its text to everybody who may see the pipeline: only what has steps is kept.
+func TestAFileThatIsNoPipelineFileIsNotKept(t *testing.T) {
+	w := newFlightWorld(t)
+	w.pipeline(t, w.a, "payments")
+	for what, text := range map[string]string{
+		"the settings of a program": "DB_HOST=db.example.com\nDB_NAME=shop\n", "another YAML file": "database:\n  host: db.example.com\n  footsteps: 3\n", "an empty file": "",
+	} {
+		f := w.readAt(t, "payments", "", reads(text))
+		got, err := w.fileOf(t, w.a, "payments", "", f.Number)
+		if f.Status != flight.Failed || f.FileID != uuid.Nil || !errors.Is(err, pipelines.ErrNoFile) || got.Text != "" {
+			t.Errorf("%s: the Flight %s with the file %v, shown %q, %v", what, f.Status, f.FileID, got.Text, err)
+		}
+		if said := fmt.Sprint(f.Problems, err); strings.Contains(said, "db.example.com") {
+			t.Errorf("%s: a value of the file is told: %s", what, said)
+		}
+	}
+	for what, text := range map[string]string{
+		"a mistake that is no YAML": "steps:\n  build: {image: 'x\n", "JSON": "{\"pipeline\": \"shop\",\n  \"steps\": {}}", "steps after others": "pipeline: shop\nsteps: []\n",
+	} {
+		f := w.readAt(t, "payments", "", reads(text))
+		if got, err := w.fileOf(t, w.a, "payments", "", f.Number); err != nil || got.Text != text {
+			t.Errorf("%s: shown %q, %v", what, got.Text, err)
+		}
 	}
 }
 

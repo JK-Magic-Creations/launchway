@@ -38,12 +38,14 @@ FOR UPDATE;
 -- name: LockOlderPushes :many
 -- The open Flights of the same pipeline and branch that a push before the one of the Flight given started, locked, oldest first, at most most of
 -- them. One that was canceled and is stopping is left out.
-SELECT o.* FROM pipelines.flights f
-JOIN pipelines.flights o ON o.org_id = f.org_id AND o.pipeline_id = f.pipeline_id AND o.ref = f.ref AND o.trigger_push_order < f.trigger_push_order
-WHERE f.org_id = @org_id AND f.id = @id AND o.trigger_ref_kind = 'branch' AND o.status IN ('queued', 'running') AND NOT o.is_cancel_requested
+SELECT * FROM pipelines.flights o
+WHERE o.org_id = @org_id AND o.status IN ('queued', 'running') AND NOT o.is_cancel_requested AND o.id IN (
+    SELECT b.id FROM pipelines.flights f
+    JOIN pipelines.flights b ON b.org_id = f.org_id AND b.pipeline_id = f.pipeline_id AND b.ref = f.ref AND b.trigger_push_order < f.trigger_push_order
+    WHERE f.org_id = @org_id AND f.id = @id AND b.trigger_ref_kind = 'branch' AND b.status IN ('queued', 'running'))
 ORDER BY o.trigger_push_order
 LIMIT @most::int
-FOR UPDATE OF o;
+FOR UPDATE;
 
 -- name: HasOpenOlderPush :one
 -- Whether a step of a Flight of a push to a branch before the push of the number order may still run: the Flight has not ended, one that is
