@@ -13,7 +13,6 @@ import (
 
 	"github.com/jk-magic-creations/launchway-kernel/internal/testlib/actortest"
 	"github.com/jk-magic-creations/launchway-kernel/internal/testlib/stationsfix"
-	"github.com/jk-magic-creations/launchway-kernel/kernel/access"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/work"
 	"github.com/jk-magic-creations/launchway-kernel/modules/pipelines"
 	"github.com/jk-magic-creations/launchway-kernel/modules/pipelines/flight"
@@ -55,12 +54,12 @@ func (w *cloudWorld) planFor(t *testing.T, name, src string, change func(p pipel
 func (w *cloudWorld) serves(t *testing.T, p pipelines.Pipeline) { w.fix.Serves(t, w.cloud, listing(p)) }
 
 // listing is a pool's list of the one pipeline, as it reads now.
-func listing(p pipelines.Pipeline) access.PoolServes {
-	seen := access.PoolPipeline{ID: p.ID, RepositoryURL: p.RepositoryURL, DefinitionPath: p.DefinitionPath, DefaultBranch: p.DefaultBranch}
+func listing(p pipelines.Pipeline) stationsfix.PoolServes {
+	seen := stationsfix.PoolPipeline{ID: p.ID, RepositoryURL: p.RepositoryURL, DefinitionPath: p.DefinitionPath, DefaultBranch: p.DefaultBranch}
 	if p.RepositoryID != uuid.Nil {
 		seen.RepositoryID = &p.RepositoryID
 	}
-	return access.PoolServes{Pipelines: []access.PoolPipeline{seen}}
+	return stationsfix.PoolServes{Pipelines: []stationsfix.PoolPipeline{seen}}
 }
 
 // as runs fn in a unit of the first Organization, acting as the Station.
@@ -142,12 +141,12 @@ func TestAFileCannotReachAPoolThatDoesNotServeItsPipeline(t *testing.T) {
 	for name, c := range map[string]struct {
 		src    string
 		events []string
-		serves func(p pipelines.Pipeline) access.PoolServes
+		serves func(p pipelines.Pipeline) stationsfix.PoolServes
 		says   string
 	}{
 		"a pool that lists nothing": {twoPools, nil, nil, "does not serve this pipeline"},
-		"a pool that lists another": {twoPools, nil, func(pipelines.Pipeline) access.PoolServes {
-			return access.PoolServes{Repositories: []uuid.UUID{uuid.New()}}
+		"a pool that lists another": {twoPools, nil, func(pipelines.Pipeline) stationsfix.PoolServes {
+			return stationsfix.PoolServes{Repositories: []uuid.UUID{uuid.New()}}
 		}, "does not serve this pipeline"},
 		"no such pool":           {head + "  train: {run: x, station: {pool: nowhere}}\n", nil, nil, `no pool of Stations named "nowhere"`},
 		"a pool for pushes only": {twoPools, []string{"push"}, listing, "manual"},
@@ -155,7 +154,7 @@ func TestAFileCannotReachAPoolThatDoesNotServeItsPipeline(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			w := newCloudWorld(t)
 			f, _ := w.planFor(t, "payments", c.src, func(p pipelines.Pipeline) {
-				var serves access.PoolServes
+				var serves stationsfix.PoolServes
 				if c.serves != nil {
 					serves = c.serves(p)
 				}
@@ -176,7 +175,7 @@ func TestAFileCannotReachAPoolThatDoesNotServeItsPipeline(t *testing.T) {
 func TestAPoolThatListsOthersStartsNoFlightOfItsOwnPipelines(t *testing.T) {
 	w := newCloudWorld(t)
 	w.pipeline(t, w.a, "payments")
-	w.fix.Serves(t, w.pool, access.PoolServes{Repositories: []uuid.UUID{uuid.New()}})
+	w.fix.Serves(t, w.pool, stationsfix.PoolServes{Repositories: []uuid.UUID{uuid.New()}})
 	_, err := w.start(t, w.a, "payments", "")
 	var refused *pipelines.Refusal
 	if !errors.Is(err, pipelines.ErrNoPool) || !errors.As(err, &refused) || !strings.Contains(refused.Detail, "does not serve this pipeline") {
@@ -191,7 +190,7 @@ func TestAPoolThatStopsServingIsGivenNoMoreSteps(t *testing.T) {
 		w := newCloudWorld(t)
 		f, _ := w.planFor(t, "payments", twoPools, func(p pipelines.Pipeline) { w.serves(t, p) })
 		build := w.take(t)
-		w.fix.Serves(t, w.cloud, access.PoolServes{})
+		w.fix.Serves(t, w.cloud, stationsfix.PoolServes{})
 		w.mustEnd(t, build, okResult(build))
 		w.nothingFor(t, w.gpu)
 		w.wantPoolRefusal(t, f.ID, "train")
@@ -202,7 +201,7 @@ func TestAPoolThatStopsServingIsGivenNoMoreSteps(t *testing.T) {
 		build := w.take(t)
 		w.mustEnd(t, build, okResult(build))
 		item, fence := w.fix.ClaimQueued(t, w.gpu)
-		w.fix.Serves(t, w.cloud, access.PoolServes{Repositories: []uuid.UUID{uuid.New()}})
+		w.fix.Serves(t, w.cloud, stationsfix.PoolServes{Repositories: []uuid.UUID{uuid.New()}})
 		var got pipelines.StepWork
 		if err := w.as(t, w.gpu, func(ctx context.Context, u *work.Unit) (err error) {
 			got, err = w.flights.HeldStep(ctx, u, item, fence)
@@ -358,9 +357,42 @@ func TestAChangeOfWhereThePipelineReadsFromEndsThePoolsListing(t *testing.T) {
 func TestAPoolWhoseLastListingIsRemovedStaysClosed(t *testing.T) {
 	w := newCloudWorld(t)
 	w.pipeline(t, w.a, "payments")
-	w.fix.Serves(t, w.pool, access.PoolServes{Repositories: []uuid.UUID{uuid.New()}})
-	w.fix.Serves(t, w.pool, access.PoolServes{})
+	w.fix.Serves(t, w.pool, stationsfix.PoolServes{Repositories: []uuid.UUID{uuid.New()}})
+	w.fix.Serves(t, w.pool, stationsfix.PoolServes{})
 	if _, err := w.start(t, w.a, "payments", ""); !errors.Is(err, pipelines.ErrNoPool) {
 		t.Fatalf("a start on a closed pool: %v", err)
+	}
+}
+
+// A pool that lists a repository is asked whether the pipeline's address is that repository's own, which only the Git server knows. A repeat
+// of a run while it does not answer goes by what the run recorded, that its steps were queued for that pool, and a Station is still given
+// nothing until the Git server has said so.
+func TestARunIsRepeatedOnItsPoolWhileGitDoesNotAnswer(t *testing.T) {
+	w := newCloudWorld(t)
+	repo := w.repository("payments")
+	w.linked0(t, "payments", repo)
+	w.fix.Serves(t, w.cloud, stationsfix.PoolServes{Repositories: []uuid.UUID{repo}})
+	f := w.mustStart(t, w.a, "payments", "")
+	item, fence := w.fix.ClaimQueued(t, w.station)
+	if _, err := w.report(t, item, readResult(fence, head+"  build: {run: make}\n  train: {run: make train, needs: build, station: {pool: cloud}}\n")); err != nil {
+		t.Fatal(err)
+	}
+	build := w.take(t)
+	w.mustEnd(t, build, okResult(build))
+	train := w.takeAs(t, w.gpu)
+	w.endAs(t, w.gpu, train, failResult(train, pipelines.CodeScriptExit))
+
+	w.repos.err = errors.New("no answer")
+	again := w.mustRerun(t, f.ID, pipelines.RerunSelection{Failed: true})
+	if s := w.stepsOf(t, again.ID); s["train"].Status != flight.StepQueued || s["train"].Pool != "cloud" {
+		t.Fatalf("the repeat: %+v", s)
+	}
+	queued, held := w.fix.ClaimQueued(t, w.gpu)
+	err := w.as(t, w.gpu, func(ctx context.Context, u *work.Unit) error {
+		_, err := w.flights.HeldStep(ctx, u, queued, held)
+		return err
+	})
+	if err == nil {
+		t.Error("a Station was given the step while nobody could say the pool takes it")
 	}
 }
