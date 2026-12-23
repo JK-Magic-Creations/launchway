@@ -11,6 +11,7 @@ import (
 
 	"github.com/jk-magic-creations/launchway-kernel/internal/testlib"
 	"github.com/jk-magic-creations/launchway-kernel/internal/testlib/actortest"
+	"github.com/jk-magic-creations/launchway-kernel/kernel/wait"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/work"
 	"github.com/jk-magic-creations/launchway-kernel/modules/pipelines"
 	"github.com/jk-magic-creations/launchway-kernel/modules/pipelines/flight"
@@ -24,21 +25,14 @@ var errUndone = errors.New("undone on purpose")
 func (w *flightWorld) lockRow(t *testing.T, id uuid.UUID) (letGo func()) {
 	t.Helper()
 	has, free, ended := make(chan struct{}), make(chan struct{}), make(chan error, 1)
-	go func() {
-		ended <- w.do(t, w.a, false, func(ctx context.Context, u *work.Unit) error {
-			if _, err := pipelinesdb.New(u.Tx()).LockFlight(ctx, pipelinesdb.LockFlightParams{OrgID: u.Organization(), ID: id}); err != nil {
-				return err
-			}
-			close(has)
-			<-free
-			return errUndone
-		})
-	}()
+	go func() { ended <- w.keepRow(t, id, has, free) }()
+	waited, stop := context.WithTimeout(t.Context(), 20*time.Second)
+	defer stop()
 	select {
 	case <-has:
 	case err := <-ended:
 		t.Fatalf("locking the Flight: %v", err)
-	case <-time.After(20 * time.Second):
+	case <-waited.Done():
 		t.Fatal("the row of the Flight is held by somebody else")
 	}
 	return func() {
@@ -49,11 +43,37 @@ func (w *flightWorld) lockRow(t *testing.T, id uuid.UUID) (letGo func()) {
 	}
 }
 
+// keepRow locks a Flight's row, says that it has it, and keeps it until free is closed.
+func (w *flightWorld) keepRow(t *testing.T, id uuid.UUID, has chan<- struct{}, free <-chan struct{}) error {
+	return w.do(t, w.a, false, func(ctx context.Context, u *work.Unit) error {
+		if _, err := pipelinesdb.New(u.Tx()).LockFlight(ctx, pipelinesdb.LockFlightParams{OrgID: u.Organization(), ID: id}); err != nil {
+			return err
+		}
+		close(has)
+		<-free
+		return errUndone
+	})
+}
+
+// lockOlder locks the Flights that a Flight would replace, and gives them in the order in which they came.
+func (w *flightWorld) lockOlder(t *testing.T, id uuid.UUID) (got []uuid.UUID, err error) {
+	err = w.do(t, w.a, false, func(ctx context.Context, u *work.Unit) error {
+		rows, err := pipelinesdb.New(u.Tx()).LockOlderPushes(ctx, pipelinesdb.LockOlderPushesParams{OrgID: u.Organization(), ID: id, Most: 10})
+		for _, r := range rows {
+			got = append(got, r.ID)
+		}
+		return errors.Join(err, errUndone)
+	})
+	return got, err
+}
+
 // waitForLocks waits until a number of sessions is held up by a lock.
 func waitForLocks(t *testing.T, watch *testlib.Watcher, want int) {
 	t.Helper()
-	for end := time.Now().Add(20 * time.Second); watch.LockWaiters(t.Context()) < want; time.Sleep(10 * time.Millisecond) {
-		if time.Now().After(end) {
+	waited, stop := context.WithTimeout(t.Context(), 20*time.Second)
+	defer stop()
+	for watch.LockWaiters(t.Context()) < want {
+		if err := wait.For(waited, "sessions held up by a lock", 10*time.Millisecond); err != nil {
 			t.Fatalf("%d sessions wait for a lock, want %d", watch.LockWaiters(t.Context()), want)
 		}
 	}
@@ -75,13 +95,9 @@ func TestTheOlderFlightsOfABranchAreLockedOldestFirst(t *testing.T) {
 	var got []uuid.UUID
 	ended := make(chan error, 1)
 	go func() {
-		ended <- w.do(t, w.a, false, func(ctx context.Context, u *work.Unit) error {
-			rows, err := pipelinesdb.New(u.Tx()).LockOlderPushes(ctx, pipelinesdb.LockOlderPushesParams{OrgID: u.Organization(), ID: newest.ID, Most: 10})
-			for _, r := range rows {
-				got = append(got, r.ID)
-			}
-			return errors.Join(err, errUndone)
-		})
+		locked, err := w.lockOlder(t, newest.ID)
+		got = locked
+		ended <- err
 	}()
 	waitForLocks(t, testlib.Watch(t, w.appURL), 1)
 	for _, id := range older[1:] {
@@ -113,7 +129,7 @@ func TestTwoPushesThatReplaceAtOnceCancelAndStartEachFlightOnce(t *testing.T) {
 	if len(due) != 4 {
 		t.Fatalf("%d jobs, want one of each of the two pushes, twice", len(due))
 	}
-	ended := w.atOnce(t, due, w.flights.Replace)
+	ended := w.atOnce(t, due)
 	waitForLocks(t, testlib.Watch(t, w.appURL), 2)
 	letGo()
 	for range due {
@@ -129,7 +145,7 @@ func TestTwoPushesThatReplaceAtOnceCancelAndStartEachFlightOnce(t *testing.T) {
 		w.mustEnd(t, h, stoppedResult(h))
 	}
 	starts := slices.Concat(w.queued.starts, w.queued.starts)
-	ended = w.atOnce(t, starts, w.flights.StartWaiting)
+	ended = w.atOnce(t, starts)
 	for range starts {
 		if err := <-ended; err != nil {
 			t.Errorf("a job that starts: %v", err)
@@ -153,13 +169,20 @@ func (w *flightWorld) replacedBy(t *testing.T, newest pipelines.Flight, ids ...u
 }
 
 // atOnce runs jobs at the same moment, each in a unit of its own, and gives how each ended.
-func (w *flightWorld) atOnce(t *testing.T, due []queuedJob, run func(context.Context, *work.Unit, []byte) error) <-chan error {
+func (w *flightWorld) atOnce(t *testing.T, due []queuedJob) <-chan error {
 	t.Helper()
 	ended := make(chan error, len(due))
 	for _, j := range due {
-		go func() {
-			ended <- w.units.Do(actortest.Job(t.Context(), j.kind, uuid.New()), w.a, false, func(ctx context.Context, u *work.Unit) error { return run(ctx, u, j.payload) })
-		}()
+		go func() { ended <- w.runJob(t, j) }()
 	}
 	return ended
+}
+
+// runJob runs one job that replaces older Flights, or starts one that waited for them.
+func (w *flightWorld) runJob(t *testing.T, j queuedJob) error {
+	run := w.flights.StartWaiting
+	if j.kind == pipelines.JobReplace {
+		run = w.flights.Replace
+	}
+	return w.units.Do(actortest.Job(t.Context(), j.kind, uuid.New()), w.a, false, func(ctx context.Context, u *work.Unit) error { return run(ctx, u, j.payload) })
 }
