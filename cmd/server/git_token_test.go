@@ -444,7 +444,7 @@ func TestAPrivateRepositoryAndAMissingOneAreAnsweredAlikeOverTheGitTransport(t *
 		want   int
 	}{
 		"no credential":                {"", http.StatusUnauthorized},
-		"a wrong token":                {"Bearer " + w.viewer.Text[:len(w.viewer.Text)-1] + "0", http.StatusUnauthorized},
+		"a wrong token":                {"Bearer " + otherLast(w.viewer.Text), http.StatusUnauthorized},
 		"another Organization's token": {"Bearer " + w.stranger.Text, http.StatusNotFound},
 	} {
 		privateStatus, privateBody := w.ask(t, "acme", "secret", c.header)
@@ -612,4 +612,13 @@ func TestAMirrorPushWithATokenIntoAnEmptyRepositoryKeepsEveryRefNamespace(t *tes
 			t.Errorf("after the mirror push %s is not in the repository:\n%s", ref, listed)
 		}
 	}
+}
+
+// otherLast is the text with its last character changed to one it does not end in.
+func otherLast(text string) string {
+	last := "0"
+	if strings.HasSuffix(text, last) {
+		last = "1"
+	}
+	return text[:len(text)-1] + last
 }
