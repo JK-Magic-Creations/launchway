@@ -1310,6 +1310,7 @@ spec:
             - "-git-root=/var/lib/launchway/git/root"
             - "-git-bundle-dir=/var/lib/launchway/git-bundles"
             - "-git-bundle-every=6h"
+            - "-git-bundle-timeout=6h"
             - "-git-binary=/usr/bin/git"
             - "-git-address-prefix=/git"
             - "-git-ssh-listen=0.0.0.0:2222"

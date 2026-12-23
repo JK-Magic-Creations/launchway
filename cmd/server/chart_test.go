@@ -1672,6 +1672,17 @@ func TestChartRendersAreOfTheChartAsItIs(t *testing.T) {
 	}
 }
 
+// backup.gitBundles.timeout is the server's -git-bundle-timeout, passed only when it is set: the server has its own default.
+func TestTheChartPassesTheLimitOfABundle(t *testing.T) {
+	render := func(name string) string { return string(repoFile(t, "cmd/server/testdata/chart/"+name+".yaml")) }
+	if !strings.Contains(render("full"), "- \"-git-bundle-timeout=6h\"") {
+		t.Error("the render that sets the limit does not pass it")
+	}
+	if strings.Contains(render("minimal"), "-git-bundle-timeout") {
+		t.Error("the render that sets no limit passes one")
+	}
+}
+
 // No image has a default in the chart's values: a default would be pulled from a registry the installation did not choose, which
 // for the chart's own images means a public one.
 func TestChartNamesNoDefaultImage(t *testing.T) {

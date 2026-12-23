@@ -846,6 +846,11 @@
               "pattern": "^[1-9][0-9]*(m|h)$",
               "description": "the time between two runs of the bundles, in minutes or hours; under a day, or every set is incomplete"
             },
+            "timeout": {
+              "type": "string",
+              "pattern": "^([1-9][0-9]*(m|h))?$",
+              "description": "the longest one repository may take to be bundled, in minutes or hours, up to 24h; empty is the server's default"
+            },
             "existingClaim": {
               "type": "string"
             },

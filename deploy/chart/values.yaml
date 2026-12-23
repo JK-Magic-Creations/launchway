@@ -101,8 +101,10 @@ backup:
   weeklyDay: 7
   minFreeMB: 1024
   # Where the Git role writes the bundles, and how often. The backup calls a set incomplete when the last run is over a day old.
+  # timeout is the longest one repository may take to be bundled, from 1m to 24h; empty is the server's default, 2h.
   gitBundles:
     every: 6h
+    timeout: ""
     existingClaim: ""
     size: 50Gi
     storageClass: ""
