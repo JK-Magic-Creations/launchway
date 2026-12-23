@@ -3,6 +3,7 @@ package pipelines_test
 import (
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/google/uuid"
 
@@ -102,5 +103,27 @@ func TestAHeldPushEndsNoOlderFlightUntilItStarts(t *testing.T) {
 	}
 	if made := w.flightsOf(t, "p"); made[0].Number <= older.Number {
 		t.Errorf("the newer push started nothing: %v", w.entriesOf(pipelines.KindTriggerDecided))
+	}
+}
+
+// A push can wait hours for room or for a Station: when its first step is read by then, Git is asked whether the commit is still on its ref, as
+// for a later attempt, so that a branch deleted meanwhile is given no secret.
+func TestTheFirstStepOfAnOldPushIsGivenSecretsOnlyWhileItsCommitIsStillOnItsRef(t *testing.T) {
+	const source = "defaults: {image: 'registry.example/tool:1'}\non: {push: {branches: ['*']}}\nsteps:\n  deploy: {run: make, secrets: {TOKEN: {store: vault, key: k}}}\n"
+	w := newFlightWorld(t)
+	w.clk.Advance(w.now(t).Sub(w.clk.Now())) // the clock of the units at that of the database, which dates the grants
+	repo := w.repository("repo")
+	w.linked(t, "p", repo)
+	w.mustGrant(t, "vault", "k", pipelines.GrantToRepository, repo)
+	w.clk.Advance(time.Minute)
+	if err := w.onPush(t, recordedAt(t, push(t, uuid.New(), repo, "refs/heads/main", pushA, pushB, nil, false), w.clk.Now())); err != nil {
+		t.Fatal(err)
+	}
+	w.clk.Advance(time.Hour)
+	item, fence := w.fix.ClaimQueued(t, w.station)
+	w.reportPushed(t, item, fence, source)
+	w.repos.gone = map[string]bool{repo.String() + " " + pushB + " refs/heads/main": true}
+	if h := w.take(t); len(h.work.Secrets) != 0 || h.work.SecretsWithheld != pipelines.WithheldCommit {
+		t.Errorf("the commit was taken off its ref while the push waited: %+v", h.work)
 	}
 }

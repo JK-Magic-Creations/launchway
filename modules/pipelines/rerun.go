@@ -446,10 +446,15 @@ func (f *Flights) gone(ctx context.Context, u *work.Unit, repository uuid.UUID, 
 	return "", nil
 }
 
+// askAgainAfter is how old a push is when the first step of its Flight asks again whether the commit is still on its ref.
+const askAgainAfter = 10 * time.Minute
+
 // recheck asks again whether the commit is on its ref when a step is about to be given secrets, and takes them out of its work when it is not. It
-// asks for a repeat of a Flight, and for a repeated attempt of any: hours can lie between the start of a Flight and either.
+// asks for a repeat of a Flight, for a repeated attempt of any, and for a Flight of a push older than askAgainAfter: hours can lie between
+// the push and each of these, as when it was held at a limit or waited for a Station.
 func (f *Flights) recheck(ctx context.Context, u *work.Unit, s stepOf, out *StepWork) error {
-	if s.flight.RerunOf == nil && s.attempt.Attempt == 1 || len(out.Secrets) == 0 || s.pipe.RepositoryID == nil {
+	old := s.flight.TriggerEvent != nil && u.Now().Sub(askedAt(s.flight)) > askAgainAfter
+	if s.flight.RerunOf == nil && s.attempt.Attempt == 1 && !old || len(out.Secrets) == 0 || s.pipe.RepositoryID == nil {
 		return nil
 	}
 	if f.records.lookups == nil {
