@@ -497,10 +497,8 @@ func (r *Records) Update(ctx context.Context, u *work.Unit, id uuid.UUID, versio
 	if err != nil {
 		return Pipeline{}, err
 	}
-	if next.RepositoryID != fromRow(row).RepositoryID {
-		if err = r.follow(ctx, u, id, next.RepositoryID); err != nil {
-			return Pipeline{}, err
-		}
+	if err = r.followChanged(ctx, u, id, fromRow(row).RepositoryID, next.RepositoryID); err != nil {
+		return Pipeline{}, err
 	}
 	for _, e := range entries {
 		e.Target = target(id)

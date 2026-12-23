@@ -110,6 +110,14 @@ func (r *Records) follow(ctx context.Context, u *work.Unit, id, repository uuid.
 	return err
 }
 
+// followChanged has a pipeline follow the repository it is linked to after a change, when that changed.
+func (r *Records) followChanged(ctx context.Context, u *work.Unit, id, was, is uuid.UUID) error {
+	if was == is {
+		return nil
+	}
+	return r.follow(ctx, u, id, is)
+}
+
 // unplace takes a pipeline that is removed for good out of the register and the graph.
 func (r *Records) unplace(ctx context.Context, u *work.Unit, id uuid.UUID) error {
 	if r.register.places == nil {

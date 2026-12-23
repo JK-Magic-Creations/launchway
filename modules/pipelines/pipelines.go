@@ -43,14 +43,14 @@ type Module struct {
 // deletion of an Organization.
 func (Module) Manifest() module.Manifest {
 	return module.Manifest{
-		Name:          Name,
-		Explain:       "Keeps the records of an Organization's pipelines: the repository each one reads its definition from, the credential reference it uses and the branch and file it names.",
-		Migrations:    &module.Migrations{FS: migrations},
-		Contract:      contractYAML,
-		Decisions:     []string{PermissionCredentials},
-		Asks:          []string{PermissionCredentials, PermissionGitRead, permissionPlace},
-		Records:       append(append(append(append(kinds(), flightKinds()...), triggerKinds()...), grantKinds()...), append(cloneKinds(), secretRefKinds()...)...),
-		Needs:         []string{"git"},
+		Name:       Name,
+		Explain:    "Keeps the records of an Organization's pipelines: the repository each one reads its definition from, the credential reference it uses and the branch and file it names.",
+		Migrations: &module.Migrations{FS: migrations},
+		Contract:   contractYAML,
+		Decisions:  []string{PermissionCredentials},
+		Asks:       []string{PermissionCredentials, PermissionGitRead, permissionPlace},
+		Records:    append(append(append(append(kinds(), flightKinds()...), triggerKinds()...), grantKinds()...), append(cloneKinds(), secretRefKinds()...)...),
+		Needs:      []string{"git"},
 		Resources:  []projects.KindDecl{{Name: resourcePipeline, Explain: "A pipeline of the Organization.", Read: "pipelines.read"}},
 		Graph: module.GraphDecl{Nodes: []module.GraphNodeKind{{Name: TargetPipeline, Explain: "A pipeline of the Organization, by its id.",
 			Props: []module.GraphProp{{Name: "name", Type: module.GraphString, Max: nameBound}}}}},
@@ -112,7 +112,7 @@ func (m Module) Start(_ context.Context, kit *module.Kit) error {
 	}
 	records.WithBytes(flights.blobs, queue)
 	records.withKitRegister(kit)
-		h := &handlers{Records: records, Flights: flights, check: m.check, covered: m.Covered}
+	h := &handlers{Records: records, Flights: flights, check: m.check, covered: m.Covered}
 	if h.check == nil {
 		h.check = Check
 	}
