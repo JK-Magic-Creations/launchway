@@ -298,7 +298,7 @@ func TestTheKernelsBookkeepingIsExactlyThese(t *testing.T) {
 	for _, b := range work.KernelBookkeeping() {
 		got = append(got, b.Table)
 	}
-	want := []string{"kernel.jobs", "kernel.idempotency_keys", "kernel.station_items", "kernel.station_claim_assertions", "kernel.station_objects", "kernel.station_seen"}
+	want := []string{"kernel.jobs", "kernel.idempotency_keys", "kernel.resource_days", "kernel.resource_reports", "kernel.resource_work", "kernel.station_items", "kernel.station_claim_assertions", "kernel.station_objects", "kernel.station_seen"}
 	if !slices.Equal(got, want) {
 		t.Errorf("the kernel's bookkeeping is %v, want %v", got, want)
 	}
