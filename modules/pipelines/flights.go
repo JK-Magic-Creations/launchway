@@ -192,7 +192,7 @@ type Flights struct {
 	clock clock.Clock
 	// log is the server's log; nil says nothing.
 	log *slog.Logger
-	// ledger says whether the servers of an older build are gone (olderBuildsGone).
+	// ledger says whether the servers of an older build are gone (stopped).
 	ledger ledger
 	// sealer seals the messages of tests; nil on a server that gives no key service.
 	sealer messageSealer
