@@ -54,7 +54,7 @@ sequenceDiagram
 
 1. **Request id.** `uuid.NewString()` makes the request's id, which is set on the response, on every log line and on every entry of the ledger and the trail. The header `X-Request-Id`, when it matches `requestIDPattern`, is kept by `correlationID` as the log's `correlation_id` only.
 2. **`admit`.**
-   - The address is `clientAddress(r)`.
+   - The address is `forwarded.Network.Client(r)`, as `addressOfPeer` writes it.
    - The write deadline is set to `writeTimeout`.
    - `match` finds the route; no route is `404`, a wrong method `405` with `Allow`, a path of more than 2048 bytes or a segment that decodes to a slash, a backslash or a control character `400`. A request that matches no route is counted against its address before it is answered.
    - A route with `Auth: none` is counted against its address with `RateKey{Address}`.

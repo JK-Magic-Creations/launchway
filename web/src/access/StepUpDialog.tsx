@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import type { Who } from "../app/define.ts";
 import { Button } from "../kit/Button.tsx";
 import { Dialog } from "../kit/Dialog.tsx";
+import { navigate } from "../kit/Link.tsx";
 import type { Step } from "../webauthn/ceremony.ts";
 import { PasskeyError, passkeysAvailable } from "../webauthn/passkeys.ts";
 import { stepUpMember, stepUpOperator } from "./ceremony.ts";
@@ -10,7 +11,7 @@ import { memberSession } from "./memberSession.ts";
 import { ProviderStepUp } from "./ProviderStepUp.tsx";
 import { CeremonyProgress } from "./progress.tsx";
 import { operatorSession } from "./session.ts";
-import { settleStepUp, useStepUpFor } from "./stepUp.ts";
+import { settleStepUp, usePasskeyOnly, useStepUpFor } from "./stepUp.ts";
 
 /** How long the server takes a proof for a change, less a little for the way there. */
 const proofLife = 4.5 * 60_000;
@@ -29,6 +30,7 @@ function Ask({ who }: { readonly who: Who }) {
   const person = who === "member" && member.state === "signed-in" ? member.me : null;
   const byProvider = person?.proved_by === "provider";
   const withoutPasskey = person?.passkeys === 0;
+  const passkeyOnly = usePasskeyOnly();
   const stop = useRef<AbortController | null>(null);
   useEffect(() => () => stop.current?.abort(), []);
 
@@ -55,6 +57,27 @@ function Ask({ who }: { readonly who: Who }) {
     settleStepUp(false);
   };
 
+  if (withoutPasskey && passkeyOnly !== null) {
+    const toAccount = () => {
+      cancel();
+      navigate("/account");
+    };
+    return (
+      <Dialog title="Add a passkey first" onClose={cancel}>
+        <p>{passkeyOnly}</p>
+        <p>
+          Nothing was changed. Add a passkey under your account, then make the change again. If your account does not
+          let you add one, ask the operator for a recovery code.
+        </p>
+        <div className="actions">
+          <Button kind="primary" onClick={toAccount}>
+            Go to your account
+          </Button>
+          <Button onClick={cancel}>Cancel</Button>
+        </div>
+      </Dialog>
+    );
+  }
   if (withoutPasskey) {
     return (
       <Dialog title="Confirm it is you" onClose={cancel}>

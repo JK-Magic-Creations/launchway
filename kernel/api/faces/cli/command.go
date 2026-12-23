@@ -144,7 +144,7 @@ func (r *runner) command(ctx context.Context, area, verb string, rest []string) 
 // globalsOnly keeps the global flags of a command line and the values they take, for the first look, which cannot know the flags of a
 // command it has not found yet.
 func globalsOnly(args []string) []string {
-	names := append(valued(), "debug", "allow-http", "help", "h", "fetch-etag", "yes", "all")
+	names := append(valued(), "debug", "allow-http", "help", "h", "fetch-etag", "yes", "all", "no-wait")
 	var out []string
 	for i := 0; i < len(args); i++ {
 		if !strings.HasPrefix(args[i], "-") || args[i] == "-" {

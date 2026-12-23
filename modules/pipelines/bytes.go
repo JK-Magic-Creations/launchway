@@ -24,6 +24,7 @@ import (
 	"github.com/jk-magic-creations/launchway-kernel/kernel/records/entry"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/tenancy"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/work"
+	"github.com/jk-magic-creations/launchway-kernel/modules/pipelines/definition"
 	"github.com/jk-magic-creations/launchway-kernel/modules/pipelines/flight"
 	"github.com/jk-magic-creations/launchway-kernel/modules/pipelines/pipelinesdb"
 )
@@ -40,6 +41,9 @@ const (
 	// default, which an Organization changes in its placement) and a deleted log can be taken back for an hour.
 	BlobLog      = "pipelines-log"
 	BlobArtifact = "pipelines-artifact"
+	// BlobOutput is the kind of an output of a step, which only the steps that need it read. It lives a week, for a run again of a part of
+	// the Flight, and cannot be taken back once it is let go of.
+	BlobOutput = "pipelines-output"
 	// WriteLog is the name of the log a Station writes for a step item.
 	WriteLog = "log"
 	// artifactSlots is how many artifacts a step may keep: the most the definition's limits allow it to name.
@@ -56,7 +60,8 @@ const (
 	SettingArtifactMaxBytes = "artifact_max_bytes"
 	// SettingLogMaxFlightBytes is the most the logs of one Flight hold, all its steps and attempts together: the first logs are kept.
 	SettingLogMaxFlightBytes = "log_max_flight_bytes"
-	// SettingArtifactMaxFlightBytes is the most the artifacts of one Flight hold, all its attempts together: the first ones are kept.
+	// SettingArtifactMaxFlightBytes is the most the artifacts of one Flight hold, those of the latest attempt of each step together: the first
+	// ones are kept.
 	SettingArtifactMaxFlightBytes = "artifact_max_flight_bytes"
 	// SettingArtifactMaxFiles is the most files one artifact lists.
 	SettingArtifactMaxFiles = "artifact_max_files"
@@ -132,6 +137,7 @@ func blobKinds() []blob.KindDecl {
 	return []blob.KindDecl{
 		{Kind: BlobLog, Class: blob.ClassCustomerContent, Encrypted: true, LifetimeDays: 90, UndoSeconds: 3600},
 		{Kind: BlobArtifact, Class: blob.ClassCustomerContent, Encrypted: true, LifetimeDays: 90, UndoSeconds: 7 * 24 * 3600},
+		{Kind: BlobOutput, Class: blob.ClassCustomerContent, Encrypted: true, LifetimeDays: outputDays},
 	}
 }
 
@@ -140,6 +146,9 @@ func stepWrites() []module.Write {
 	out := []module.Write{{Name: WriteLog, BlobKind: BlobLog, Growing: true, MaxBytesSetting: SettingLogMaxBytes}}
 	for i := range artifactSlots {
 		out = append(out, module.Write{Name: artifactSlot(i), BlobKind: BlobArtifact, MaxBytesSetting: SettingArtifactMaxBytes})
+	}
+	for i := range definition.MaxOutputs() {
+		out = append(out, module.Write{Name: outputSlot(i), BlobKind: BlobOutput, MaxBytesSetting: SettingArtifactMaxBytes})
 	}
 	return out
 }
@@ -153,13 +162,13 @@ func byteSettings() []module.Setting {
 		Name: SettingLogMaxFlightBytes, Explain: "The most the logs of one Flight hold, in bytes, all its steps and attempts together. The first logs are kept and one that would pass it is not.",
 		Class: blob.ClassOperational, Type: module.SettingInt, Default: "1073741824", Min: 1 << 20, Max: 1 << 36, Organization: true,
 	}, {
-		Name: SettingArtifactMaxBytes, Explain: "The most one named artifact holds, in bytes: the files of a set together, as the Station packs them.",
+		Name: SettingArtifactMaxBytes, Explain: "The most one named artifact, or one output, holds, in bytes: its files together, as the Station packs them. A step whose output would pass it has failed.",
 		Class: blob.ClassOperational, Type: module.SettingInt, Default: "1073741824", Min: 1 << 20, Max: 1 << 32, Organization: true,
 	}, {
-		Name: SettingArtifactMaxFlightBytes, Explain: "The most the artifacts of one Flight hold, in bytes, all its steps and attempts together. The first artifacts are kept and one that would pass it is not.",
+		Name: SettingArtifactMaxFlightBytes, Explain: "The most the artifacts and the outputs of one Flight hold, in bytes, those of the latest attempt of each step together. The first artifacts are kept and one that would pass it is not; a step whose output would pass it has failed.",
 		Class: blob.ClassOperational, Type: module.SettingInt, Default: "4294967296", Min: 1 << 20, Max: 1 << 36, Organization: true,
 	}, {
-		Name: SettingArtifactMaxFiles, Explain: "The most files one named artifact lists. An artifact that lists more is not kept.",
+		Name: SettingArtifactMaxFiles, Explain: "The most files one named artifact, or one output, holds. An artifact that lists more is not kept, and a step whose output holds more has failed.",
 		Class: blob.ClassOperational, Type: module.SettingInt, Default: "10000", Min: 1, Max: 100000, Organization: true,
 	}}
 }
@@ -274,7 +283,7 @@ func checkManifest(m []ManifestEntry, maxFiles int64) string {
 // keepBytes accepts what the Station wrote for the attempt's item under the fence it reported under, in the unit that finishes the
 // attempt: it notes the log, keeps each artifact the Station listed that is there, within the settings, and lets go of every object any
 // other fence wrote. It changes nothing of the attempt's outcome: an artifact that cannot be kept is recorded as dropped.
-func (f *Flights) keepBytes(ctx context.Context, u *work.Unit, s stepOf, item uuid.UUID, in StepResult) error {
+func (f *Flights) keepBytes(ctx context.Context, u *work.Unit, s stepOf, item uuid.UUID, in StepResult, outs []keptOutput) error {
 	if f.blobs == nil {
 		return nil
 	}
@@ -290,11 +299,17 @@ func (f *Flights) keepBytes(ctx context.Context, u *work.Unit, s stepOf, item uu
 	if err = f.noteLog(ctx, u, s, byName[WriteLog], &keep); err != nil {
 		return err
 	}
+	if err = insertOutputs(ctx, u, s, outs); err != nil {
+		return err
+	}
 	keptIDs, err := f.keepArtifacts(ctx, u, s, byName, in)
 	if err != nil {
 		return err
 	}
 	keep.ArtifactCount.Int32, keep.ArtifactCount.Valid = clampInt32(int64(len(keptIDs))), true
+	for _, o := range outs {
+		keptIDs[o.object] = true
+	}
 	if _, err = pipelinesdb.New(u.Tx()).KeepAttemptLog(ctx, keep); err != nil {
 		return err
 	}
@@ -408,7 +423,7 @@ func (f *Flights) limitsOf(ctx context.Context, u *work.Unit, s stepOf) (artifac
 		return lim, err
 	}
 	held, err := pipelinesdb.New(u.Tx()).FlightBytes(ctx, pipelinesdb.FlightBytesParams{OrgID: u.Organization(), FlightID: s.flight.ID})
-	lim.used = held.ArtifactBytes
+	lim.used = held.ArtifactBytes + held.OutputBytes
 	return lim, err
 }
 
@@ -905,19 +920,5 @@ func (f *Flights) ArtifactFile(ctx context.Context, u *work.Unit, flightID, id u
 		}
 		return api.File{}, Artifact{}, err
 	}
-	return api.File{Open: func(ctx context.Context, want api.ByteRange) (io.ReadCloser, api.FileInfo, error) {
-		total := rd.State().Size
-		start, length, ok := want.Resolve(total)
-		if !ok {
-			return nil, api.FileInfo{}, api.NotSatisfiable(total)
-		}
-		body, _, oerr := rd.Open(ctx, start, length)
-		if oerr != nil {
-			if errors.Is(oerr, blob.ErrNotFound) {
-				return nil, api.FileInfo{}, ErrNoArtifact
-			}
-			return nil, api.FileInfo{}, oerr
-		}
-		return body, api.FileInfo{Media: "application/octet-stream", Name: a.Name + ".tar", Total: total, Start: start, Length: length}, nil
-	}}, a, nil
+	return tarFile(rd, a.Name, ErrNoArtifact), a, nil
 }

@@ -11,6 +11,8 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
+	"fmt"
 	"io"
 	"log/slog"
 	"net"
@@ -21,6 +23,7 @@ import (
 	"runtime"
 	"strconv"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -35,7 +38,7 @@ import (
 )
 
 // alpine is the image of the runtime tests. Its digest is taken from the runtime by Pull, so no test names a digest it did not see.
-const alpine = "docker.io/library/alpine:latest"
+const alpine = "public.ecr.aws/docker/library/alpine:latest"
 
 // runtimeSocket returns the runtime and the socket of the first one that answers: podman's rootless socket, then Docker's.
 func runtimeSocket(t *testing.T) (string, string) {
@@ -44,7 +47,11 @@ func runtimeSocket(t *testing.T) (string, string) {
 		{"podman", "/run/user/" + strconv.Itoa(os.Getuid()) + "/podman/podman.sock"},
 		{"docker", "/var/run/docker.sock"},
 	}
+	only := os.Getenv("LAUNCHWAY_TEST_RUNTIME") // docker or podman, on a machine with both
 	for _, c := range candidates {
+		if only != "" && only != c.runtime {
+			continue
+		}
 		conn, err := net.DialTimeout("unix", c.path, time.Second)
 		if err == nil {
 			_ = conn.Close()
@@ -75,11 +82,7 @@ func realExecutorPolling(t *testing.T, memory int64, maxTimeout, poll time.Durat
 // runStep prepares the image and runs a step of the given commands in a workspace of its own, and returns the outcome and the output.
 func runStep(t *testing.T, e *container.Executor, workspace string, timeout time.Duration, commands ...string) (agent.Outcome, string, string) {
 	t.Helper()
-	digest, err := e.Pull(t.Context(), alpine)
-	if err != nil {
-		t.Fatal(err)
-	}
-	s := agent.Step{Image: "docker.io/library/alpine@" + digest, Commands: commands, Workspace: workspace, Timeout: timeout}
+	s := agent.Step{Image: localAlpine(t), Commands: commands, Workspace: workspace, Timeout: timeout}
 	var stdout, stderr bytes.Buffer
 	out, err := e.Run(t.Context(), &stdout, &stderr, s)
 	if err != nil {
@@ -344,6 +347,10 @@ func (o *oneItem) Finish(context.Context, uuid.UUID, int64, string, string) (boo
 	return false, nil
 }
 
+func (*oneItem) Drop(context.Context, uuid.UUID, int64) error { return nil }
+
+func (*oneItem) DropEarlier(context.Context, bool) error { return nil }
+
 func (o *oneItem) Release(context.Context, uuid.UUID, int64) error {
 	return nil
 }
@@ -393,5 +400,229 @@ func TestRealStopEndsTheContainerOfARunningStep(t *testing.T) {
 	}
 	if n := containersOf(t, filepath.Join(workspaces, item.Item.String())); n != 0 {
 		t.Fatalf("%d containers of the stopped step are left", n)
+	}
+}
+
+// cutOff is a server that hands out one item and then answers no renewal, as one the network does not reach, or says that the lease is lost.
+type cutOff struct {
+	item     client.Item
+	answer   error
+	given    atomic.Bool
+	reported atomic.Int32
+}
+
+func (o *cutOff) Claim(ctx context.Context, _, _ int) ([]client.Item, error) {
+	if o.given.CompareAndSwap(false, true) {
+		return []client.Item{o.item}, nil
+	}
+	<-ctx.Done()
+	return nil, ctx.Err()
+}
+
+func (o *cutOff) Renew(ctx context.Context, _ uuid.UUID, _ int64) (client.Lease, error) {
+	if o.answer != nil {
+		return client.Lease{}, o.answer
+	}
+	<-ctx.Done() // nothing comes back
+	return client.Lease{}, ctx.Err()
+}
+
+func (o *cutOff) Finish(context.Context, uuid.UUID, int64, string, string) (bool, error) {
+	o.reported.Add(1)
+	return false, nil
+}
+
+func (*cutOff) Drop(context.Context, uuid.UUID, int64) error { return nil }
+
+func (*cutOff) DropEarlier(context.Context, bool) error { return nil }
+
+func (o *cutOff) Release(context.Context, uuid.UUID, int64) error {
+	o.reported.Add(1)
+	return nil
+}
+
+// begunSteps are steps whose work the server has begun, as those of a Flight are: such a one is never handed back.
+type begunSteps struct{ *agent.StepHandler }
+
+func (h begunSteps) Handle(ctx context.Context, w agent.Work) (agent.Result, error) {
+	res, err := h.StepHandler.Handle(ctx, w)
+	res.Started = true
+	return res, err
+}
+
+// TestRealStepIsEndedWithItsLease: a step that ignores TERM is gone before the lease of a Station that is cut off ends, and at once when the
+// server says that the lease is lost or that it no longer knows the Station. Nothing is reported for it.
+func TestRealStepIsEndedWithItsLease(t *testing.T) {
+	const lease = 24
+	for name, c := range map[string]struct {
+		answer error
+		within time.Duration
+		ends   error
+	}{
+		"cut off":         {nil, lease * time.Second, nil},
+		"told it is lost": {&client.Error{Status: http.StatusConflict, Code: "conflict"}, 15 * time.Second, nil},
+		"revoked":         {&client.Error{Status: http.StatusUnauthorized, Code: "unauthenticated"}, 20 * time.Second, client.ErrRefused},
+	} {
+		t.Run(name, func(t *testing.T) {
+			dir := t.TempDir()
+			workspaces := filepath.Join(dir, "work")
+			srv := &cutOff{answer: c.answer, item: client.Item{Item: uuid.New(), Kind: "test.step", Subject: uuid.New(), Fence: 1, Attempt: 1, LeaseSeconds: lease, RenewInSeconds: 8}}
+			e := realExecutor(t, 64<<20, 10*time.Minute)
+			if _, err := e.Pull(t.Context(), alpine); err != nil {
+				t.Fatal(err)
+			}
+			plan := func(agent.Work) (agent.Step, error) {
+				return agent.Step{Image: alpine, Commands: []string{"trap '' TERM", "touch /workspace/started", "sleep 300"}}, nil
+			}
+			a, err := agent.New(agent.Config{Server: srv, Clock: clock.Real(), Slots: 1, Grace: time.Second, Pacer: wait.Real()})
+			if err != nil {
+				t.Fatal(err)
+			}
+			a.Register("test.step", begunSteps{agent.NewStepHandler(e, plan, workspaces, filepath.Join(dir, "logs"))})
+			done := make(chan error, 1)
+			began := time.Now()
+			go func() { done <- a.Run(t.Context()) }()
+			ws := filepath.Join(workspaces, srv.item.Item.String())
+			awaitReal(t, "the step to start", began.Add(lease*time.Second), func() bool { _, err := os.Stat(filepath.Join(ws, "started")); return err == nil })
+			awaitReal(t, "the container to be gone", began.Add(c.within), func() bool { return containersOf(t, ws) == 0 })
+			t.Logf("gone %s after the claim", time.Since(began).Round(time.Second))
+			a.Stop()
+			if err := <-done; !errors.Is(err, c.ends) || srv.reported.Load() != 0 {
+				t.Errorf("the agent ended with %v, and reported %d times", err, srv.reported.Load())
+			}
+		})
+	}
+}
+
+// TestRealContainersOfAnEarlierRunAreEnded: a new executor ends the container that another one, as an earlier run of the program, left running.
+func TestRealContainersOfAnEarlierRunAreEnded(t *testing.T) {
+	workspaces := t.TempDir()
+	ws := filepath.Join(workspaces, "one")
+	if err := os.Mkdir(ws, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	old := realExecutor(t, 64<<20, 10*time.Minute)
+	image := localAlpine(t)
+	ended := make(chan struct{})
+	go func() {
+		defer close(ended)
+		_, _ = old.Run(t.Context(), io.Discard, io.Discard, agent.Step{Image: image, Commands: []string{"touch /workspace/started", "sleep 300"}, Workspace: ws, Timeout: 5 * time.Minute})
+	}()
+	limit := time.Now().Add(time.Minute)
+	awaitReal(t, "the step to start", limit, func() bool { _, err := os.Stat(filepath.Join(ws, "started")); return err == nil })
+	if err := realExecutor(t, 64<<20, time.Minute).EndLeft(t.Context(), filepath.Join(workspaces, "another")); err != nil || containersOf(t, ws) != 1 {
+		t.Fatalf("another work directory: %v, %d containers", err, containersOf(t, ws))
+	}
+	if err := realExecutor(t, 64<<20, time.Minute).EndLeft(t.Context(), workspaces); err != nil {
+		t.Fatal(err)
+	}
+	if n := containersOf(t, ws); n != 0 {
+		t.Errorf("%d containers are left", n)
+	}
+	<-ended
+}
+
+// awaitReal waits until a thing is so, at the latest until the time given.
+func awaitReal(t *testing.T, what string, limit time.Time, is func() bool) {
+	t.Helper()
+	for !is() {
+		if time.Now().After(limit) {
+			t.Fatalf("waited too long for %s", what)
+		}
+		if err := wait.For(t.Context(), what, 100*time.Millisecond); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
+// TestRealOutputIsWhole runs steps against the runtime and counts every byte they print: two hundred MiB printed as fast as the step
+// can, both streams at once, a writer slower than the step, and thirty short steps that print just before they end. The images are
+// the ones already on the machine once pulled: a registry limits how often it is asked.
+func TestRealOutputIsWhole(t *testing.T) {
+	image := localAlpine(t)
+	run := func(t *testing.T, stdout, stderr io.Writer, commands ...string) {
+		t.Helper()
+		e := realExecutor(t, 64<<20, 4*time.Minute)
+		out, err := e.Run(t.Context(), stdout, stderr, agent.Step{Image: image, Workspace: t.TempDir(), Commands: commands})
+		if err != nil || out.Exit != 0 {
+			t.Fatalf("outcome %+v, %v", out, err)
+		}
+	}
+	// A line of 100 bytes and its end.
+	lines := func(n int) string { return fmt.Sprintf("yes %s | head -n %d", strings.Repeat("0123456789", 10), n) }
+	t.Run("200 MiB", func(t *testing.T) {
+		const n = 200 << 20 / 101
+		var got counter
+		run(t, &got, io.Discard, lines(n))
+		if got.n != n*101 || got.lines != n {
+			t.Errorf("%d bytes and %d lines of %d and %d", got.n, got.lines, n*101, n)
+		}
+	})
+	t.Run("both streams", func(t *testing.T) {
+		var stdout, stderr counter
+		run(t, &stdout, &stderr, "("+lines(100000)+") & ("+lines(100000)+") >&2; wait")
+		if stdout.n != 100000*101 || stderr.n != 100000*101 {
+			t.Errorf("stdout %d and stderr %d bytes, want %d each", stdout.n, stderr.n, 100000*101)
+		}
+	})
+	t.Run("a slow writer", func(t *testing.T) {
+		got := counter{slow: time.Millisecond}
+		run(t, &got, io.Discard, lines(100000))
+		if got.n != 100000*101 {
+			t.Errorf("%d bytes, want %d", got.n, 100000*101)
+		}
+	})
+	t.Run("30 short steps", func(t *testing.T) {
+		for i := range 30 {
+			var stdout bytes.Buffer
+			run(t, &stdout, io.Discard, "i=0; while [ $i -lt 200 ]; do echo line $i; i=$((i+1)); done", "echo step a ended")
+			if got := stdout.String(); strings.Count(got, "\n") != 201 || !strings.HasSuffix(got, "step a ended\n") {
+				t.Fatalf("step %d: %d of 201 lines", i, strings.Count(got, "\n"))
+			}
+		}
+	})
+}
+
+// counter counts what it is given, and takes slow for each write.
+type counter struct {
+	n, lines int
+	slow     time.Duration
+}
+
+func (c *counter) Write(p []byte) (int, error) {
+	if c.slow > 0 {
+		wait, stop := context.WithTimeout(context.Background(), c.slow)
+		defer stop()
+		<-wait.Done()
+	}
+	c.n += len(p)
+	c.lines += bytes.Count(p, []byte("\n"))
+	return len(p), nil
+}
+
+// localAlpine is the image already on the machine, by digest; it is pulled only when it is not there.
+func localAlpine(t *testing.T) string {
+	t.Helper()
+	if local := os.Getenv("LAUNCHWAY_TEST_IMAGE"); local != "" {
+		return local
+	}
+	digest, err := realExecutor(t, 64<<20, time.Minute).Pull(t.Context(), alpine)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return "public.ecr.aws/docker/library/alpine@" + digest
+}
+
+// An image the runtime holds is given by its digest without a pull, and one it does not hold is asked of its registry.
+func TestRealHeldDigestAndAbsentDigest(t *testing.T) {
+	e := realExecutor(t, 64<<20, time.Minute)
+	held := localAlpine(t)
+	digest, err := e.Pull(t.Context(), held)
+	if err != nil || !strings.HasSuffix(held, digest) {
+		t.Errorf("a held image %s: %q, %v", held, digest, err)
+	}
+	absent := "registry.invalid/none@sha256:" + strings.Repeat("0", 64)
+	if _, err := e.Pull(t.Context(), absent); !errors.Is(err, container.ErrPull) {
+		t.Errorf("an image that is nowhere: %v, want ErrPull", err)
 	}
 }

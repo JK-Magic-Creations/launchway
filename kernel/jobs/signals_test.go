@@ -384,6 +384,10 @@ const askerContract = `x-launchway-permissions:
     description: Decides what a test decides.
     held: organization
     roles: [owner]
+  asker.read:
+    description: Reads what a test reads.
+    held: organization
+    roles: [owner]
 paths: {}
 `
 
@@ -421,7 +425,7 @@ func TestAModulesQuestionOfADecisionIsNoForAnAgent(t *testing.T) {
 func askingKit(t *testing.T, authz api.UnitAuthorizer, scope tenancy.Scope) *module.Kit {
 	t.Helper()
 	var kit *module.Kit
-	asker := plain{man: module.Manifest{Name: "asker", Explain: "Asks.", Contract: []byte(askerContract), Decisions: []string{"asker.decide"}}, start: func(_ context.Context, k *module.Kit) error { kit = k; return nil }}
+	asker := plain{man: module.Manifest{Name: "asker", Explain: "Asks.", Contract: []byte(askerContract), Decisions: []string{"asker.decide"}, Asks: []string{"asker.decide", "asker.read", "things.read", "things.write"}}, start: func(_ context.Context, k *module.Kit) error { kit = k; return nil }}
 	set, err := module.Load(asker)
 	if err != nil {
 		t.Fatal(err)

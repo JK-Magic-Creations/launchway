@@ -99,7 +99,7 @@ func (st *station) signed(t *testing.T, method, path string, now time.Time) *htt
 func (s *server) authenticates(t *testing.T, r *http.Request) (api.Principal, bool) {
 	t.Helper()
 	p, err := s.svc.AuthenticateStation(t.Context(), r)
-	if err != nil && !errors.Is(err, api.ErrUnauthenticated) {
+	if err != nil && !errors.Is(err, api.ErrUnauthenticated) && !errors.Is(err, api.ErrClockSkew) {
 		t.Fatal(err)
 	}
 	return p, err == nil
@@ -382,7 +382,7 @@ func (s *server) claim(t *testing.T, scope tenancy.Scope, st uuid.UUID, want int
 	var out []stations.Claim
 	write(t, scope, func(ctx context.Context, tx tenancy.Tx) error {
 		var err error
-		out, err = s.queue.Claim(ctx, tx, scope, st, want)
+		out, err = s.queue.Claim(ctx, tx, scope, stations.Claimer{Station: st}, want)
 		return err
 	})
 	return out
@@ -670,7 +670,7 @@ func claimAndFinish(tb testing.TB, a *server, scope tenancy.Scope, st uuid.UUID,
 	var got []stations.Claim
 	err := wall.InOrg(asMemberOf(tb), scope, tenancy.Options{}, func(ctx context.Context, tx tenancy.Tx) error {
 		var err error
-		if got, err = a.queue.Claim(ctx, tx, scope, st, want); err != nil || !finish {
+		if got, err = a.queue.Claim(ctx, tx, scope, stations.Claimer{Station: st}, want); err != nil || !finish {
 			return err
 		}
 		for _, c := range got {

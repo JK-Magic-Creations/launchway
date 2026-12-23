@@ -65,6 +65,9 @@ func TestTheWallSuitePassesTheGitModule(t *testing.T) {
 				if err != nil {
 					return err
 				}
+				if err = q.StorageWanted(ctx, gitdb.StorageWantedParams{OrgID: org, RepositoryID: r.ID, At: time.Now()}); err != nil {
+					return err
+				}
 				if err = seedMirror(ctx, q, org, r.ID, strings.HasSuffix(name, "-one")); err != nil {
 					return err
 				}
@@ -90,7 +93,7 @@ func TestTheWallSuitePassesTheGitModule(t *testing.T) {
 
 // tuneGitParams gives the wall suite's parameters the values the tables' checks hold a row to; the suite's own are not ones a row can have.
 func tuneGitParams(params any) {
-	if tunePullParams(params) {
+	if tunePullParams(params) || tuneStorageParams(params) {
 		return
 	}
 	// The values the table's checks hold a row to; the suite's own values are not ones a repository can have.
@@ -119,6 +122,27 @@ func tuneGitParams(params any) {
 	case *gitdb.UpdateMirrorParams:
 		p.TargetUrl, p.CredentialStore, p.CredentialKey, p.PruneMode, p.RefsFilter = "https://example.org/a.git", "vault", "k", "off", []string{"refs/heads/"}
 	}
+}
+
+// tuneStorageParams tunes the arguments of the queries of the repositories that are waited for, and says whether it did.
+func tuneStorageParams(params any) bool {
+	switch p := params.(type) {
+	case *gitdb.StorageWantedParams:
+		p.RepositoryID = anchorRepo(p.OrgID)
+	case *gitdb.StorageFailedParams:
+		p.RepositoryID, p.Reason = anchorRepo(p.OrgID), "tuned"
+	case *gitdb.StorageMadeParams:
+		p.RepositoryID = anchorRepo(p.OrgID)
+	case *gitdb.StorageWaitingParams:
+		p.After = uuid.Nil
+	case *gitdb.StorageMadeOfParams:
+		p.Ids = []uuid.UUID{anchorRepo(p.OrgID)}
+	case *gitdb.StorageOfParams:
+		p.Ids = []uuid.UUID{anchorRepo(p.OrgID)}
+	default:
+		return false
+	}
+	return true
 }
 
 // tunePullParams tunes the arguments of the queries of pull requests, and says whether it did. The attack names the values of the other

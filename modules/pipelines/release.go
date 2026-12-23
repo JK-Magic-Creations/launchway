@@ -12,6 +12,7 @@ import (
 	"github.com/jk-magic-creations/launchway-kernel/kernel/records/entry"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/tenancy"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/work"
+	"github.com/jk-magic-creations/launchway-kernel/modules/pipelines/definition"
 	"github.com/jk-magic-creations/launchway-kernel/modules/pipelines/pipelinesdb"
 )
 
@@ -29,8 +30,8 @@ const purgePage = 200
 // waiting out, and a person can resume a purge that gave up (Purge on a pipeline that is being purged queues the job again).
 const purgeAttempts = 50
 
-// maxObjectsOfAttempt is what an attempt holds at most: its log and the most artifacts a step may keep.
-const maxObjectsOfAttempt = 1 + 10
+// maxObjectsOfAttempt answers what an attempt holds at most: its log and the most artifacts and outputs a step may have.
+func maxObjectsOfAttempt() int { return 1 + 10 + definition.MaxOutputs() }
 
 // purgeJob is the payload of JobPurge: the pipeline, its name for the entry of the removal, how far the walk has come, and what the earlier
 // units did. The rows that are left are the rest of the work, so a unit that is run again from an earlier payload does what is left;
@@ -235,9 +236,9 @@ func (r *Records) purgeAttempts(ctx context.Context, u *work.Unit, q *pipelinesd
 	}
 	chosen := make([]pipelinesdb.AttemptsOfFlightAfterRow, 0, len(page))
 	for _, a := range page {
-		cost := 1 + maxObjectsOfAttempt
+		cost := 1 + maxObjectsOfAttempt()
 		if a.ArtifactCount.Valid {
-			cost = 1 + int(a.ArtifactCount.Int32)
+			cost = 1 + int(a.ArtifactCount.Int32) + int(a.OutputCount)
 			if a.LogObjectID != nil {
 				cost++
 			}
@@ -304,6 +305,16 @@ func (r *Records) letGoOfPage(ctx context.Context, u *work.Unit, q *pipelinesdb.
 		return released, err
 	}
 	for _, x := range arts {
+		if err = r.blobs.Release(ctx, u, x.ObjectID, x.AttemptID); err != nil {
+			return released, err
+		}
+		released++
+	}
+	outs, err := q.OutputObjectsOfAttempts(ctx, pipelinesdb.OutputObjectsOfAttemptsParams{OrgID: u.Organization(), AttemptIds: ids})
+	if err != nil {
+		return released, err
+	}
+	for _, x := range outs {
 		if err = r.blobs.Release(ctx, u, x.ObjectID, x.AttemptID); err != nil {
 			return released, err
 		}

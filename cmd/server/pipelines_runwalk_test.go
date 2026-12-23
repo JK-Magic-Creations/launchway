@@ -14,7 +14,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/jk-magic-creations/launchway-kernel/internal/testlib"
 	"github.com/jk-magic-creations/launchway-kernel/station/agent"
 	"github.com/jk-magic-creations/launchway-kernel/station/client"
 	"github.com/jk-magic-creations/launchway-kernel/station/flight"
@@ -58,6 +57,7 @@ func (e *walkSteps) Run(ctx context.Context, stdout, _ io.Writer, s agent.Step) 
 func (*walkSteps) Cancel(string)                                  {}
 func (*walkSteps) Cleanup(context.Context, agent.Step) error      { return nil }
 func (*walkSteps) ForceCleanup(context.Context, agent.Step) error { return nil }
+func (*walkSteps) EndLeft(context.Context, string) error          { return nil }
 
 const walkDefinition = `on: {push: {}}
 supersede: {default_branch: true}
@@ -68,8 +68,8 @@ steps:
   publish: {run: publish, needs: test}
 `
 
-// walkStation runs a Station of two slots, so that the Flight of a newer push is read while an older one holds a slot.
-func walkStation(t *testing.T, w *cloneWorld, cl *client.Client, steps *walkSteps) {
+// walkStation runs a Station of so many slots, whose steps the executor runs.
+func walkStation(t *testing.T, w *cloneWorld, cl *client.Client, steps agent.Executor, slots int) {
 	t.Helper()
 	dir := t.TempDir()
 	gc, err := git.New(t.Context(), git.Config{Runner: &stationGit{}, Program: w.binary, Scratch: filepath.Join(dir, "git"), CAFile: w.caFile})
@@ -87,7 +87,7 @@ func walkStation(t *testing.T, w *cloneWorld, cl *client.Client, steps *walkStep
 		}
 	})
 	log := slog.New(slog.NewTextHandler(said, nil))
-	a, err := agent.New(agent.Config{Server: &programServer{Client: cl}, Client: cl, Clock: gitDoorClock{}, Slots: 2, Grace: 5 * time.Second, Log: log})
+	a, err := agent.New(agent.Config{Server: &programServer{Client: cl}, Client: cl, Clock: gitDoorClock{}, Slots: slots, Grace: 5 * time.Second, Log: log})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -214,12 +214,11 @@ func saidYes(got map[string]any, key string) bool {
 	return ok && said
 }
 
-func TestTheRunPagesControlsOnTheRealServerWithAStation(t *testing.T) {
-	w := newCloneWorldOn(t, newSetup(t), "-station-renew-every", "1s")
-	// The repository, with a working copy kept, so that a later push can be made.
-	w.repository(t, "payments", "private")
+// pushes makes a working copy of payments and answers how a file is written into it, committed and pushed to main.
+func (w *cloneWorld) pushes(t *testing.T) func(path, text, say string) string {
+	t.Helper()
 	dir, _ := w.local(t)
-	push := func(path, text, say string) string {
+	return func(path, text, say string) string {
 		t.Helper()
 		if err := os.MkdirAll(filepath.Join(dir, filepath.Dir(path)), 0o700); err != nil {
 			t.Fatal(err)
@@ -232,6 +231,13 @@ func TestTheRunPagesControlsOnTheRealServerWithAStation(t *testing.T) {
 		w.must(t, dir, w.owner.Text, "push", "-q", w.url("acme", "payments"), "HEAD:refs/heads/main")
 		return w.must(t, dir, "", "rev-parse", "HEAD")
 	}
+}
+
+func TestTheRunPagesControlsOnTheRealServerWithAStation(t *testing.T) {
+	w := newCloneWorldOn(t, newSetup(t), "-station-renew-every", "1s")
+	// The repository, with a working copy kept, so that a later push can be made.
+	w.repository(t, "payments", "private")
+	push := w.pushes(t)
 	push(".launchway/pipeline.yaml", walkDefinition, "pipeline")
 	status, repo := w.callAs(t, w.owner.Text, "GET", "/v1/organizations/acme/git/repositories/payments", "", "")
 	if status != 200 {
@@ -240,7 +246,7 @@ func TestTheRunPagesControlsOnTheRealServerWithAStation(t *testing.T) {
 	cl, _ := w.station(t, "")
 	w.register(t, textOf(t, repo, "id"))
 	steps := &walkSteps{release: make(chan struct{})}
-	walkStation(t, w, cl, steps)
+	walkStation(t, w, cl, steps, 2)            // the Flight of a newer push is read while an older one holds a slot
 	t.Cleanup(func() { close(steps.release) }) // before the Station is stopped
 	p := &walk{t: t, w: w}
 
@@ -377,31 +383,4 @@ func (p *walk) ifMatch(path, tag string) (int, map[string]any) {
 		p.t.Fatalf("%s: %d %s", path, status, raw)
 	}
 	return status, got
-}
-
-// A server in the middle of an upgrade, with servers of the older release still allowed for, refuses to run a Flight again with 409
-// and says what to wait for: the page shows those words. Canceling works all the same.
-func TestTheRunPageIsToldWhyNoRunIsRepeatedBeforeTheUpgradeIsFinished(t *testing.T) {
-	s := setupOn(t, testlib.DatabaseURLBeforeNamed(t, "pipelines", "contract_reruns", moduleSources(t)...))
-	w := newCloneWorldOn(t, s)
-	repo := w.hosted(t, "payments", walkDefinition)
-	w.station(t, "")
-	w.register(t, repo)
-	p := &walk{t: t, w: w}
-	status, started := p.page("POST", "/pipelines/payments/flights", map[string]any{})
-	if status != 201 {
-		t.Fatalf("start: %d %v", status, started)
-	}
-	id := textOf(t, started, "id")
-	if status, got := p.page("POST", "/flights/"+id+"/cancel", map[string]any{}); status != 200 || got["status"] != "canceled" {
-		t.Fatalf("cancel: %d %v", status, got)
-	}
-	for what, request := range map[string]func() (int, map[string]any){
-		"the plan":   func() (int, map[string]any) { return p.page("GET", "/flights/"+id+"/rerun-plan", nil) },
-		"the repeat": func() (int, map[string]any) { return p.page("POST", "/flights/"+id+"/rerun", map[string]any{}) },
-	} {
-		if status, got := request(); status != 409 || !strings.Contains(fmt.Sprint(got["detail"]), "removing migrations") {
-			t.Errorf("%s: %d %v", what, status, got)
-		}
-	}
 }

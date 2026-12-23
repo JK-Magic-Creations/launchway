@@ -286,7 +286,7 @@ func (s *Service) startOwnTrip(ctx context.Context, call *api.Call, in ProviderT
 func (s *Service) finishProviderTrip(ctx context.Context, call *api.Call, in ProviderReturnRequest) (ProviderDoneJSON, error) {
 	cookie, _ := call.Cookie(ProviderCookie)
 	old, _ := call.Cookie(PersonCookie)
-	done, err := s.FinishProviderTrip(ctx, call.ClientAddress(), cookie, ProviderReturn(in), old)
+	done, err := s.FinishProviderTrip(ctx, cookie, ProviderReturn(in), old)
 	if err != nil {
 		return ProviderDoneJSON{}, identityAnswer(err)
 	}

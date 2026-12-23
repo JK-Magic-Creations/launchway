@@ -27,7 +27,7 @@ const IdempotencyTTL = 24 * time.Hour
 func (p *pipe) newCall() *Call {
 	c := &Call{
 		RequestID: p.rq.id, Principal: p.principal, op: p.rt.op, values: p.values,
-		codec: p.s.codec, clk: p.s.cfg.Clock, filter: filterOf(p.query), org: p.values["org"], address: p.rq.addr, may: p.may, holds: p.holds,
+		codec: p.s.codec, clk: p.s.cfg.Clock, filter: filterOf(p.query), org: p.values["org"], address: p.rq.addr, reading: p.rq.reading, rule: p.s.network.Describe(), may: p.may, holds: p.holds,
 	}
 	// Only a caller the server authenticated is given the installation: the lint refuses a route that changes something and needs no
 	// authentication, and this holds even for one that slipped by.
@@ -84,9 +84,39 @@ func (p *pipe) execute(ctx context.Context) *response {
 	if err != nil {
 		// A claim that waited for a concurrent request with the same key and ran out of lock time is a busy server like any other
 		// lock timeout (unavailable, retry); it is never reported as an answer about the key, which cannot be known.
+		err = p.refusedPush(ctx, err)
+		p.refusedTool(err)
 		return p.s.problem(p.rq, asProblem(err, true))
 	}
 	return out
+}
+
+// refusedPush answers a push that an operation made and the rules of the refs refused: with the words of the refusal, and with its entry in the
+// ledger, written outside the unit that was undone. The entries of a caller are bounded as the denials are: the first of a minute one by one,
+// and the rest counted. An entry that cannot be written fails the request, as it does in the unit.
+func (p *pipe) refusedPush(ctx context.Context, err error) error {
+	var refused *RefusedPush
+	if !errors.As(err, &refused) {
+		return err
+	}
+	if refused.Record != nil {
+		if rerr := p.s.denials.refused(ctx, p.scope, *p.caller(), *refused.Record); rerr != nil {
+			return rerr
+		}
+	}
+	return NewError("unprocessable", refused.Message)
+}
+
+// refusedTool records the refusal of a call through the tools endpoint that the operation itself made, as the door records its own: what an
+// agent tries again and again shows in the Organization's ledger, the first of a minute one by one and the rest counted.
+func (p *pipe) refusedTool(err error) {
+	if !p.mcp {
+		return
+	}
+	var e *Error
+	if errors.Is(err, ErrDenied) || errors.As(err, &e) && (e.Code() == "forbidden" || e.Code() == "step_up_required") {
+		p.s.denials.offer(denial{scope: p.scope, caller: *p.caller(), at: p.s.cfg.Clock.Now()})
+	}
 }
 
 // afterUnit runs what the handler left for after its unit (Later, or the opener of a File): the unit has ended and committed, so the

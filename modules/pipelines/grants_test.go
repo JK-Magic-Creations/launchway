@@ -16,7 +16,30 @@ import (
 // grant grants a secret reference to a repository or a pipeline of the first Organization, as a person.
 func (w *flightWorld) grant(t *testing.T, store, key, field, kind string, target uuid.UUID) (pipelines.Grant, error) {
 	t.Helper()
-	return w.grantNew(t, pipelines.NewGrant{Store: store, Key: key, Field: field, TargetKind: kind, TargetID: target})
+	return w.grantNew(t, w.saying(t, pipelines.NewGrant{Store: store, Key: key, Field: field, TargetKind: kind, TargetID: target}))
+}
+
+// saying completes a grant with what the one who makes it was shown: where the pipeline reads from now, or the file most pipelines of
+// these tests have in their repository.
+func (w *flightWorld) saying(t *testing.T, in pipelines.NewGrant) pipelines.NewGrant {
+	t.Helper()
+	if in.TargetKind != pipelines.GrantToPipeline {
+		in.DefinitionPaths = []string{".launchway/pipeline.yaml"}
+		return in
+	}
+	in.Seen = pipelines.PipelineSource{RepositoryURL: "https://git.example.com/none.git", DefinitionPath: "none.yaml"}
+	if err := w.do(t, w.a, true, func(ctx context.Context, u *work.Unit) error {
+		all, err := w.records.List(ctx, u, nil, 100)
+		for _, p := range all {
+			if p.ID == in.TargetID {
+				in.Seen = pipelines.PipelineSource{RepositoryURL: p.RepositoryURL, DefinitionPath: p.DefinitionPath}
+			}
+		}
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+	return in
 }
 
 // grantNew makes a grant of the first Organization as a person.
@@ -191,6 +214,14 @@ func TestAStepIsGivenASecretOnlyWhenAGrantCoversIt(t *testing.T) {
 	}
 }
 
+// wantsPasskey is the refusal of one who used no passkey a moment ago, with the words that say how to go on.
+func wantsPasskey(t *testing.T, what string, got answer, words string) {
+	t.Helper()
+	if got.status != 401 || got.body["code"] != "step_up_required" || !strings.Contains(fmt.Sprint(got.body["detail"]), words) {
+		t.Errorf("%s: %d %v", what, got.status, got.body)
+	}
+}
+
 // The routes of grants: made, listed and taken away by a member who holds secrets.grant, and refused to one who does not; the answer holds
 // the name of the secret and no value, and a grant to a pipeline that is not there is not found.
 func TestTheGrantRoutesAnswerAsTheContractNamesAndAreRefusedWithoutThePermission(t *testing.T) {
@@ -201,14 +232,13 @@ func TestTheGrantRoutesAnswerAsTheContractNamesAndAreRefusedWithoutThePermission
 	}
 	id := fmt.Sprint(made.body["id"])
 	grant := func(token, key, target string) answer {
-		return s.rawAs(t, token, "POST", "/secret-grants", fmt.Sprintf(`{"store":"vault","key":%q,"target":{"kind":"pipeline","id":%q}}`, key, target), "Idempotency-Key", "grant-key-"+strings.NewReplacer("/", "-", "*", "star").Replace(key)+"-"+target[:8])
+		return s.rawAs(t, token, "POST", "/secret-grants", fmt.Sprintf(`{"store":"vault","key":%q,"target":{"kind":"pipeline","id":%q},"repository_url":"https://git.example.com/acme/payments.git","definition_path":".launchway/pipeline.yaml"}`, key, target), "Idempotency-Key", "grant-key-"+strings.NewReplacer("/", "-", "*", "star").Replace(key)+"-"+target[:8])
 	}
 	if got := grant("maintainer", "apps/x", id); got.status != 404 {
 		t.Errorf("a member without secrets.grant made a grant: %d (inside an Organization a refusal is not found)", got.status)
 	}
-	if got := grant("stale", "apps/x", id); got.status != 401 || got.body["code"] != "step_up_required" {
-		t.Errorf("a grant with no passkey of the last five minutes: %d %v", got.status, got.body)
-	}
+	wantsPasskey(t, "a grant with no passkey of the last five minutes", grant("stale", "apps/x", id), "")
+	wantsPasskey(t, "a grant with the word of an identity provider", grant("provider", "apps/x", id), "add one first")
 	created := grant("owner", "apps/x", id)
 	if created.status != 201 || created.body["key"] != "apps/x" {
 		t.Fatalf("the grant: %d %v", created.status, created.body)
@@ -232,10 +262,27 @@ func TestTheGrantRoutesAnswerAsTheContractNamesAndAreRefusedWithoutThePermission
 	}
 }
 
+// A pipeline that is made or changed is no easier way to a secret than the operations made for it: naming a credential, and a link to a
+// repository that has grants, ask for the same passkey, and the answer says how to go on without one.
+func TestAPipelineComesToASecretOnlyWithAPasskeyWhicheverWayItIsMade(t *testing.T) {
+	s := newServer(t)
+	for _, who := range []string{"stale", "provider"} {
+		got := s.rawAs(t, who, "POST", "/pipelines", payments)
+		wantsPasskey(t, who+" makes a pipeline that names a credential", got, "a person adds it afterwards")
+		plain := s.rawAs(t, who, "POST", "/pipelines", fmt.Sprintf(`{"name":%q,"repository_url":"https://git.example.com/acme/plain.git"}`, who))
+		if plain.status != 201 {
+			t.Errorf("%s makes one that names none: %d %v", who, plain.status, plain.body)
+		}
+	}
+	if got := s.call(t, "POST", "", payments); got.status != 201 {
+		t.Errorf("with a passkey: %d %v", got.status, got.body)
+	}
+}
+
 // mustGrantUse is mustGrant for a use.
 func (w *flightWorld) mustGrantUse(t *testing.T, use, store, key, kind string, target uuid.UUID) pipelines.Grant {
 	t.Helper()
-	g, err := w.grantNew(t, pipelines.NewGrant{Store: store, Key: key, Use: use, TargetKind: kind, TargetID: target})
+	g, err := w.grantNew(t, w.saying(t, pipelines.NewGrant{Store: store, Key: key, Use: use, TargetKind: kind, TargetID: target}))
 	if err != nil {
 		t.Fatalf("grant %s/%s: %v", store, key, err)
 	}
@@ -243,7 +290,7 @@ func (w *flightWorld) mustGrantUse(t *testing.T, use, store, key, kind string, t
 }
 
 // The refs a pipeline's secrets may be used on and the credential that clones its repository are changed by routes of their own, each a
-// decision that needs a passkey of the last five minutes and the permission pipelines.admin, and not by the change of the pipeline, which
+// decision that needs a passkey of the last five minutes and the permission pipelines.credentials, and not by the change of the pipeline, which
 // refuses both.
 func TestWhatWidensWhoIsGivenASecretIsChangedOnlyByARouteThatAsksForAPasskey(t *testing.T) {
 	s := newServer(t)
@@ -252,13 +299,32 @@ func TestWhatWidensWhoIsGivenASecretIsChangedOnlyByARouteThatAsksForAPasskey(t *
 		t.Fatalf("make the pipeline: %d %v", made.status, made.body)
 	}
 	for _, c := range []struct{ path, body string }{
-		{"/pipelines/payments/secret-refs", `{"refs":["refs/heads/release/*"]}`},
-		{"/pipelines/payments/credential", `{"credential":{"store":"vault","key":"apps/git/robot","field":"token"}}`},
+		{"/pipelines/payments/secret-refs", `{"repository_url":%q,"refs":["refs/heads/release/*"]}`},
+		{"/pipelines/payments/credential", `{"repository_url":%q,"credential":{"store":"vault","key":"apps/git/robot","field":"token"}}`},
 	} {
-		if got := s.rawAs(t, "stale", "PUT", c.path, c.body, "Idempotency-Key", "stale-"+strings.ReplaceAll(c.path[len("/pipelines/payments/"):], "/", "-")); got.status != 401 || got.body["code"] != "step_up_required" {
-			t.Errorf("%s with no recent passkey: %d %v", c.path, got.status, got.body)
+		const here, there = "https://git.example.com/acme/payments.git", "https://git.example.net/acme/payments.git"
+		body, tag := fmt.Sprintf(c.body, here), s.call(t, "GET", "/payments", "").etag
+		send := func(who, what, body string, h ...string) answer {
+			return s.rawAs(t, who, "PUT", c.path, body, append([]string{"Idempotency-Key", what + strings.ReplaceAll(c.path[len("/pipelines/payments/"):], "/", "-")}, h...)...)
 		}
-		if got := s.rawAs(t, "owner", "PUT", c.path, c.body, "Idempotency-Key", "owner-"+strings.ReplaceAll(c.path[len("/pipelines/payments/"):], "/", "-")); got.status != 200 {
+		// What a person decided on an old page gives no secret to where the pipeline was pointed since.
+		moved := s.call(t, "PATCH", "/payments", `{"repository_url":"`+there+`"}`, "If-Match", tag)
+		if moved.status != 200 {
+			t.Fatalf("point the pipeline elsewhere: %d %v", moved.status, moved.body)
+		}
+		if got := send("owner", "none-", body); got.status != 428 {
+			t.Errorf("%s with no If-Match: %d %v", c.path, got.status, got.body)
+		}
+		if got := send("owner", "old-", body, "If-Match", tag); got.status != 412 {
+			t.Errorf("%s of the version before the move: %d %v", c.path, got.status, got.body)
+		}
+		if got := send("owner", "seen-", body, "If-Match", moved.etag); got.status != 409 {
+			t.Errorf("%s for the address before the move: %d %v", c.path, got.status, got.body)
+		}
+		tag = s.call(t, "PATCH", "/payments", `{"repository_url":"`+here+`"}`, "If-Match", moved.etag).etag
+		wantsPasskey(t, c.path+" with no recent passkey", send("stale", "stale-", body, "If-Match", tag), "")
+		wantsPasskey(t, c.path+" with the word of an identity provider", send("provider", "provider-", body, "If-Match", tag), "add one first")
+		if got := send("owner", "owner-", body, "If-Match", tag); got.status != 200 {
 			t.Errorf("%s: %d %v", c.path, got.status, got.body)
 		}
 	}

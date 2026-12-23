@@ -114,6 +114,8 @@ type Queue struct {
 	wake   func(org, pool uuid.UUID, labels []string)
 	kinds  map[string]string
 	keys   Keys
+	// started is when this server's queue was made: no lease is found ended until one full length after it.
+	started time.Time
 }
 
 // Errors of the queue.
@@ -149,7 +151,7 @@ const (
 	KindItemFinished entry.Kind = "access.station_item.finished"
 	// KindItemReleased: a Station handed back an item it held.
 	KindItemReleased entry.Kind = "access.station_item.released"
-	// KindItemsReleased: the items a Station held were made claimable, as its revocation does.
+	// KindItemsReleased: the items a Station held were made claimable, as its revocation does and its word that it no longer works on them.
 	KindItemsReleased entry.Kind = "access.station_items.released"
 	// KindItemsSwept: finished items past their retention were removed.
 	KindItemsSwept entry.Kind = "access.station_items.swept"
@@ -173,7 +175,7 @@ func LedgerKinds() []entry.Spec {
 		Kind: KindItemReleased, Explain: "A Station handed back an item it held: it is queued again at once, its claim not counted.",
 		Fields: []entry.Field{{Name: "item", Type: entry.FieldUUID}, {Name: "fence", Type: entry.FieldInt}},
 	}, {
-		Kind: KindItemsReleased, Explain: "The items a Station held were made claimable at once, as its revocation does; the next claim of each raises its fence. Those its module had begun were failed as lost instead.",
+		Kind: KindItemsReleased, Explain: "The items a Station held were made claimable at once, because it was revoked or said that it no longer works on them; the next claim of each raises its fence. Those its module had begun were failed as lost instead.",
 		Fields: []entry.Field{{Name: "station", Type: entry.FieldUUID}, {Name: "items", Type: entry.FieldInt}, {Name: "failed", Type: entry.FieldInt}},
 	}, {
 		Kind: KindItemsSwept, Explain: "Finished items past their retention were removed.",
@@ -186,7 +188,7 @@ func New(cfg Config) (*Queue, error) {
 	if cfg.Clock == nil || cfg.Recorder == nil {
 		return nil, ErrConfig
 	}
-	return &Queue{clock: cfg.Clock, rec: cfg.Recorder, limits: cfg.Limits.withDefaults(), wake: cfg.Wake, kinds: maps.Clone(cfg.ModuleKinds), keys: cfg.Keys}, nil
+	return &Queue{clock: cfg.Clock, rec: cfg.Recorder, limits: cfg.Limits.withDefaults(), wake: cfg.Wake, kinds: maps.Clone(cfg.ModuleKinds), keys: cfg.Keys, started: cfg.Clock.Now()}, nil
 }
 
 // Limits are the settings the queue runs with.
@@ -304,17 +306,29 @@ type Claim struct {
 	LeaseExpires time.Time
 }
 
+// Claimer is who claims: the Station, and the run of its program, uuid.Nil from one that does not say. The id of a run is larger than those of the
+// runs before.
+type Claimer struct{ Station, Start uuid.UUID }
+
+func orNil(id uuid.UUID) *uuid.UUID {
+	if id == uuid.Nil {
+		return nil
+	}
+	return &id
+}
+
 // Claim takes at most want items for the Station, in one statement. A Station of another pool, whose labels do not cover an item's,
 // or that is revoked, gets none of it. An item whose lease ended with no claim left is failed as lost by the same statement and is
-// not returned.
-func (q *Queue) Claim(ctx context.Context, tx tenancy.Tx, scope tenancy.Scope, station uuid.UUID, want int) ([]Claim, error) {
+// not returned. Until this server has run for the length of a lease no lease is found ended: the Stations could not renew while it was away.
+func (q *Queue) Claim(ctx context.Context, tx tenancy.Tx, scope tenancy.Scope, by Claimer, want int) ([]Claim, error) {
 	if want <= 0 {
 		return []Claim{}, nil
 	}
 	want = min(want, q.limits.MaxClaim)
 	now := q.clock.Now()
 	rows, err := itemdb.New(tx).ClaimItems(ctx, itemdb.ClaimItemsParams{
-		OrgID: scope.Organization().ID(), StationID: station, Now: now, LeaseUntil: now.Add(q.limits.Lease), Want: clamp32(want),
+		OrgID: scope.Organization().ID(), StationID: by.Station, Start: orNil(by.Start), Now: now, LeaseUntil: now.Add(q.limits.Lease), Want: clamp32(want),
+		Expire: !now.Before(q.started.Add(q.limits.Lease)),
 	})
 	if err != nil {
 		return nil, err
@@ -329,17 +343,20 @@ func (q *Queue) Claim(ctx context.Context, tx tenancy.Tx, scope tenancy.Scope, s
 	return out, nil
 }
 
-// Renewal is the answer to a renewal of a lease: when it ends now, and whether the Station must stop the work (Units.StopIn).
+// Renewal is the answer to a renewal of a lease: when it ends now, how long that is, and whether the Station must stop the work (Units.StopIn).
 type Renewal struct {
 	LeaseExpires time.Time
+	Lease        time.Duration
 	Stop         bool
 }
 
-// Renew extends the lease of an item the Station holds under fence, to a full lease from now. The item may have been stopped: the Station
+// Renew extends the lease of an item the Station holds under fence, to a full lease from now: of the length every item has,
+// or of the one its module gave it when it was begun (Units.BeginIn). The item may have been stopped: the Station
 // then ends the work, and still holds the item to report it.
 func (q *Queue) Renew(ctx context.Context, tx tenancy.Tx, scope tenancy.Scope, station, item uuid.UUID, fence int64) (Renewal, error) {
+	now := q.clock.Now()
 	row, err := itemdb.New(tx).RenewLease(ctx, itemdb.RenewLeaseParams{
-		OrgID: scope.Organization().ID(), ID: item, Fence: fence, StationID: &station, LeaseUntil: q.clock.Now().Add(q.limits.Lease),
+		OrgID: scope.Organization().ID(), ID: item, Fence: fence, StationID: &station, Now: now, LeaseUntil: now.Add(q.limits.Lease),
 	})
 	if tenancy.IsNoRows(err) {
 		return Renewal{}, ErrFence
@@ -347,7 +364,11 @@ func (q *Queue) Renew(ctx context.Context, tx tenancy.Tx, scope tenancy.Scope, s
 	if err != nil || row.LeaseExpiresAt == nil {
 		return Renewal{}, errors.Join(err, ErrFence)
 	}
-	return Renewal{LeaseExpires: *row.LeaseExpiresAt, Stop: row.Stopped}, nil
+	length := q.limits.Lease
+	if row.HoldMs.Valid {
+		length = time.Duration(row.HoldMs.Int64) * time.Millisecond
+	}
+	return Renewal{LeaseExpires: *row.LeaseExpiresAt, Lease: length, Stop: row.Stopped}, nil
 }
 
 // The outcomes a Station reports.
@@ -447,12 +468,42 @@ func notReleased(ctx context.Context, tx tenancy.Tx, scope tenancy.Scope, statio
 	return ErrFence
 }
 
+// CodeRevoked is the result code of an item that was lost because its Station was revoked.
+const CodeRevoked = "station_revoked"
+
 // ReleaseStation makes every item the Station holds claimable now, as its revocation does. Each claim counts; the next claim raises
-// the fence, so the Station's later writes are refused.
+// the fence, so the Station's later writes are refused. An item its module began is failed as lost with the code CodeRevoked.
 func (q *Queue) ReleaseStation(ctx context.Context, tx tenancy.Tx, scope tenancy.Scope, station uuid.UUID) (int64, error) {
-	// One statement: an item its module began is failed as lost with the code station_revoked and the module hears of it, and every
-	// other item the Station holds is made claimable; none escapes between the two.
-	states, err := itemdb.New(tx).ReleaseStationItems(ctx, itemdb.ReleaseStationItemsParams{OrgID: scope.Organization().ID(), StationID: &station, Now: q.clock.Now()})
+	code := CodeRevoked
+	return q.letGo(ctx, tx, scope, itemdb.ReleaseStationItemsParams{StationID: &station, ResultCode: &code})
+}
+
+// Dropped is what a Station says it no longer works on: one item it holds under a fence, or, with no item, everything that runs of its program
+// before Start claimed, and what Start claimed when that run is over. With neither it is everything the Station held.
+type Dropped struct {
+	Item        uuid.UUID
+	Fence       int64
+	Start       uuid.UUID
+	IsStartOver bool
+}
+
+// Drop is a Station's word that it no longer works on what it held, because it started again or had to end the work: what its module had begun
+// is failed as lost now and not when the lease ends, and the rest is claimable. An item the Station does not hold (or not under that fence) is
+// left as it is. It says how many items changed, and a second call changes none.
+func (q *Queue) Drop(ctx context.Context, tx tenancy.Tx, scope tenancy.Scope, station uuid.UUID, what Dropped) (int64, error) {
+	in := itemdb.ReleaseStationItemsParams{StationID: &station, IsOver: true}
+	if what.Item != uuid.Nil {
+		in.Item, in.Fence = &what.Item, what.Fence
+	}
+	in.Start, in.IsStartOver = orNil(what.Start), what.IsStartOver
+	return q.letGo(ctx, tx, scope, in)
+}
+
+// letGo takes items from the Station that holds them, in one statement: an item its module began is failed as lost and the module hears of
+// it, and every other is made claimable; none escapes between the two.
+func (q *Queue) letGo(ctx context.Context, tx tenancy.Tx, scope tenancy.Scope, in itemdb.ReleaseStationItemsParams) (int64, error) {
+	in.OrgID, in.Now = scope.Organization().ID(), q.clock.Now()
+	states, err := itemdb.New(tx).ReleaseStationItems(ctx, in)
 	if err != nil || len(states) == 0 {
 		return 0, err
 	}
@@ -463,7 +514,7 @@ func (q *Queue) ReleaseStation(ctx context.Context, tx tenancy.Tx, scope tenancy
 		}
 	}
 	n := int64(len(states)) - failed
-	return int64(len(states)), q.rec.Record(ctx, tx, scope, entry.Entry{Kind: KindItemsReleased, Target: entry.Ref{Kind: "station", ID: station}, Facts: map[string]any{"station": station, "items": n, "failed": failed}})
+	return int64(len(states)), q.rec.Record(ctx, tx, scope, entry.Entry{Kind: KindItemsReleased, Target: entry.Ref{Kind: "station", ID: *in.StationID}, Facts: map[string]any{"station": *in.StationID, "items": n, "failed": failed}})
 }
 
 // State is an item as the code that queued it reads it.

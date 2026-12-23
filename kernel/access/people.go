@@ -427,6 +427,9 @@ func (s *Service) accept(ctx context.Context, c personCeremonyRow, reg Registrat
 	}
 	var token string
 	err = s.inOrg(ctx, c.org, false, func(ctx context.Context, tx tenancy.Tx, scope tenancy.Scope) (context.Context, []entry.Entry, error) {
+		if serr := c.spend(ctx, tx); serr != nil {
+			return ctx, nil, serr
+		}
 		var st personStarted
 		entries, aerr := s.acceptIn(ctx, tx, scope, c, cred, person, member, old, operator, &st)
 		token = st.token
@@ -504,21 +507,14 @@ func (s *Service) StartMemberSignIn(ctx context.Context, slug string) (Started, 
 }
 
 // FinishMemberSignIn verifies the assertion of a sign-in the browser's cookie names and starts a session of the member the
-// passkey's person is in the ceremony's Organization, for a request from address (Call.ClientAddress). A passkey that does not
+// passkey's person is in the ceremony's Organization. A passkey that does not
 // exist, a person who is not a member and an Organization that does not exist or is being deleted are refused the same way, after
 // the same work: the passkey is looked up and verified (against a key no passkey has when it does not exist), and the membership
-// looked up, before anything tells the Organizations apart. A refused finish spends a try of its address, as a host code does; a
-// finish beyond them is refused uncompared.
-func (s *Service) FinishMemberSignIn(ctx context.Context, address, cookie string, a AssertionJSON, old string) (string, error) {
-	if !s.signInTries.take(address, s.clock.Now()) {
-		s.refuse(ctx, "member_sign_in_finish")
-		return "", errRefused
-	}
+// looked up, before anything tells the Organizations apart. Finishes are not slowed by address (see addressTries): the
+// ceremony is single-use, so there is nothing to guess, and a colleague's failures shut nobody out.
+func (s *Service) FinishMemberSignIn(ctx context.Context, cookie string, a AssertionJSON, old string) (string, error) {
 	token, err := s.memberSignInFinish(ctx, cookie, a, old)
-	switch {
-	case err == nil:
-		s.signInTries.give(address, s.clock.Now())
-	case isRefusal(err):
+	if isRefusal(err) {
 		s.refuse(ctx, "member_sign_in_finish")
 	}
 	return token, err
@@ -555,6 +551,12 @@ func (s *Service) memberSignInFinish(ctx context.Context, cookie string, a Asser
 
 // signInIn uses the verified passkey and starts the session of the person's member, in the transaction of the Organization.
 func (s *Service) signInIn(ctx context.Context, tx tenancy.Tx, c personCeremonyRow, key personKey, old string) (uuid.UUID, personStarted, error) {
+	if err := c.spend(ctx, tx); err != nil {
+		return uuid.Nil, personStarted{}, err
+	}
+	if err := lockCookiePerson(ctx, tx, old); err != nil {
+		return uuid.Nil, personStarted{}, err
+	}
 	if err := s.usePersonKey(ctx, tx, key); err != nil {
 		return uuid.Nil, personStarted{}, err
 	}
@@ -634,6 +636,25 @@ func (s *Service) verifyPerson(ctx context.Context, tx tenancy.Tx, challenge []b
 		return personKey{}, errRefused
 	}
 	return personKey{person: pk.PersonID, id: pk.ID, readCount: pk.SignCount, newCount: int64(got.SignCount), backedUp: got.BackedUp}, nil
+}
+
+// lockCookiePerson takes the person of the session the browser's cookie names, before the person who signs in is taken. A sign-in ends
+// that session in its own transaction, and it may be another person's (a shared browser): whatever ends a session takes its person first,
+// so a sign-in that held its own person and then wanted the other's session would wait for a removal that waits for it.
+func lockCookiePerson(ctx context.Context, tx tenancy.Tx, old string) error {
+	id, _, ok := parseToken(old)
+	if !ok {
+		return nil
+	}
+	q := accessdb.New(tx)
+	row, err := q.GetPersonSession(ctx, id)
+	if err == nil && row.EndedAt == nil {
+		_, err = q.LockPerson(ctx, row.PersonID)
+	}
+	if tenancy.IsNoRows(err) {
+		return nil
+	}
+	return err
 }
 
 // usePersonKey moves the counter of a verified passkey on, if no other use moved it since it was read: a passkey used twice at
@@ -775,6 +796,7 @@ func (s *Service) startPersonSessionOn(ctx context.Context, tx tenancy.Tx, perso
 	if err != nil {
 		return personStarted{}, err
 	}
+	s.fallback.good(id) // a new session is read before a stranger's guess
 	out.session, out.token = id, token
 	out.entries = append(out.entries, entry.Entry{Kind: KindMemberSession, Target: memberRef(member), Facts: map[string]any{"session": id}})
 	return out, nil

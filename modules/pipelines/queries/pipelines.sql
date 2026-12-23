@@ -6,6 +6,13 @@ VALUES (@org_id, @id, @name, @name_key, @repository_url, sqlc.narg('credential_s
     sqlc.narg('credential_field'), @default_branch, @definition_path, @settings::jsonb, sqlc.narg('pool_id'), sqlc.narg('repository_id'), sqlc.narg('secret_refs')::text[], now(), now())
 RETURNING *;
 
+-- name: ClearAccessOfRepository :many
+-- Takes the credential off every pipeline of the Organization linked to a hosted repository that is going, trashed ones too, and answers
+-- which: another repository may be made at the address the credential was named for.
+UPDATE pipelines.pipelines SET credential_store = NULL, credential_key = NULL, credential_field = NULL, version = version + 1, updated_at = now()
+WHERE org_id = @org_id AND repository_id = @repository_id AND credential_store IS NOT NULL
+RETURNING id;
+
 -- name: UnlinkRepository :many
 -- Takes the link to a hosted repository off every pipeline of the Organization that has it, trashed ones too, and answers which.
 UPDATE pipelines.pipelines SET repository_id = NULL, version = version + 1, updated_at = now()
@@ -111,10 +118,6 @@ DELETE FROM pipelines.secret_grants WHERE org_id = @org_id AND id = @id RETURNIN
 -- Takes away the grants made to a repository or a pipeline, when it is removed for good, and answers them.
 DELETE FROM pipelines.secret_grants WHERE org_id = @org_id AND target_kind = @target_kind AND target_id = @target_id RETURNING *;
 
--- name: CountGrantsOfRepository :one
--- How many grants are made to a repository, counted up to one: whether there are any.
-SELECT count(*)::bigint AS held FROM (SELECT 1 FROM pipelines.secret_grants WHERE org_id = @org_id AND target_kind = 'repository' AND target_id = @repository_id LIMIT 1) AS g;
-
 -- name: ReserveGrantSlot :one
 -- One more grant counted for the Organization, when it holds fewer than most; no row when it holds its limit. The count is moved in the
 -- transaction of the creation, so two creations at once cannot both take the last place.
@@ -136,10 +139,20 @@ WHERE org_id = @org_id AND ((target_kind = 'pipeline' AND target_id = @pipeline_
 -- Removes at most batch grants of the Organization, for its deletion.
 DELETE FROM pipelines.secret_grants WHERE (org_id, id) IN (SELECT g.org_id, g.id FROM pipelines.secret_grants g WHERE g.org_id = @org_id LIMIT @batch);
 
--- name: GetPipelineForGrant :one
--- The id of the live pipeline of an id, read and not locked, to say whether a grant may be made to it: a pipeline in the trash keeps its
--- grants, which are listed, but is not granted to.
-SELECT id FROM pipelines.pipelines WHERE org_id = @org_id AND id = @id AND state = 'live';
+-- name: LockPipelineForGrant :one
+-- Where the live pipeline of an id reads from, held as it is until the grant to it stands: a pipeline in the trash keeps its grants, which
+-- are listed, but is not granted to.
+SELECT repository_url, definition_path FROM pipelines.pipelines WHERE org_id = @org_id AND id = @id AND state = 'live' FOR SHARE;
+
+-- name: PipelinesOfRepository :many
+-- Every pipeline linked to a repository. An archived one and one in the trash are among them, because each can be brought back as it was.
+SELECT * FROM pipelines.pipelines WHERE org_id = @org_id AND repository_id = @repository_id::uuid ORDER BY id;
+
+-- name: GrantsAround :many
+-- The grants of secrets made to a repository or to a pipeline linked to it.
+SELECT * FROM pipelines.secret_grants g
+WHERE g.org_id = @org_id AND g.use = 'secret' AND ((g.target_kind = 'repository' AND g.target_id = @repository_id::uuid)
+    OR (g.target_kind = 'pipeline' AND g.target_id IN (SELECT p.id FROM pipelines.pipelines p WHERE p.org_id = @org_id AND p.repository_id = @repository_id::uuid)));
 
 -- name: LinkedDefinitionPaths :many
 -- The definition paths of the live pipelines linked to a repository, which a grant to the repository covers by default.

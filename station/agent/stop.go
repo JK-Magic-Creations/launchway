@@ -20,6 +20,16 @@ func (w Work) IsStopped() bool {
 	}
 }
 
+// IsLost says whether the Station no longer holds the item.
+func (w Work) IsLost() bool {
+	select {
+	case <-w.Lost:
+		return true
+	default:
+		return false
+	}
+}
+
 // OnStop calls do once stop closes, unless ctx ends first. It returns what ends the watch and waits for it, which the caller defers: after
 // it, do is not called any more. A nil channel never closes.
 func OnStop(ctx context.Context, name string, stop <-chan struct{}, do func()) (end func()) {

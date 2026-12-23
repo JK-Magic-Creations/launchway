@@ -2,6 +2,7 @@ package git
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"strings"
 
@@ -9,15 +10,25 @@ import (
 
 	"github.com/jk-magic-creations/launchway-kernel/kernel/api"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/records/entry"
+	"github.com/jk-magic-creations/launchway-kernel/kernel/tenancy"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/work"
+	"github.com/jk-magic-creations/launchway-kernel/modules/git/gitdb"
 	"github.com/jk-magic-creations/launchway-kernel/modules/git/refrule"
 )
 
-// judgePush holds the refs a push asks to move to the rules of the repository, before Git runs: by name, so that nothing of the push is
+// judgePush is the judgement of a push before the refs move: an archived repository takes none, and any other holds it to its rules.
+func (h *Hosting) judgePush(ctx context.Context, u *work.Unit, repo uuid.UUID, changes []api.RefChange) (api.RefPlan, error) {
+	if err := refuseArchived(ctx, u, repo); err != nil {
+		return api.RefPlan{}, err
+	}
+	return h.judgeRules(ctx, u, repo, changes)
+}
+
+// judgeRules holds the refs a push asks to move to the rules of the repository, before Git runs: by name, so that nothing of the push is
 // stored when a rule refuses it. A rule that forbids a forced update is Git's to enforce, with the objects of the push, and so the
 // plan tells the transport to run Git with the refusal of every update that is not a fast-forward. One refusal for the whole push, with
 // a line for each ref that breaks a rule. Rules that cannot be read refuse the push: an error here is never an allowance.
-func (h *Hosting) judgePush(ctx context.Context, u *work.Unit, repo uuid.UUID, changes []api.RefChange) (api.RefPlan, error) {
+func (h *Hosting) judgeRules(ctx context.Context, u *work.Unit, repo uuid.UUID, changes []api.RefChange) (api.RefPlan, error) {
 	all, err := h.refRulesOf(ctx, u, repo)
 	if err != nil {
 		return api.RefPlan{}, err
@@ -26,11 +37,15 @@ func (h *Hosting) judgePush(ctx context.Context, u *work.Unit, repo uuid.UUID, c
 	for _, r := range all {
 		rules = append(rules, r.judged())
 	}
-	rules, err = refrule.Prepare(rules)
-	if err != nil {
-		return api.RefPlan{}, err // a rule that is not readable refuses the push, as rules that cannot be read do: it is never one that covers nothing
+	// A rule that is not readable refuses the push, as rules that cannot be read do: it is never one that covers nothing.
+	var held map[string]bool
+	if rules, err = refrule.Prepare(rules); err == nil {
+		held, err = h.secretRefsForAgent(ctx, u, repo, all, rules, changes)
 	}
-	who := refrule.Actor{ID: u.Actor().Ref}
+	if err != nil {
+		return api.RefPlan{}, err
+	}
+	who := ruleActor(u.Actor())
 	var plan api.RefPlan
 	var lines []string
 	var first *refusedRef
@@ -46,6 +61,9 @@ func (h *Hosting) judgePush(ctx context.Context, u *work.Unit, repo uuid.UUID, c
 			}
 			plan.Bypassed[c.Ref] = append(plan.Bypassed[c.Ref], api.RefBypass{Rule: use.Rule, Kind: use.Kind, Pattern: use.Pattern, Reason: use.Reason})
 		}
+		if held[c.Ref] {
+			v.Refused = append([]refrule.Use{{Scope: refrule.ScopeDefault, Kind: kindSecretRef}}, v.Refused...)
+		}
 		if len(v.Refused) > 0 {
 			lines = append(lines, refusalLine(c.Ref, v.Refused))
 			if first == nil {
@@ -58,6 +76,86 @@ func (h *Hosting) judgePush(ctx context.Context, u *work.Unit, repo uuid.UUID, c
 			Record: refusalEntry(repo, first, len(lines))}
 	}
 	return plan, nil
+}
+
+// archivedPush is what a push to an archived repository is told.
+const archivedPush = "This repository is archived and takes no pushes, so nothing was changed. Take it out of the archive to push to it."
+
+// refuseArchived refuses the push of an archived repository. The door has found that the caller may push, so they are told why.
+func refuseArchived(ctx context.Context, u *work.Unit, repo uuid.UUID) error {
+	row, err := gitdb.New(u.Tx()).LiveByID(ctx, gitdb.LiveByIDParams{OrgID: u.Organization(), ID: repo})
+	switch {
+	case tenancy.IsNoRows(err):
+		return nil // gone: the rules find that below, and the transport has its own answer
+	case err != nil:
+		return err
+	case row.IsArchived:
+		return &api.RefusedPush{Message: archivedPush}
+	}
+	return nil
+}
+
+// kindSecretRef is what a refusal says was forbidden when an agent would write where secrets are given.
+const kindSecretRef = "secret_ref"
+
+// writtenByAgent is what an agent is told then: what to do instead.
+const writtenByAgent = "runs of it are given secrets and no rule of this repository that a person set covers it (the one a repository is made with counts once a person has changed it, and one of the Organization when it forbids direct pushes), so an agent does not write to it: push another branch and open a pull request, or ask a person to set the rule of this ref"
+
+// SecretsReach says which of the full refs of a repository have runs that a granted secret can reach, in the unit given and with the default
+// branch the repository has.
+type SecretsReach func(ctx context.Context, u *work.Unit, repository uuid.UUID, defaultBranch string, refs []string) (map[string]bool, error)
+
+// secretRefsForAgent are the refs of a push that an agent may not make or move: their runs can reach a granted secret, and no rule that a
+// person made for this repository, or that forbids direct pushes, covers them. A rule of the Organization that lets everyone push says nothing
+// about this ref, and the rule every repository is made with for its default branch is nobody's decision until a person changes it. Whoever asks for a deletion writes nothing there. When it cannot be told, the push is refused.
+func (h *Hosting) secretRefsForAgent(ctx context.Context, u *work.Unit, repo uuid.UUID, all []RefRule, rules []refrule.Rule, changes []api.RefChange) (map[string]bool, error) {
+	if !u.Actor().DrivenByAgent() {
+		return nil, nil
+	}
+	made := make([]refrule.Rule, 0, len(rules))
+	for i, r := range all {
+		if !r.Default && (r.Repository != uuid.Nil || !r.AllowDirect) {
+			made = append(made, rules[i])
+		}
+	}
+	var refs []string
+	for _, c := range changes {
+		covering, err := refrule.Covering(made, c.Ref)
+		if err != nil {
+			return nil, err
+		}
+		if len(covering) == 0 && !isZeroObject(c.New) {
+			refs = append(refs, c.Ref)
+		}
+	}
+	if len(refs) == 0 {
+		return nil, nil
+	}
+	row, err := gitdb.New(u.Tx()).LiveByID(ctx, gitdb.LiveByIDParams{OrgID: u.Organization(), ID: repo})
+	if tenancy.IsNoRows(err) {
+		return nil, ErrNotFound
+	}
+	if err != nil {
+		return nil, err
+	}
+	if h.secretsReach == nil {
+		err = errors.New("git: an agent writes to a ref, and the server gave the module no way to ask whether its runs are given secrets")
+	} else {
+		var reached map[string]bool
+		if reached, err = h.secretsReach(ctx, u, repo, row.DefaultBranch, refs); err == nil {
+			return reached, nil
+		}
+	}
+	return nil, api.NewError("unavailable", "It could not be told whether the runs of this ref are given secrets, so nothing was changed. Try again in a moment.").WithCause(err).WithRetryAfter(5)
+}
+
+// ruleActor is who the rules judge a push by. A rule names people who may create a ref or bypass the rule, and they decide it themselves: an
+// agent, and whoever comes in through the tools endpoint, is judged as nobody the rule names, whatever id the credential acts as.
+func ruleActor(by entry.Actor) refrule.Actor {
+	if by.DrivenByAgent() {
+		return refrule.Actor{}
+	}
+	return refrule.Actor{ID: by.Ref}
 }
 
 // MaxRulesNamed is the most rules one line of a refusal names; the rest are counted.
@@ -97,6 +195,10 @@ func refusalLine(ref string, uses []refrule.Use) string {
 		if i >= MaxRulesNamed {
 			more = len(uses) - MaxRulesNamed
 			break
+		}
+		if use.Kind == kindSecretRef {
+			parts = append(parts, writtenByAgent)
+			continue
 		}
 		if use.Scope == refrule.ScopeDefault {
 			parts = append(parts, fmt.Sprintf("%s (no rule covers this tag, and a tag is not moved or removed unless a rule says it may be)", refusedWords(use.Kind)))

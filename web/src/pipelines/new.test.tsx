@@ -146,7 +146,7 @@ describe("a new pipeline", () => {
     await screen.findByRole("button", { name: both }, { timeout: 3000 });
     fireEvent.change(screen.getByLabelText("Where to commit"), { target: { value: "new" } });
     await press(both);
-    expect(await screen.findByText(/needs the pipelines\.create permission/)).toBeTruthy();
+    expect(await screen.findByText(/Needs pipelines\.create/)).toBeTruthy();
     expect(
       screen
         .getAllByRole("status")

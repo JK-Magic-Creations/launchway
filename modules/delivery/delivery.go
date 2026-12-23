@@ -40,6 +40,7 @@ func (Module) Manifest() module.Manifest {
 		Migrations: &module.Migrations{FS: migrations},
 		Contract:   contractYAML,
 		Decisions:  []string{PermissionProtect},
+		Asks:       []string{PermissionProtect},
 		Records:    kinds(),
 		Signals: []module.SignalKind{{
 			Kind:    SignalEnvironmentChanged,

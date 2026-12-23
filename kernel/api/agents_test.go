@@ -39,7 +39,7 @@ paths:
       x-launchway-records: []
       x-launchway-records-reason: "a fixture of the tests of agents that writes no entry"
       x-launchway-permission: agentry.use
-      x-launchway-error-codes: [not_found]
+      x-launchway-error-codes: [not_found, unprocessable]
       parameters:
         - $ref: "#/components/parameters/CSRFWithSession"
         - $ref: "#/components/parameters/Organization"
@@ -61,6 +61,8 @@ paths:
                 id: 0192f6c2-7c4a-7b1e-9d1a-3f8f0e2a4b10
         "404":
           $ref: "#/components/responses/NotFound"
+        "422":
+          $ref: "#/components/responses/Unprocessable"
   /v1/organizations/{organization}/agentry/purge:
     delete:
       operationId: agentryPurge
@@ -135,7 +137,7 @@ components:
           description: The id of the Organization.
 `
 
-type agentModule struct{}
+type agentModule struct{ refuse error }
 
 func (agentModule) Name() string { return "agentry" }
 
@@ -143,8 +145,11 @@ func (agentModule) Contract() contract.Fragment {
 	return contract.Fragment{Name: "agentry", Data: []byte(agentContract)}
 }
 
-func (agentModule) Register(r *api.Registry) error {
+func (m agentModule) Register(r *api.Registry) error {
 	answer := func(_ context.Context, call *api.PartCall, _ api.None) (peeked, error) {
+		if m.refuse != nil {
+			return peeked{}, m.refuse
+		}
 		return peeked{ID: call.Scope.Organization().ID().String()}, nil
 	}
 	if err := api.HandlePart(r, "agentryDecide", answer); err != nil {

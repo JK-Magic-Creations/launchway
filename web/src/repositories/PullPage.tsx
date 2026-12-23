@@ -1,6 +1,7 @@
 import { lazy, Suspense, useCallback, useState } from "react";
 import { useMemberId } from "../access/memberSession.ts";
 import type { Schemas } from "../api/contract.gen.ts";
+import { part } from "../app/lazyPart.tsx";
 import { useRead } from "../app/useRead.ts";
 import { Card } from "../kit/Card.tsx";
 import { Facts } from "../kit/Facts.tsx";
@@ -22,7 +23,7 @@ import { openedBy, type PullChanges, type Pulls, pullState, type VersionedPull }
 import type { CodeSource } from "./source.ts";
 
 // The view of a change is loaded when the files are first looked at.
-const Changes = lazy(() => import("./Changes.tsx").then((m) => ({ default: m.Changes })));
+const Changes = lazy(() => part(import("./Changes.tsx")).then((m) => ({ default: m.Changes })));
 
 const count = (n: number, one: string) => `${n.toLocaleString("en-US")} ${one}${n === 1 ? "" : "s"}`;
 

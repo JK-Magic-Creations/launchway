@@ -1,5 +1,6 @@
 import { lazy, Suspense, useCallback } from "react";
 import { ApiError } from "../api/http.ts";
+import { part } from "../app/lazyPart.tsx";
 import { useKeyset } from "../app/useKeyset.ts";
 import { useRead } from "../app/useRead.ts";
 import { Card } from "../kit/Card.tsx";
@@ -18,7 +19,7 @@ import { HiddenNote, Name } from "./Name.tsx";
 import { RefPicker } from "./RefPicker.tsx";
 import type { CodeSource } from "./source.ts";
 
-const Changes = lazy(() => import("./Changes.tsx").then((m) => ({ default: m.Changes })));
+const Changes = lazy(() => part(import("./Changes.tsx")).then((m) => ({ default: m.Changes })));
 
 function Read({
   source,

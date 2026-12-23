@@ -362,7 +362,7 @@ func (f *fixture) claim(st uuid.UUID, want int) []stations.Claim {
 	var claims []stations.Claim
 	f.do(func(ctx context.Context, tx tenancy.Tx) error {
 		var err error
-		claims, err = f.q.Claim(ctx, tx, f.scope, st, want)
+		claims, err = f.q.Claim(ctx, tx, f.scope, stations.Claimer{Station: st}, want)
 		return err
 	})
 	return claims
@@ -515,7 +515,7 @@ func (f *fixture) claimFor(q *stations.Queue, st uuid.UUID) func(context.Context
 		var got []stations.Claim
 		err := wall.InOrg(ctx, f.scope, tenancy.Options{}, func(ctx context.Context, tx tenancy.Tx) error {
 			var err error
-			got, err = q.Claim(ctx, tx, f.scope, st, 1)
+			got, err = q.Claim(ctx, tx, f.scope, stations.Claimer{Station: st}, 1)
 			return err
 		})
 		return got, err
@@ -633,7 +633,7 @@ func TestOnlyClaimsRenewalsAndTheTimeSeenGoUnrecorded(t *testing.T) {
 		return err
 	})
 	claim := func(ctx context.Context, tx tenancy.Tx) error {
-		got, err := f.q.Claim(ctx, tx, f.scope, st, 1)
+		got, err := f.q.Claim(ctx, tx, f.scope, stations.Claimer{Station: st}, 1)
 		if len(got) == 1 {
 			fence = got[0].Fence
 		}
