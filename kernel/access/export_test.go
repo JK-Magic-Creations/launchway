@@ -785,7 +785,14 @@ func NewReplayMemory(limit, share int) *ReplayMemory {
 
 // Take is the one question the memory answers: whether the id is new for the principal.
 func (r *ReplayMemory) Take(owner, id string, until, now time.Time) bool {
-	return r.m.take(owner, id, until, now)
+	return r.m.admit(owner, id, until, now) == nil
+}
+
+// Held is how many ids the memory keeps.
+func (r *ReplayMemory) Held() int {
+	r.m.mu.Lock()
+	defer r.m.mu.Unlock()
+	return len(r.m.seen)
 }
 
 // ReplayMemories are the memories of the Stations' assertions and of the replicas' of a server.
@@ -935,3 +942,8 @@ func (s *Service) CountCeremonies(ctx context.Context) (int, error) {
 
 // NotACopyForTest is what a question inside a unit that only reads makes of the answer of the database it is on.
 func NotACopyForTest(follows bool, err error) error { return notACopy(follows, err) }
+
+// BoundReplays gives the server empty memories of assertion ids of at most limit ids and share for each principal.
+func (s *Service) BoundReplays(limit, share int) {
+	s.replays, s.roleReplays = newReplays(limit, share), newReplays(limit, share)
+}

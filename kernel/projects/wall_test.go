@@ -74,10 +74,12 @@ func seedProjects(ctx context.Context, q *projectsdb.Queries, org uuid.UUID, tag
 			return q.AddDay(ctx, projectsdb.AddDayParams{OrgID: org, ID: uuid.New(), ResourceID: res, Day: 1, Runs: 1})
 		},
 		func() error {
-			return q.InsertVariable(ctx, projectsdb.InsertVariableParams{OrgID: org, ID: uuid.New(), Name: name, TypeName: "string", Value: "v", UpdatedAt: at})
+			_, err := q.InsertVariable(ctx, projectsdb.InsertVariableParams{OrgID: org, ID: uuid.New(), Name: name, TypeName: "string", Value: "v", UpdatedAt: at})
+			return err
 		},
 		func() error {
-			return q.InsertVariable(ctx, projectsdb.InsertVariableParams{OrgID: org, ID: uuid.New(), ProjectID: &child, Name: name, TypeName: "string", Value: "v", UpdatedAt: at})
+			_, err := q.InsertVariable(ctx, projectsdb.InsertVariableParams{OrgID: org, ID: uuid.New(), ProjectID: &child, Name: name, TypeName: "string", Value: "v", UpdatedAt: at})
+			return err
 		},
 		func() error {
 			return q.InsertVariableChange(ctx, projectsdb.InsertVariableChangeParams{OrgID: org, ID: uuid.New(), Name: name, Action: "set", Value: "v", ChangedAt: at})
@@ -107,7 +109,7 @@ func tuneProjects(_ string, params any) {
 	case *projectsdb.InsertVariableParams:
 		p.Name, p.TypeName, p.ProjectID, p.Environment = "wall_"+strings.ReplaceAll(p.ID.String(), "-", ""), "string", nil, ""
 	case *projectsdb.UpdateVariableParams:
-		p.TypeName, p.IsLocked = "string", false
+		p.TypeName = "string"
 	case *projectsdb.InsertVariableChangeParams:
 		p.Action, p.ProjectID = "set", nil
 	case *projectsdb.TrimVariableChangesParams:

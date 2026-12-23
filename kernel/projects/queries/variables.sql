@@ -8,17 +8,35 @@ WHERE org_id = @org_id AND (project_id IS NULL OR project_id = sqlc.narg(project
 ORDER BY name, project_id NULLS FIRST, environment
 LIMIT @row_limit;
 
+-- name: LockVariableName :many
+-- The rows of one name at the Organization and at one Project, held for a change. Every writer of a variable reads it here first,
+-- and the rows are locked in this order, the Organization's before a Project's: a change sees the one before it, whole.
+SELECT id, project_id, name, environment, type_name, value, description, is_trusted_only, is_locked, version, updated_at
+FROM kernel.variables
+WHERE org_id = @org_id AND (project_id IS NULL OR project_id = sqlc.narg(project_id)) AND name = @name
+ORDER BY name, project_id NULLS FIRST, environment
+LIMIT @row_limit
+FOR UPDATE;
+
 -- name: VariableCount :one
 SELECT count(*) FROM kernel.variables WHERE org_id = @org_id AND project_id IS NOT DISTINCT FROM sqlc.narg(project_id);
 
--- name: InsertVariable :exec
+-- name: InsertVariable :execrows
+-- A first value. No row is written when another has been written for the name, level and environment meanwhile.
 INSERT INTO kernel.variables (org_id, id, project_id, name, environment, type_name, value, description, is_trusted_only, updated_at)
-VALUES (@org_id, @id, sqlc.narg(project_id), @name, @environment, @type_name, @value, @description, @is_trusted_only, @updated_at);
+VALUES (@org_id, @id, sqlc.narg(project_id), @name, @environment, @type_name, @value, @description, @is_trusted_only, @updated_at)
+ON CONFLICT DO NOTHING;
 
 -- name: UpdateVariable :exec
+-- A new value. The lock is SetVariableLock's alone.
 UPDATE kernel.variables
-SET type_name = @type_name, value = @value, description = @description, is_trusted_only = @is_trusted_only, is_locked = @is_locked,
+SET type_name = @type_name, value = @value, description = @description, is_trusted_only = @is_trusted_only,
     version = version + 1, updated_at = @updated_at
+WHERE org_id = @org_id AND id = @id;
+
+-- name: SetVariableLock :exec
+UPDATE kernel.variables
+SET is_locked = @is_locked, version = version + 1, updated_at = @updated_at
 WHERE org_id = @org_id AND id = @id;
 
 -- name: DeleteVariable :exec

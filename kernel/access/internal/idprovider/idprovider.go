@@ -65,12 +65,6 @@ const (
 	discoveryLife = 10 * time.Minute
 	failureLife   = 5 * time.Second
 	discoveries   = 256
-	// places is how many steps may be waiting for providers at once on one server, placesOrganization how many of one Organization's and
-	// placesConnection how many of one connection's. They are counted by who waits and never by the issuer or its host, which anyone can
-	// type: an Organization that connects another's issuer, or many issuers, fills its own places and no one else's.
-	places             = 64
-	placesOrganization = 8
-	placesConnection   = 4
 )
 
 // Problem is why a provider could not be used: its Reason is one of a closed list and its text is written here, so nothing a provider
@@ -145,6 +139,9 @@ type Client struct {
 	kept    map[source]kept
 	waiting map[uuid.UUID]int
 	total   int
+	seated  map[seat]int
+	queued  map[uuid.UUID]bool
+	left    chan struct{}
 }
 
 type privateHost struct {
@@ -179,7 +176,7 @@ type document struct {
 
 // New makes a client.
 func New(cfg Config) (*Client, error) {
-	c := &Client{clock: cfg.Clock, log: cfg.Log, private: map[string]privateHost{}, kept: map[source]kept{}, waiting: map[uuid.UUID]int{}}
+	c := &Client{clock: cfg.Clock, log: cfg.Log, private: map[string]privateHost{}, kept: map[source]kept{}, waiting: map[uuid.UUID]int{}, seated: map[seat]int{}, queued: map[uuid.UUID]bool{}, left: make(chan struct{})}
 	if c.log == nil {
 		c.log = slog.Default()
 	}
@@ -234,6 +231,9 @@ type Party struct {
 	Issuer, ClientID, Secret string
 	// Return is the exact address the provider sends the browser back to.
 	Return string
+	// From is the client address of the caller the step is for, as the API read it (api.Call.ClientAddress); empty for a step that
+	// is for no caller's address.
+	From string
 }
 
 // Ask is what one sign-in carries.
@@ -270,29 +270,41 @@ func (c *Client) Check(ctx context.Context, p Party) error {
 	})
 }
 
-// Address is where the browser goes to sign in.
+// Address is where the browser goes to sign in. It takes a place only when the provider's document has to be fetched.
 func (c *Client) Address(ctx context.Context, p Party, a Ask) (string, error) {
-	var out string
-	err := c.step(ctx, p, func(ctx context.Context, r reach) error {
-		doc, err := c.discover(ctx, r)
-		if err != nil {
-			return err
-		}
-		opts := []oauth2.AuthCodeOption{oidc.Nonce(a.Nonce), oauth2.S256ChallengeOption(a.Verifier)}
-		if a.Fresh {
-			// Some providers honour one and some the other. Neither is believed: the time in the token is.
-			opts = append(opts, oauth2.SetAuthURLParam("max_age", "0"), oauth2.SetAuthURLParam("prompt", "login"))
-		}
-		out = config(p, doc).AuthCodeURL(a.State, opts...)
-		return nil
-	})
-	return out, err
+	doc, known, err := c.recall(c.reach(p).source)
+	if !known {
+		err = c.step(ctx, p, func(ctx context.Context, r reach) (ferr error) {
+			doc, ferr = c.discover(ctx, r)
+			return ferr
+		})
+	}
+	if err != nil {
+		return "", err
+	}
+	opts := []oauth2.AuthCodeOption{oidc.Nonce(a.Nonce), oauth2.S256ChallengeOption(a.Verifier)}
+	if a.Fresh {
+		// Some providers honour one and some the other. Neither is believed: the time in the token is.
+		opts = append(opts, oauth2.SetAuthURLParam("max_age", "0"), oauth2.SetAuthURLParam("prompt", "login"))
+	}
+	return config(p, doc).AuthCodeURL(a.State, opts...), nil
 }
 
 // Exchange trades the code for an ID token and verifies it.
 func (c *Client) Exchange(ctx context.Context, p Party, a Answer) (Proof, error) {
+	place, err := c.Hold(ctx, p)
+	if err != nil {
+		return Proof{}, err
+	}
+	defer place.Free()
+	return place.Exchange(ctx, p, a)
+}
+
+// Exchange is Client.Exchange in a place held already, for the party of the connection it was held for.
+func (h *Place) Exchange(ctx context.Context, p Party, a Answer) (Proof, error) {
+	c := h.c
 	var out Proof
-	err := c.step(ctx, p, func(ctx context.Context, r reach) error {
+	err := c.run(ctx, p, func(ctx context.Context, r reach) error {
 		doc, err := c.discover(ctx, r)
 		if err != nil {
 			return err
@@ -384,18 +396,27 @@ func (c *Client) verify(ctx context.Context, r reach, p Party, doc document, raw
 	return proof, nil
 }
 
-// discover returns the provider's document, kept for discoveryLife, or why there is none, kept for failureLife.
-func (c *Client) discover(ctx context.Context, r reach) (document, error) {
+// recall is what is kept of a source's document: the document for discoveryLife, or why there was none for failureLife.
+func (c *Client) recall(s source) (doc document, known bool, err error) {
 	now := c.clock.Now()
 	c.mu.Lock()
-	k, ok := c.kept[r.source]
-	c.mu.Unlock()
+	defer c.mu.Unlock()
+	k, ok := c.kept[s]
 	life := discoveryLife
 	if k.err != nil {
 		life = failureLife
 	}
 	if age := now.Sub(k.at); ok && age >= 0 && age < life {
-		return k.doc, k.err
+		return k.doc, true, k.err
+	}
+	return document{}, false, nil
+}
+
+// discover returns the provider's document, or why there is none, as recalled or else fetched now.
+func (c *Client) discover(ctx context.Context, r reach) (document, error) {
+	now := c.clock.Now()
+	if doc, known, err := c.recall(r.source); known {
+		return doc, err
 	}
 	doc, err := c.document(ctx, r)
 	if err != nil && ctx.Err() != nil {
@@ -546,12 +567,18 @@ func unreachable(err error) error {
 	return errUnreachable()
 }
 
-// step runs one step within stepTime, in one of the places of the connection.
+// step runs one step in one of the places of the connection.
 func (c *Client) step(ctx context.Context, p Party, fn func(context.Context, reach) error) error {
-	if !c.enter(p) {
-		return problem(ReasonBusy, "Too many sign-ins are waiting for this provider. Try again.")
+	place, err := c.Hold(ctx, p)
+	if err != nil {
+		return err
 	}
-	defer c.leave(p)
+	defer place.Free()
+	return c.run(ctx, p, fn)
+}
+
+// run runs a step that holds its place, within stepTime.
+func (c *Client) run(ctx context.Context, p Party, fn func(context.Context, reach) error) error {
 	ctx, cancel := context.WithTimeout(ctx, stepTime)
 	defer cancel()
 	err := fn(ctx, c.reach(p))
@@ -561,27 +588,4 @@ func (c *Client) step(ctx context.Context, p Party, fn func(context.Context, rea
 			"reason", why.Reason, "issuer", p.Issuer, "organization", p.Organization, "connection", p.Connection)
 	}
 	return err
-}
-
-func (c *Client) enter(p Party) bool {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	if c.total >= places || c.waiting[p.Organization] >= placesOrganization || c.waiting[p.Connection] >= placesConnection {
-		return false
-	}
-	c.total++
-	c.waiting[p.Organization]++
-	c.waiting[p.Connection]++
-	return true
-}
-
-func (c *Client) leave(p Party) {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	c.total--
-	for _, id := range []uuid.UUID{p.Organization, p.Connection} {
-		if c.waiting[id]--; c.waiting[id] == 0 {
-			delete(c.waiting, id)
-		}
-	}
 }

@@ -353,7 +353,10 @@ func TestAFailureIsRememberedForSeconds(t *testing.T) {
 // fill takes places for the party until there is none, and says how many it got.
 func (r *rig) fill(p Party) int {
 	n := 0
-	for r.c.enter(p) {
+	for {
+		if entered, _ := r.c.enter(p); !entered {
+			break
+		}
 		n++
 	}
 	return n
@@ -402,5 +405,86 @@ func TestNoErrorCarriesWhatTheProviderSaid(t *testing.T) {
 	}
 	if u, perr := url.Parse(r.party.Issuer); perr != nil || u.Scheme != "https" {
 		t.Error("the test provider is not on https")
+	}
+}
+
+// One client address holds two of a connection's places, so the others are left for everyone else.
+func TestOneAddressHoldsTwoOfAConnectionsPlaces(t *testing.T) {
+	r := newRig(t, inside())
+	mine := r.party
+	mine.From = "192.0.2.1"
+	if n := r.fill(mine); n != 2 {
+		t.Errorf("one address has %d places", n)
+	}
+	theirs := r.party
+	theirs.From = "192.0.2.2"
+	if err := r.c.Check(t.Context(), theirs); err != nil {
+		t.Errorf("another address: %v", err)
+	}
+	elsewhere := mine
+	elsewhere.Connection = uuid.New()
+	if n := r.fill(elsewhere); n != 2 {
+		t.Errorf("the address at another connection has %d places", n)
+	}
+}
+
+// Few steps wait for a place, because each holds its request meanwhile: one for one connection and two on the server.
+func TestFewStepsWaitForAPlace(t *testing.T) {
+	r := newRig(t, inside())
+	first, second, third := uuid.New(), uuid.New(), uuid.New()
+	if !r.c.queue(first) || r.c.queue(first) {
+		t.Error("one step of a connection waits, and no second")
+	}
+	if !r.c.queue(second) || r.c.queue(third) {
+		t.Error("two steps wait on a server, and no third")
+	}
+	r.c.unqueue(first)
+	if !r.c.queue(third) {
+		t.Error("the room of one that stopped waiting is free")
+	}
+}
+
+// Where the browser goes is made from the discovery document. Only fetching it asks the provider, so only that takes a place.
+func TestASignInStartsWithoutAPlaceOnceTheProviderIsKnown(t *testing.T) {
+	r := newRig(t, inside())
+	if _, err := r.c.Address(t.Context(), r.party, ask()); err != nil {
+		t.Fatal(err)
+	}
+	r.fill(r.party)
+	before := r.p.Requests("discovery")
+	address, err := r.c.Address(t.Context(), r.party, ask())
+	if err != nil || address == "" || r.p.Requests("discovery") != before {
+		t.Errorf("a start of a known provider with no place free: %q %v", address, err)
+	}
+	r.clk.Advance(discoveryLife)
+	if _, err = r.c.Address(t.Context(), r.party, ask()); reasonOf(err) != ReasonBusy {
+		t.Errorf("a start that has to fetch: %v", err)
+	}
+}
+
+// A step waits for a place that is given back, and gives up when none is.
+func TestAStepWaitsForAPlace(t *testing.T) {
+	r := newRig(t, inside())
+	held, err := r.c.Hold(t.Context(), r.party)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if n := r.fill(r.party); n != placesConnection-1 {
+		t.Errorf("%d more places", n)
+	}
+	got := make(chan error, 1)
+	go func() { got <- r.c.Check(t.Context(), r.party) }()
+	held.Free()
+	held.Free()
+	if err = <-got; err != nil {
+		t.Errorf("a place that was given back: %v", err)
+	}
+	if n := r.fill(r.party); n != 1 {
+		t.Errorf("freeing twice gave back %d places", n)
+	}
+	gone, cancel := context.WithCancel(t.Context())
+	cancel()
+	if _, err = r.c.Hold(gone, r.party); reasonOf(err) != ReasonBusy {
+		t.Errorf("no place for a caller who left: %v", err)
 	}
 }
