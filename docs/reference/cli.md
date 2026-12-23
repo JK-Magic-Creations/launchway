@@ -288,6 +288,18 @@ The `launchway` program makes one command of each operation a bearer token can r
 | `projects resolve-project-path` | `resolveProjectPath` | Find the Project at a path | `project.read` |
 | `projects update-project <project>` | `updateProject` | Rename, move, archive or restore a Project | `project.manage` |
 
+### registry
+
+| Command | Operation | What it does | Permission |
+|---|---|---|---|
+| `registry delete-manifest <repository-id> <digest>` | `registryDeleteManifest` | Delete a manifest | `registry.delete` |
+| `registry end-upload <upload-id>` | `registryEndUpload` | End an upload under way | `registry.uploads` |
+| `registry get-repository <repository-id>` | `registryGetRepository` | Read an image repository | `registry.read` |
+| `registry list-manifests <repository-id>` | `registryListManifests` | List the manifests of an image repository | `registry.read` |
+| `registry list-repositories` | `registryListRepositories` | List the image repositories | `registry.read` |
+| `registry list-tags <repository-id>` | `registryListTags` | List the tags of an image repository | `registry.read` |
+| `registry list-uploads` | `registryListUploads` | List the uploads under way | `registry.uploads` |
+
 ### toggles
 
 | Command | Operation | What it does | Permission |
@@ -410,6 +422,7 @@ The `launchway` program makes one command of each operation a bearer token can r
 | `pipelinesSetCredential` | the route does not take a bearer token |
 | `pipelinesSetSecretRefs` | the route does not take a bearer token |
 | `readInvitation` | open route: it needs no credential and is not an operation of a signed-in caller |
+| `registryDeleteRepository` | the route does not take a bearer token |
 | `reissueInvitation` | the route does not take a bearer token |
 | `reissueOwnerInvitation` | an operator's route outside every Organization: the command line makes no commands for these yet |
 | `rejectInstallationRoleReplica` | an operator's route outside every Organization: the command line makes no commands for these yet |
@@ -435,6 +448,7 @@ The `launchway` program makes one command of each operation a bearer token can r
 | `revokeRoleServer` | the route does not take a bearer token |
 | `rotateRoleKey` | a signed-in person's route outside every Organization: it takes the session cookie, not a token |
 | `rotateStationKey` | route of a Station, which signs its own requests |
+| `setStationPoolInstalls` | the route does not take a bearer token |
 | `setStationPoolServes` | the route does not take a bearer token |
 | `signOutMember` | a signed-in person's route outside every Organization: it takes the session cookie, not a token |
 | `signOutOperator` | an operator's route outside every Organization: the command line makes no commands for these yet |
