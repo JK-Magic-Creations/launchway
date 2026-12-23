@@ -554,6 +554,14 @@ func (h *Hosting) readReviews(ctx context.Context, u *work.Unit, repo uuid.UUID,
 	if err != nil {
 		return reviewsRead{}, err
 	}
+	// Who left the branch at the head is asked for too: their push may have been recorded only after the pull request was opened.
+	last, err := branchPusher(ctx, u, repo, row.SourceBranch, row.Head)
+	if err != nil {
+		return reviewsRead{}, err
+	}
+	if last.ID != uuid.Nil {
+		pusher.ActorKind, pusher.Actor = last.Kind, last.ID
+	}
 	out := reviewsRead{rule: rule, at: make(map[uuid.UUID]time.Time, len(given)), change: pulls.Change{Head: row.Head, Author: pulls.Party{Kind: row.AuthorActorKind, ID: row.AuthorPrincipal},
 		OnBehalfOf: row.AuthorOnBehalfOf, Pusher: pulls.Party{Kind: pusher.ActorKind, ID: pusher.Actor}}}
 	people := make([]uuid.UUID, 0, len(given))
@@ -567,6 +575,7 @@ func (h *Hosting) readReviews(ctx context.Context, u *work.Unit, repo uuid.UUID,
 		}
 		out.change.Brought = append(out.change.Brought, brought...)
 	}
+	out.change.Brought = append(out.change.Brought, pusher.Actor)
 	for _, g := range ofBranch(given, row.TargetBranch) {
 		out.given = append(out.given, pulls.Given{ID: g.ID, By: pulls.Party{Kind: g.ActorKind, ID: g.Actor}, Verdict: pulls.Verdict(g.Verdict), Head: g.Head, Seq: int64(g.Seq)})
 		out.at[g.ID] = g.CreatedAt.UTC()

@@ -192,7 +192,7 @@ Tests of the pure rules are in `modules/git/pulls` and `modules/git/owners`; the
 
 ## Known limits
 
-The first revision of a pull request names who opened it, not who pushed the branch before, and one that follows a reopening names who reopened it: `not_by_pusher` takes that person for the pusher. So the approval of somebody who pushed the branch before another opened the pull request counts. That lifts nothing on the default branch, which that person may move without a merge.
+Who pushed a branch last, and the commit they left it at, is kept with each push (`git.branch_pushes`). When somebody else opens or reopens the pull request, that person is saved with the revision and is the pusher for `not_by_pusher`, and is never independent of the commit. What is not known: who pushed a branch before the server kept this, for which whoever opened or reopened the pull request is taken, and who pushed the same commit to another branch or to one that was deleted since.
 
 A merge into a branch that others push to all the time is refused each time a push comes first, and has to be sent again; the queue is what ends that. A repository cannot choose its methods or its messages yet, and commits made by the server are not signed.
 

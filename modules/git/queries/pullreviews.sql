@@ -21,16 +21,16 @@ WHERE org_id = @org_id AND pull_request_id = @pull_request_id AND verdict <> 'co
 ORDER BY actor, seq DESC;
 
 -- name: PullHeadPusher :one
--- Who brought the head commit of a pull request: the actor of its last revision that is of that commit and no move of the target branch. The
--- first revision names who opened the pull request.
-SELECT actor_kind, actor FROM git.pull_revisions
+-- Who brought the head commit of a pull request, by its last revision that is of that commit and no move of the target branch: the one it names as the
+-- pusher, and its actor when it names none.
+SELECT COALESCE(pusher_kind, actor_kind)::text AS actor_kind, COALESCE(pusher, actor)::uuid AS actor FROM git.pull_revisions
 WHERE org_id = @org_id AND pull_request_id = @pull_request_id AND head = @head AND pushed_side <> 'target'
 ORDER BY seq DESC LIMIT 1;
 
 -- name: PullHeadBringers :many
 -- Which of the people named ever brought the head commit of a pull request, whoever brought it last.
-SELECT DISTINCT actor FROM git.pull_revisions
-WHERE org_id = @org_id AND pull_request_id = @pull_request_id AND head = @head AND pushed_side <> 'target' AND actor = ANY(@people::uuid[])
+SELECT DISTINCT COALESCE(pusher, actor)::uuid AS actor FROM git.pull_revisions
+WHERE org_id = @org_id AND pull_request_id = @pull_request_id AND head = @head AND pushed_side <> 'target' AND COALESCE(pusher, actor) = ANY(@people::uuid[])
 ORDER BY actor LIMIT @cap::int;
 
 -- name: DismissPullReview :one

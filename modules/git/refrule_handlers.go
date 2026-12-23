@@ -8,6 +8,7 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/jk-magic-creations/launchway-kernel/kernel/api"
+	"github.com/jk-magic-creations/launchway-kernel/kernel/work"
 	"github.com/jk-magic-creations/launchway-kernel/modules/git/pulls"
 )
 
@@ -45,6 +46,8 @@ type RefRuleBody struct {
 	Default        bool      `json:"default"`
 	CreatedAt      time.Time `json:"created_at"`
 	MadeBy         string    `json:"made_by,omitempty"`
+	// Warnings is said when a rule is saved: the checks it asks for that no run has reported.
+	Warnings []string `json:"warnings,omitempty"`
 }
 
 // RefRulePage is a page of rules of refs.

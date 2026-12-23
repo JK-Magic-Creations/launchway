@@ -205,6 +205,7 @@ func (m Module) Manifest() module.Manifest {
 		},
 		Bookkeeping: []work.Bookkeeping{
 			{Table: "git.commit_intents", Reason: "a note, kept for minutes, of a commit that is about to be recorded: the record of the push is its entry"},
+			{Table: "git.branch_pushes", Reason: "a note of who pushed each branch last, kept with the push: the record of the push is its entry"},
 			{Table: "git.pull_checks", Reason: "what the last run of each pipeline came to for a pull request, as the run reported it: the run has its own entries"},
 			{Table: "git.pull_viewed", Reason: "what a person has read of a pull request, for their own eyes: it changes nothing of the pull request, and a ledger of who read what is not wanted"},
 			{Table: "git.repository_storage", Reason: "where the disk job stands with a repository, kept while it is not made: the making of the repository is its entry"},
@@ -505,6 +506,9 @@ func (p participant) eraseRows(ctx context.Context, e *work.Erasure) (done bool,
 // more.
 func (p participant) erasePulls(ctx context.Context, q *gitdb.Queries, org uuid.UUID) (more bool, err error) {
 	for _, erase := range []func() (int64, error){
+		func() (int64, error) {
+			return q.EraseBranchPushes(ctx, gitdb.EraseBranchPushesParams{OrgID: org, Batch: p.batch})
+		},
 		func() (int64, error) {
 			return q.ErasePullChecks(ctx, gitdb.ErasePullChecksParams{OrgID: org, Batch: p.batch})
 		},

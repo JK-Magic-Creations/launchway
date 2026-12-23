@@ -161,6 +161,11 @@ func tunePullParams(params any) bool {
 	case *gitdb.InsertPullRevisionParams:
 		p.RepositoryID, p.PullRequestID, p.Seq = anchorRepo(p.OrgID), anchorPull(p.OrgID), 9000
 		p.Head, p.Base, p.ActorKind = sha, sha, "person"
+	case *gitdb.RecordBranchPushParams:
+		p.RepositoryID, p.Branch, p.Commit, p.ActorKind = anchorRepo(p.OrgID), "pushed", sha, "person"
+	case *gitdb.SavePullCheckParams:
+		p.RepositoryID, p.PullRequestID, p.Name, p.Head, p.Base = anchorRepo(p.OrgID), anchorPull(p.OrgID), "build", sha, sha
+		p.State, p.Most = "passed", 10
 	case *gitdb.TakePullNumberParams:
 		p.RepositoryID = anchorRepo(p.OrgID)
 	case *gitdb.InsertPendingPullRevisionsParams:
@@ -679,6 +684,9 @@ func seedPull(ctx context.Context, q *gitdb.Queries, org, repo uuid.UUID, tag st
 	}); err != nil {
 		return err
 	}
+	if err = q.RecordBranchPush(ctx, gitdb.RecordBranchPushParams{OrgID: org, ID: uuid.New(), RepositoryID: repo, Branch: "0-source-" + tag, Commit: head, ActorKind: "person", Actor: uuid.New(), Now: time.Now()}); err != nil {
+		return err
+	}
 	if err = seedReview(ctx, q, org, repo, id, head); err != nil || !anchor {
 		return err
 	}
@@ -727,6 +735,10 @@ func seedThread(ctx context.Context, q *gitdb.Queries, org, repo, pull uuid.UUID
 	}
 	if _, err := q.MarkPullViewed(ctx, gitdb.MarkPullViewedParams{OrgID: org, ID: uuid.New(), RepositoryID: repo, PullRequestID: pull, Person: uuid.New(),
 		Path: "a.txt", Change: strings.Repeat("b", 64), Now: time.Now(), Most: 10}); err != nil {
+		return err
+	}
+	if _, err := q.SavePullCheck(ctx, gitdb.SavePullCheckParams{OrgID: org, ID: uuid.New(), RepositoryID: repo, PullRequestID: pull, SourceID: uuid.New(), Name: "build", Head: head, Base: head,
+		Flight: uuid.New(), Run: 1, State: "passed", StartedAt: time.Now(), Now: time.Now(), Most: 10}); err != nil {
 		return err
 	}
 	_, err := q.InsertPullComment(ctx, gitdb.InsertPullCommentParams{OrgID: org, ID: uuid.New(), RepositoryID: repo, PullRequestID: pull, ThreadID: id, Seq: 1,

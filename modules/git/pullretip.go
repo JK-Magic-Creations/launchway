@@ -205,6 +205,11 @@ func (h *Hosting) writeRetip(ctx context.Context, u *work.Unit, repository uuid.
 		side = "source"
 	}
 	p := gitdb.InsertPendingPullRevisionsParams{OrgID: u.Organization(), RepositoryID: repository, ActorKind: string(u.Actor().Kind), Actor: u.Actor().Ref, Now: u.Now()}
+	pushed, err := branchPusher(ctx, u, repository, row.SourceBranch, tips.head)
+	if err != nil {
+		return err
+	}
+	p.PusherKind, p.Pusher = asPusher(pushed)
 	if err = addPendingRevision(&p, row.ID, next.RevisionCount, tips.head, tips.base, side); err != nil {
 		return err
 	}

@@ -12,6 +12,54 @@ import (
 	"github.com/google/uuid"
 )
 
+const checksSeen = `-- name: ChecksSeen :many
+SELECT DISTINCT name, step FROM git.pull_checks
+WHERE org_id = $1 AND ($2::uuid IS NULL OR repository_id = $2::uuid)
+    AND name = ANY($3::text[]) AND NOT is_proposed AND updated_at > $4::timestamptz
+ORDER BY name, step LIMIT $5::int
+`
+
+type ChecksSeenParams struct {
+	OrgID        uuid.UUID
+	RepositoryID *uuid.UUID
+	Names        []string
+	Since        time.Time
+	Cap          int32
+}
+
+type ChecksSeenRow struct {
+	Name string
+	Step string
+}
+
+// The names of the checks that the target's pipeline files reported since a time, on the pull requests of a repository, or of the whole
+// Organization when none is given, among the pipelines named.
+func (q *Queries) ChecksSeen(ctx context.Context, arg ChecksSeenParams) ([]ChecksSeenRow, error) {
+	rows, err := q.db.Query(ctx, checksSeen,
+		arg.OrgID,
+		arg.RepositoryID,
+		arg.Names,
+		arg.Since,
+		arg.Cap,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ChecksSeenRow{}
+	for rows.Next() {
+		var i ChecksSeenRow
+		if err := rows.Scan(&i.Name, &i.Step); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const dropOldPullChecks = `-- name: DropOldPullChecks :exec
 DELETE FROM git.pull_checks WHERE org_id = $1 AND pull_request_id = $2 AND test_number < $3 AND head <> $4
 `

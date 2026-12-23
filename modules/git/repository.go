@@ -574,7 +574,7 @@ func (h *Hosting) purgeJob(ctx context.Context, u *work.Unit, raw []byte) error 
 	return err
 }
 
-// eraseReviewsOf erases a batch of what was said about the pull requests of a repository, and says whether there may be more.
+// eraseReviewsOf erases a batch of what was said about the pull requests of a repository and of who pushed its branches, and says whether there may be more.
 func eraseReviewsOf(ctx context.Context, q *gitdb.Queries, org, repo uuid.UUID, batch int32) (bool, error) {
 	checks, err := q.ErasePullChecksOfRepository(ctx, gitdb.ErasePullChecksOfRepositoryParams{OrgID: org, RepositoryID: repo, Batch: batch})
 	if err != nil || checks == int64(batch) {
@@ -593,7 +593,11 @@ func eraseReviewsOf(ctx context.Context, q *gitdb.Queries, org, repo uuid.UUID, 
 		return true, err
 	}
 	reviews, err := q.ErasePullReviewsOfRepository(ctx, gitdb.ErasePullReviewsOfRepositoryParams{OrgID: org, RepositoryID: repo, Batch: batch})
-	return reviews == int64(batch), err
+	if err != nil || reviews == int64(batch) {
+		return true, err
+	}
+	pushes, err := q.EraseBranchPushesOfRepository(ctx, gitdb.EraseBranchPushesOfRepositoryParams{OrgID: org, RepositoryID: repo, Batch: batch})
+	return pushes == int64(batch), err
 }
 
 // purgeStep erases one batch of the comments, the reviews and the revisions, or when none are left one batch of the pull requests, of a repository being purged. When a
