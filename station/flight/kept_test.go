@@ -200,6 +200,30 @@ func holdsNoSecret(t *testing.T, dirs []string) {
 	}
 }
 
+// A step that the Station ends because it stops is neither kept nor reported: what the runtime says of it, that it was killed, would be shown as the
+// cause of a failure it did not have. One that ended well meanwhile is reported.
+func TestAStepTheStopEndedIsNeitherKeptNorReported(t *testing.T) {
+	for name, exit := range map[string]int{"killed": 137, "ended well": 0} {
+		t.Run(name, func(t *testing.T) {
+			var r *rig
+			r = newRig(t, nil, func(io.Writer, agent.Step) (agent.Outcome, error) {
+				return agent.Outcome{Exit: exit, OOM: exit == 137}, r.h.StopAll(t.Context())
+			})
+			res, err := r.h.Handle(t.Context(), work(t, 7))
+			isTold := slices.Contains(r.m.parts(), "step-result")
+			if exit == 0 {
+				if err != nil || !res.Reported || !isTold {
+					t.Errorf("%+v, %v; told %v", res, err, isTold)
+				}
+				return
+			}
+			if !errors.Is(err, agent.ErrStopping) || !res.Started || res.Reported || res.Code != "" || isTold || r.h.Kept() {
+				t.Errorf("%+v, %v; told %v, kept %v", res, err, isTold, r.h.Kept())
+			}
+		})
+	}
+}
+
 // A Station killed at any moment after the commands of a step ended tells the server the true result when it starts again, with the whole log and all
 // files, and the commands ran once: they may be ones that nothing may repeat.
 func TestAStationKilledAfterAStepEndedDeliversItsResultWhenItStartsAgain(t *testing.T) {

@@ -56,9 +56,33 @@ station run --state-dir ~/launchway-station --max-items 2 --grace 30s
 
 The program claims up to `--max-items` items at a time (one by default, at most 32) and waits on the server while there is no work. It logs what it does with each item, one line at a time, to standard error. Use `--log-format json` for one JSON object a line.
 
+**Have something start it again.** The program ends by itself with code 1 when it finds that it is stuck, so that a fresh one takes its place, and a machine restarts now and then. Without a supervisor the Station then stays away, and its pool waits. In Kubernetes the pod's `restartPolicy: Always` does it; on a machine with systemd, a unit such as `/etc/systemd/system/launchway-station.service` does:
+
+```ini
+[Unit]
+Description=Launchway Station
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+User=station
+ExecStart=/usr/local/bin/station run --state-dir /var/lib/launchway-station --max-items 2 --grace 30s
+Restart=always
+RestartSec=5
+# Code 3: the server no longer accepts this Station. Starting it again does not help; it must join again.
+RestartPreventExitStatus=3
+# The grace, and time to end what still runs and to tell the server.
+TimeoutStopSec=90
+
+[Install]
+WantedBy=multi-user.target
+```
+
+Give it the flags you run the Station with, and start it with `systemctl enable --now launchway-station`. The user needs the state directory and the container runtime.
+
 ## 4. Stop the Station
 
-Press Ctrl-C, or send the process `SIGTERM`. The program stops claiming at once, and gives the work that is running `--grace` (30 seconds by default) to finish. Work still running after that is canceled: a step's container is killed and removed first, and every item the Station holds is handed back to the server, so another Station can take it. The program then exits with code 0.
+Press Ctrl-C, or send the process `SIGTERM`. The program stops claiming at once, and gives the work that is running `--grace` (30 seconds by default) to finish. Work still running after that is ended: a step's container is killed and removed first. What had not begun is handed back to the server, so another Station can take it. A step that had begun has no result, since it was the Station that ended it: it ends as `station_lost`, never as a failure of its own, and runs again if its `retry` names `infrastructure`. The program then exits with code 0.
 
 A Station never runs the same item twice at once. If the server gives back an item whose earlier attempt is still running on this Station, for example after a lease was lost, the Station hands that claim back at once and the server offers the item again later. The claim is not counted as an attempt.
 

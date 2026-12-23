@@ -44,16 +44,24 @@ type StepHandler struct {
 
 	mu      sync.Mutex
 	running map[uuid.UUID]Step
+	// isStopping says that StopAll was called: what ends from then on may have been ended by it.
+	isStopping bool
 }
+
+// ErrStopping is the error of a step that was ended because its Station stops. It has no result: the runtime calls such a step killed, as it calls
+// one that took too much memory, and whoever read that would look for a fault the step does not have.
+var ErrStopping = errors.New("agent: the step was ended because the Station stops")
 
 // NewStepHandler returns a step handler over the executor, with the plan and the directories given.
 func NewStepHandler(exec Executor, plan func(w Work) (Step, error), workspaces, logDir string) *StepHandler {
 	return &StepHandler{Exec: exec, Plan: plan, Workspaces: workspaces, LogDir: logDir, running: map[uuid.UUID]Step{}}
 }
 
-// StopAll ends the containers of the steps that are running, under ctx, by the executor's ForceCleanup. It is the shutdown's call.
+// StopAll ends the containers of the steps that are running, under ctx, by the executor's ForceCleanup. It is the shutdown's call, and the handler
+// runs no step after it. It is noted before anything is ended, so that no step that ends by it is taken for one that failed.
 func (h *StepHandler) StopAll(ctx context.Context) error {
 	h.mu.Lock()
+	h.isStopping = true
 	steps := slices.Collect(maps.Values(h.running))
 	h.mu.Unlock()
 	var errs []error
@@ -72,15 +80,34 @@ func (h *StepHandler) StopItem(ctx context.Context, item uuid.UUID) error {
 // Recover ends what an earlier run of the program left running. It makes the handler a Recoverer.
 func (h *StepHandler) Recover(ctx context.Context) error { return h.Exec.EndLeft(ctx, h.Workspaces) }
 
-// setRunning records a step as running, or forgets it when s is nil.
-func (h *StepHandler) setRunning(item uuid.UUID, s *Step) {
+// setRunning records a step as running, so that StopAll ends it. After StopAll nothing starts any more: nothing would end it.
+func (h *StepHandler) setRunning(item uuid.UUID, s Step) error {
 	h.mu.Lock()
 	defer h.mu.Unlock()
-	if s == nil {
-		delete(h.running, item)
-		return
+	if h.isStopping {
+		return ErrStopping
 	}
-	h.running[item] = *s
+	h.running[item] = s
+	return nil
+}
+
+func (h *StepHandler) forgetRunning(item uuid.UUID) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	delete(h.running, item)
+}
+
+// unlessCut is the error of a run, or ErrStopping when its end is to be put down to the stop of the Station. It is asked as soon as the executor
+// returned: a stop that comes later changes nothing of the result. Commands that ended with 0 were not cut, and one that was canceled or out of time has that for its
+// reason. Any other end may come of the stop, whatever its exit status: the services of a step are ended with it, and its commands fail for that.
+func (h *StepHandler) unlessCut(w Work, run Outcome, err error) error {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	hasOwnEnd := run.Canceled || run.TimedOut || w.IsStopped() || (run.clean() && (err == nil || errors.Is(err, ErrOutput)))
+	if h.isStopping && !hasOwnEnd {
+		return ErrStopping
+	}
+	return err
 }
 
 // openLog opens the log of an item. A new Station's work directory is empty, so the directory of the logs is made here.
@@ -121,7 +148,7 @@ func (h *StepHandler) Handle(ctx context.Context, w Work) (res Result, err error
 	said := slog.New(slog.NewTextHandler(logf, nil))
 	res, err = h.runLogged(ctx, w, s, masker, logf, said)
 	// An error that is not the result of a cancel is the only account of why a step did not run.
-	if err != nil && ctx.Err() == nil {
+	if err != nil && ctx.Err() == nil && !errors.Is(err, ErrStopping) {
 		said.Error("the step could not run", "reason", masker.Hide(err))
 	}
 	return res, err
@@ -152,8 +179,10 @@ func (h *StepHandler) runLogged(ctx context.Context, w Work, s Step, masker *mas
 		return Result{}, err
 	}
 	s.Stop = w.Stopped
-	h.setRunning(w.Item, &s)
-	defer h.setRunning(w.Item, nil)
+	if err = h.setRunning(w.Item, s); err != nil {
+		return Result{}, err
+	}
+	defer h.forgetRunning(w.Item)
 	if err = writeHead(logf, s); err != nil {
 		return Result{}, err
 	}
@@ -167,6 +196,7 @@ func (h *StepHandler) runLogged(ctx context.Context, w Work, s Step, masker *mas
 	// hidden whatever the other stream writes in between. A secret split between the two streams is not found.
 	stdout, stderr := masker.Writer(logf), masker.Writer(logf)
 	run, runErr := h.runWhenRoom(ctx, w, stdout, stderr, s, h.waits(w, masker, said))
+	runErr = h.unlessCut(w, run, runErr)
 	// The executor has stopped the sources of output and waited for them before it returned. The writers are flushed next, and closed:
 	// a byte that still arrives is dropped, never written, so a late write cannot finish a match whose start has gone out. A step that
 	// did not end with a clean exit 0 (any other exit, a signal, a kill, a timeout, a cancel, an out-of-memory stop, or a runtime error) may have been cut in the middle of a value, and its held tails are hidden.

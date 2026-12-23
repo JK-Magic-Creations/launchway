@@ -847,8 +847,9 @@ func (r *run) conclude(ctx context.Context, it client.Item, res Result, herr err
 		r.handBack(it)
 		return
 	}
-	if ctx.Err() != nil {
-		if res.Started {
+	isCut := errors.Is(herr, ErrStopping) // its work is ended before the handler's context is, and it had begun
+	if isCut || ctx.Err() != nil {
+		if isCut || res.Started {
 			log.Warn("the work had begun when the program stopped; the item is given up")
 			r.dropped.Store(true)
 			return

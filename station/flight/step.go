@@ -187,7 +187,7 @@ func (h *StepHandler) runStep(ctx context.Context, c Caller, w agent.Work, work 
 	defer h.setPrepared(w.Item, nil)
 	stream := h.startLog(ctx, w)
 	inner, herr := h.inner.Handle(ctx, w)
-	if w.IsLost() || (herr != nil && ctx.Err() != nil) {
+	if w.IsLost() || errors.Is(herr, agent.ErrStopping) || (herr != nil && ctx.Err() != nil) {
 		stream.abandon(ctx)
 		return stream, part, false, herr
 	}

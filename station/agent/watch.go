@@ -115,7 +115,8 @@ func (r *run) watch(stuck chan<- string) func(context.Context) error {
 	}
 }
 
-// stuck says why the loop is judged stuck, or nothing. A loop that waits for a slot is stuck only when work that was lost long ago still holds one.
+// stuck says why the loop is judged stuck, or nothing. A loop that waits for a slot is stuck only when work that was lost long ago holds every one:
+// beside a single one that still works, the end of the program would end that work too.
 func (r *run) stuck() string {
 	last, ph, _ := r.pulse.read()
 	age := r.now().Sub(last)
@@ -126,7 +127,7 @@ func (r *run) stuck() string {
 		return fmt.Sprintf("it has not asked the server for work for %s", age.Round(time.Second))
 	}
 	over := r.overdue()
-	if len(over) == 0 {
+	if len(over) < cap(r.sem) {
 		return ""
 	}
 	return fmt.Sprintf("every slot is taken, and the work of these lost items does not end: %s", strings.Join(over, ", "))
@@ -152,4 +153,7 @@ func (r *run) say() {
 	running := len(r.tasks)
 	r.mu.Unlock()
 	r.a.cfg.Log.Info("this Station is at work", "asked_for_work", asked, "last_heard_ago", r.now().Sub(last).Round(time.Second).String(), "running", running)
+	if over := r.overdue(); len(over) > 0 {
+		r.a.cfg.Log.Warn("the work of lost items does not end and keeps its slots; the Station starts again once every slot is taken so", "items", strings.Join(over, ", "))
+	}
 }

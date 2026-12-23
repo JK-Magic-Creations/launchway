@@ -1303,6 +1303,27 @@ func TestForceCleanupEndsARunningStepAndItsRunReturns(t *testing.T) {
 	})
 }
 
+// TestAStepTheStationEndsIsNotTakenForAMemoryKill: the runtime says the same of a step that the Station killed as of one the kernel did, 137, so a
+// step that ends while the Station stops has no result.
+func TestAStepTheStationEndsIsNotTakenForAMemoryKill(t *testing.T) {
+	f := newFakeEngine(t)
+	f.hang = true
+	h := agent.NewStepHandler(executor(t, f), func(agent.Work) (agent.Step, error) { return step(t, 0), nil }, t.TempDir(), filepath.Join(t.TempDir(), "logs"))
+	h.Ran = func(_ agent.Work, res agent.Result) { t.Errorf("it has the result %+v", res) }
+	done := make(chan error, 1)
+	go func() {
+		_, err := h.Handle(t.Context(), agent.Work{Item: uuid.New(), Subject: uuid.New(), Kind: "test.step", Fence: 1, Attempt: 1})
+		done <- err
+	}()
+	waitForStart(t, f)
+	if err := h.StopAll(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	if err := <-done; !errors.Is(err, agent.ErrStopping) {
+		t.Errorf("the step ended with %v, want ErrStopping", err)
+	}
+}
+
 // TestTheLogOfAContainerStepHidesItsSecrets runs a step through the agent's handler, which writes the log: the container prints its
 // secret on both streams, and the log holds *** where the secret was.
 func TestTheLogOfAContainerStepHidesItsSecrets(t *testing.T) {

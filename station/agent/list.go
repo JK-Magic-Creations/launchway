@@ -30,6 +30,7 @@ func (h *StepHandler) list(ctx context.Context, w Work, s Step, masker *mask.Mas
 	l.Commands, l.Services, l.List = s.List.Commands, nil, nil
 	stdout, stderr := &printed{}, masker.Writer(logf)
 	run, runErr := h.runWhenRoom(ctx, w, stdout, stderr, l, h.waits(w, masker, said))
+	runErr = h.unlessCut(w, run, runErr)
 	if flushErr := stderr.FlushTruncated(); errors.Is(flushErr, mask.ErrLateMatch) {
 		return Result{Outcome: "failed", Code: CodeOutputLost}, false, nil
 	} else if flushErr != nil {

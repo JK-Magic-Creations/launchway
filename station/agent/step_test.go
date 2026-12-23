@@ -551,11 +551,12 @@ func TestAHandlerRunsNoStepWithoutAPlan(t *testing.T) {
 }
 
 // TestStopAllEndsARunningStepUnderTheContextGiven checks that StopAll calls the executor's ForceCleanup for each running step, under the
-// context it is given, and that the step ends with it.
+// context it is given, and that the step ends with it, without a result: the kill is the Station's, and reads like one for memory.
 func TestStopAllEndsARunningStepUnderTheContextGiven(t *testing.T) {
 	ex := newFakeExecutor()
 	ex.block = true
 	h := stepHandler(t, ex)
+	h.Ran = func(_ Work, res Result) { t.Errorf("a step the Station ended has the result %+v", res) }
 	done := make(chan error, 1)
 	go func() {
 		_, err := h.Handle(t.Context(), work())
@@ -565,13 +566,107 @@ func TestStopAllEndsARunningStepUnderTheContextGiven(t *testing.T) {
 	if err := h.StopAll(t.Context()); err != nil {
 		t.Fatal(err)
 	}
-	if err := <-done; err != nil {
-		t.Fatalf("the stopped step's handler gave %v", err)
+	if err := <-done; !errors.Is(err, ErrStopping) {
+		t.Fatalf("the stopped step's handler gave %v, want ErrStopping", err)
 	}
 	ex.mu.Lock()
 	defer ex.mu.Unlock()
 	if len(ex.forced) != 1 || ex.forced[0] {
 		t.Fatalf("ForceCleanup calls = %v, want one call made under a live context", ex.forced)
+	}
+}
+
+// A step whose commands end while the Station stops keeps a result that cannot come of the stop, and has none otherwise, whatever its exit status: its
+// services are ended with it, and it fails for that.
+func TestAStepKeepsOnlyAResultTheStopDidNotMake(t *testing.T) {
+	for name, c := range map[string]struct {
+		out  Outcome
+		err  error
+		want string
+	}{
+		"it ended well":                      {want: "exit_0"},
+		"it ended well, its output was lost": {err: ErrOutput, want: "exit_0"},
+		"its time was over":                  {out: Outcome{Exit: 143, TimedOut: true}, want: "timed_out"},
+		"it was canceled":                    {out: Outcome{Exit: 143, Canceled: true}, want: CodeCanceled},
+		"it was killed":                      {out: Outcome{Exit: 137}},
+		"killed, and taken for memory":       {out: Outcome{Exit: 137, OOM: true}},
+		"it failed":                          {out: Outcome{Exit: 1}},
+		"the runtime lost it":                {err: errors.New("the stream broke")},
+	} {
+		for _, inList := range []bool{false, true} {
+			if inList && c.want == "exit_0" {
+				continue // a list that ended well is followed by the commands
+			}
+			t.Run(fmt.Sprintf("%s, list %v", name, inList), func(t *testing.T) {
+				ex := newFakeExecutor()
+				h := stepHandler(t, ex)
+				ex.outcome, ex.runErr = c.out, c.err
+				stopping := &stopsInside{fakeExecutor: ex, h: h}
+				h.Exec = stopping
+				if inList {
+					h.Plan = withList(h.Plan)
+				}
+				res, err := h.Handle(t.Context(), work())
+				if c.want == "" && !errors.Is(err, ErrStopping) || c.want != "" && (err != nil || res.Code != c.want) {
+					t.Errorf("%+v, %v, want %q", res, err, c.want)
+				}
+				if _, err = h.Handle(t.Context(), work()); !errors.Is(err, ErrStopping) || stopping.runs != 1 {
+					t.Errorf("a step after the stop: %v, %d runs", err, stopping.runs)
+				}
+			})
+		}
+	}
+}
+
+// withList gives a step a list.
+func withList(plan func(Work) (Step, error)) func(Work) (Step, error) {
+	return func(w Work) (Step, error) {
+		s, err := plan(w)
+		s.List = &List{Commands: []string{"ls"}}
+		return s, err
+	}
+}
+
+// stopsInside is an executor whose Station begins to stop while the step runs.
+type stopsInside struct {
+	*fakeExecutor
+	h    *StepHandler
+	runs int
+}
+
+func (s *stopsInside) Run(ctx context.Context, stdout, stderr io.Writer, st Step) (Outcome, error) {
+	s.runs++
+	if err := s.h.StopAll(ctx); err != nil {
+		return Outcome{}, err
+	}
+	return s.fakeExecutor.Run(ctx, stdout, stderr, st)
+}
+
+// A step ended by the stop of the Station is given up, not finished with a failure, though the stop ends it before the agent cancels its handler: the
+// server hears at the end that nothing of it runs any more.
+func TestAStepTheStopEndedIsGivenUpAndNotFinished(t *testing.T) {
+	clk := clock.NewFake(time.Date(2026, 12, 15, 9, 0, 0, 0, time.UTC))
+	cut, next := item(clk, "test.cut"), item(clk, "test.step")
+	srv := &fakeServer{script: [][]client.Item{{cut}, {next}}}
+	a := newAgent(t, srv, clk, Config{Slots: 1})
+	begun := make(chan struct{})
+	a.Register("test.cut", handle(func(context.Context, Work) (Result, error) { return Result{}, ErrStopping })) // its context is live
+	a.Register("test.step", handle(func(context.Context, Work) (Result, error) {
+		close(begun) // the one slot is free again, so the first item is over
+		return Result{Outcome: "succeeded", Code: "ok"}, nil
+	}))
+	done := runAgent(t.Context(), a)
+	<-begun
+	until(t, "the finish of the second item", func() bool { _, f, _ := srv.counts(); return f > 0 })
+	a.Stop()
+	if err := <-done; err != nil {
+		t.Fatal(err)
+	}
+	if _, finishes, releases := srv.counts(); finishes != 1 || releases != 0 || srv.finishes[0].item != next.Item {
+		t.Errorf("%d finishes and %d hand-backs, want only the finish of the second item", finishes, releases)
+	}
+	if said := srv.dropped(); len(said) == 0 || !said[len(said)-1].own {
+		t.Errorf("the server heard %+v, want at last that nothing of this run is left", said)
 	}
 }
 

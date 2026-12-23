@@ -9,6 +9,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/google/uuid"
+
 	"github.com/jk-magic-creations/launchway-kernel/kernel/clock"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/wait"
 	"github.com/jk-magic-creations/launchway-kernel/station/client"
@@ -108,6 +110,76 @@ func TestLostWorkThatNeverEndsEndsTheProgram(t *testing.T) {
 	cancel()
 	if err := <-done; !errors.Is(err, ErrStalled) {
 		t.Errorf("the program ended with %v", err)
+	}
+}
+
+// times is how many messages that hold the text were logged.
+func (l *logLines) times(text string) (n int) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	for _, m := range l.msgs {
+		if strings.Contains(m, text) {
+			n++
+		}
+	}
+	return n
+}
+
+// losing is a server that no longer knows one item, and renews the others.
+type losing struct {
+	*fakeServer
+	item uuid.UUID
+}
+
+func (l losing) Renew(ctx context.Context, item uuid.UUID, fence int64) (client.Lease, error) {
+	if item == l.item {
+		return client.Lease{}, &client.Error{Status: 409, Code: "conflict"}
+	}
+	return l.fakeServer.Renew(ctx, item, fence)
+}
+
+// Lost work that never ends does not end the program while another step works beside it: that one goes on to its end, and the log says
+// what is wrong.
+func TestAHungStepDoesNotEndTheHealthyOneBesideIt(t *testing.T) {
+	clk := clock.NewFake(time.Date(2026, 12, 15, 9, 0, 0, 0, time.UTC))
+	hung, healthy := item(clk, "test.hung"), item(clk, "test.step")
+	healthy.LeaseExpiresAt = clk.Now().Add(24 * time.Hour)
+	srv := losing{&fakeServer{script: [][]client.Item{{hung, healthy}}, lease: client.Lease{LeaseSeconds: 86400}}, hung.Item}
+	log, pacer := &logLines{}, wait.NewFakePacer()
+	a := newAgent(t, srv, clk, Config{Pacer: pacer, Log: slog.New(log), Slots: 2})
+	never, lost, works, end := make(chan struct{}), make(chan struct{}), make(chan struct{}), make(chan struct{})
+	defer close(never)
+	a.Register("test.hung", handle(func(ctx context.Context, _ Work) (Result, error) {
+		<-ctx.Done()
+		close(lost)
+		<-never
+		return Result{}, ctx.Err()
+	}))
+	a.Register("test.step", handle(func(ctx context.Context, _ Work) (Result, error) {
+		close(works)
+		select {
+		case <-end:
+			return Result{Outcome: "succeeded", Code: "ok"}, nil
+		case <-ctx.Done():
+			return Result{}, ctx.Err()
+		}
+	}))
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	done := runAgent(ctx, a)
+	<-works
+	until(t, "the item to be lost", func() bool { pacer.Advance(watchBeat); return closed(lost) })
+	clk.Advance(3 * defaultStall)
+	// Twice: the beat that says it first may have looked at the loop before the clock moved.
+	until(t, "the word that lost work keeps a slot, twice", func() bool { pacer.Advance(watchBeat); return log.times("keeps its slots") >= 2 })
+	if log.has("stuck") || len(done) != 0 {
+		t.Fatal("one hung step ended the program and the healthy step with it")
+	}
+	close(end)
+	until(t, "the finish of the healthy step", func() bool { _, f, _ := srv.counts(); return f == 1 })
+	cancel()
+	if err := <-done; err != nil {
+		t.Errorf("the Station ended with %v", err)
 	}
 }
 
