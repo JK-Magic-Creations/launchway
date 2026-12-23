@@ -210,7 +210,7 @@ func (h *StepHandler) Handle(ctx context.Context, w agent.Work) (res agent.Resul
 		}
 		isLogTaken = k.isLogTaken()
 	}
-	// Nothing of the step runs any more: from here a lease that cannot be renewed does not end the report. The item may have been lost before.
+	// A step that was never begun has nothing that runs either: a lease that cannot be renewed does not end the report. The item may be lost.
 	if w.IsLost() || (w.Ended != nil && !w.Ended()) {
 		return agent.Result{Started: true}, nil
 	}
@@ -234,9 +234,16 @@ func (h *StepHandler) runAndSend(ctx context.Context, c Caller, w agent.Work, wo
 		}
 		return false, false, err
 	}
+	// Nothing of the step runs any more. The agent hears it before anything is sent, or a server that is away for longer than the lease would
+	// have it end the sending and call a step lost whose result is here.
+	if w.Ended != nil && !w.Ended() {
+		stream.abandon(ctx)
+		return false, false, nil
+	}
 	hide := func(why error) error { return masked(step, why) }
-	// What a suspended Organization does not take is left for later, with the result.
-	isLeft = h.handOn(ctx, w, stream, k, hide, isSuspended) || h.sendRest(ctx, w, stream, k, hide, isSuspended)
+	// What the server cannot take now is left for later, with the result, as after a restart.
+	waits, waitsForLog := k.waitsAt(w.Clock)
+	isLeft = h.handOn(ctx, w, stream, k, hide, waits) || h.sendRest(ctx, w, stream, k, hide, waitsForLog)
 	if isLeft {
 		stream.abandon(ctx)
 	}
@@ -280,9 +287,6 @@ func (h *StepHandler) reportRan(ctx context.Context, c Caller, w agent.Work, k *
 	}
 	return agent.Result{Outcome: out.Outcome, Code: out.Code, Reported: true, Digest: out.ImageDigest}, false, nil
 }
-
-// isSuspended says whether the server refused because the Organization is suspended, which may be lifted.
-func isSuspended(err error) bool { return errors.Is(err, client.ErrSuspended) }
 
 // holdForLater keeps the result of a step of this run so that it is sent later, and says whether it is on the disk.
 func (h *StepHandler) holdForLater(w agent.Work, k *keptResult) bool {

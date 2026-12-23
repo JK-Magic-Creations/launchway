@@ -10,6 +10,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -154,8 +155,31 @@ type oneStepServer struct {
 	idleServer
 	mu    sync.Mutex
 	items []client.Item
-	// gone says that the item is no longer the Station's. A server with one holds each try of a call up until the call is given up.
-	gone func() bool
+	// gone says that the item is no longer the Station's, and away that nothing reaches the server.
+	gone, away func() bool
+	// limited is what a wait with a limit does, instead of passing it at once.
+	limited func(ctx context.Context) error
+	renewed chan struct{} // tells who waits for it of each renewal
+	dropped int
+}
+
+func (s *oneStepServer) Drop(context.Context, uuid.UUID, int64) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.dropped++
+	return nil
+}
+
+func (s *oneStepServer) drops() int {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.dropped
+}
+
+// untilGivenUp is a wait that ends with the call it is of.
+func untilGivenUp(ctx context.Context) error {
+	<-ctx.Done()
+	return ctx.Err()
 }
 
 func (s *oneStepServer) Claim(ctx context.Context, _, _ int) ([]client.Item, error) {
@@ -170,6 +194,15 @@ func (s *oneStepServer) Claim(ctx context.Context, _, _ int) ([]client.Item, err
 }
 
 func (s *oneStepServer) Renew(context.Context, uuid.UUID, int64) (client.Lease, error) {
+	if s.renewed != nil {
+		select {
+		case s.renewed <- struct{}{}:
+		default: // nobody waits for one
+		}
+	}
+	if s.away != nil && s.away() {
+		return client.Lease{}, &client.Unreached{Status: http.StatusBadGateway}
+	}
 	if s.gone != nil && s.gone() {
 		return client.Lease{}, &client.Error{Status: http.StatusConflict}
 	}
@@ -181,7 +214,9 @@ func onAgent(t *testing.T, r *rig, server *oneStepServer, clk *clock.Fake, over 
 	t.Helper()
 	item := client.Item{Item: uuid.New(), Subject: uuid.New(), Kind: "pipelines.step", Fence: 7, LeaseSeconds: 90, RenewInSeconds: 1, LeaseExpiresAt: clk.Now().Add(90 * time.Second)}
 	server.items, server.told = []client.Item{item}, make(chan struct{})
-	r.h.Objects = func(agent.Work) Objects { return newFakeObjects() }
+	if r.h.Objects == nil {
+		r.h.Objects = func(agent.Work) Objects { return newFakeObjects() }
+	}
 	disk := []string{r.dirs.ws, r.dirs.logs}
 	if err := os.MkdirAll(r.dirs.logs, 0o700); err != nil {
 		t.Fatal(err)
@@ -193,9 +228,8 @@ func onAgent(t *testing.T, r *rig, server *oneStepServer, clk *clock.Fake, over 
 			return ctx.Err()
 		}
 		_, isLimited := ctx.Deadline()
-		if isLimited && server.gone != nil {
-			<-ctx.Done()
-			return ctx.Err()
+		if isLimited && server.limited != nil {
+			return server.limited(ctx)
 		}
 		clk.Advance(d)
 		if isLimited {
@@ -232,12 +266,127 @@ func TestAStepLostWhileItsResultIsSentLeavesNothing(t *testing.T) {
 	r.m.failure = map[string]error{"step-result": &client.Error{Status: http.StatusServiceUnavailable}}
 	isSending := func() bool { return slices.Contains(r.m.parts(), "step-result") }
 	clk := clock.NewFake(endedAt)
-	disk := onAgent(t, r, &oneStepServer{gone: isSending}, clk, func(disk []string) bool {
+	disk := onAgent(t, r, &oneStepServer{gone: isSending, limited: untilGivenUp}, clk, func(disk []string) bool {
 		return isSending() && len(onDisk(t, disk)) == 0
 	})
 	// It goes as the step ends, and not a day later as a result that waits.
 	if left, since := onDisk(t, disk), clk.Since(endedAt); len(left) != 0 || since > time.Hour {
 		t.Errorf("left %v, %s after the step ended", left, since)
+	}
+}
+
+// caught is a Caller that is not reached while away says so.
+type caught struct {
+	*fakeModule
+	away func() bool
+}
+
+func (c caught) Module(ctx context.Context, method, tail string, body []byte) ([]byte, error) {
+	if c.away() {
+		return nil, &client.Unreached{Status: http.StatusBadGateway}
+	}
+	return c.fakeModule.Module(ctx, method, tail, body)
+}
+
+// A server that is away for longer than the lease, from before a step ends until after its log or its files were given up, loses nothing of
+// it: the Station does not say that the work ended without a result, and delivers what it has when the server is back.
+func TestAStepThatEndedWhileTheServerWasAwayPastTheLeaseIsDelivered(t *testing.T) {
+	for name, mutate := range map[string]func(*stepWork){"with outputs": distOutput, "with a log only": nil} {
+		t.Run(name, func(t *testing.T) {
+			var isAway atomic.Bool
+			r := newRig(t, mutate, func(out io.Writer, s agent.Step) (agent.Outcome, error) {
+				isAway.Store(true)
+				writeWorkspace(t, s.Workspace, site())
+				_, err := io.WriteString(out, "all is done\n")
+				return agent.Outcome{}, err
+			})
+			r.h.Caller = func(agent.Work) Caller { return caught{r.m, isAway.Load} }
+			objs := newFakeObjects()
+			objs.failFor = func(sent) error {
+				if isAway.Load() {
+					return &client.Unreached{Status: http.StatusBadGateway}
+				}
+				return nil
+			}
+			r.withObjects(objs)
+			clk := clock.NewFake(endedAt)
+			server := &oneStepServer{away: isAway.Load, renewed: make(chan struct{})}
+			var isLeft atomic.Bool // the step's own run is over, and its result waits
+			server.limited = func(ctx context.Context) error {
+				if isLeft.Load() {
+					return context.DeadlineExceeded
+				}
+				clk.Advance(2 * time.Minute) // past the lease; then the renewals see it
+				for range 3 {
+					select {
+					case <-server.renewed:
+					case <-ctx.Done():
+						return ctx.Err()
+					}
+				}
+				return context.DeadlineExceeded
+			}
+			disk := onAgent(t, r, server, clk, func(disk []string) bool {
+				if isAway.Load() && hasKept(r.h) {
+					isLeft.Store(true)
+					isAway.Store(false)
+				}
+				return clk.Since(endedAt) > time.Minute && len(onDisk(t, disk)) == 0
+			})
+			if !slices.Contains(r.m.parts(), "step-result") || server.drops() != 0 {
+				t.Fatalf("the calls: %v; %d times said that the work ended without a result; left %v", r.m.parts(), server.drops(), onDisk(t, disk))
+			}
+			got := r.lastResult()
+			if got.Outcome != outcomeSucceeded || got.LogUnfinished || (mutate != nil) != (len(got.Outputs) == 2) || !strings.Contains(string(objs.object(logName)), "all is done") {
+				t.Errorf("the result: %+v; the log: %s", got, objs.object(logName))
+			}
+		})
+	}
+}
+
+// What a step leaves is waited for in its own run as after a restart: while the server cannot take an output, the log or an artifact, the
+// result is not told and nothing is given up; a later try sends all of it.
+func TestWhatTheServerCannotTakeDuringTheStepsRunIsLeftForLater(t *testing.T) {
+	for name, trouble := range map[string]*client.Error{
+		"in trouble": {Status: http.StatusServiceUnavailable},
+		"suspended":  {Status: http.StatusForbidden, Code: "organization_suspended"},
+	} {
+		for _, object := range []string{"output-1", logName, "artifact-1"} {
+			t.Run(name+" for "+object, func(t *testing.T) {
+				r := newRig(t, func(w *stepWork) {
+					distOutput(w)
+					w.Artifacts = []artifactWork{{Name: "site", Paths: []string{"out/"}}}
+				}, func(out io.Writer, s agent.Step) (agent.Outcome, error) {
+					writeWorkspace(t, s.Workspace, site())
+					_, err := io.WriteString(out, "all is done\n")
+					return agent.Outcome{}, err
+				})
+				objs := newFakeObjects()
+				objs.failFor = func(s sent) error {
+					if s.name == object {
+						return trouble
+					}
+					return nil
+				}
+				r.withObjects(objs)
+				w := work(t, 7)
+				w.Clock, w.Retry = clock.NewFake(endedAt), pastLimit
+				if res, err := r.h.Handle(t.Context(), w); err != nil || !res.Reported || !hasKept(r.h) || slices.Contains(r.m.parts(), "step-result") {
+					t.Fatalf("%+v, %v; kept %v; the calls %v", res, err, hasKept(r.h), r.m.parts())
+				}
+				objs.failFor = nil
+				if err := r.h.Deliver(t.Context(), agent.Work{Clock: w.Clock, Retry: pastLimit}); err != nil || hasKept(r.h) {
+					t.Fatalf("%v, kept %v", err, hasKept(r.h))
+				}
+				got, log := r.lastResult(), string(objs.object(logName))
+				if got.Outcome != outcomeSucceeded || len(got.Outputs) != 2 || len(got.Artifacts) != 1 || got.LogUnfinished || !strings.Contains(log, "all is done") || strings.Contains(log, "started again") {
+					t.Errorf("the result: %+v; the log: %s", got, log)
+				}
+				if left := onDisk(t, []string{r.dirs.ws, r.dirs.logs}); len(left) != 0 {
+					t.Errorf("left: %v", left)
+				}
+			})
+		}
 	}
 }
 
@@ -363,6 +512,40 @@ func TestKeptSaysThatItCannotSayWhatIsKept(t *testing.T) {
 	}
 	if kept, err := h.Kept(); err == nil {
 		t.Errorf("kept %+v, and no error", kept)
+	}
+}
+
+// A result whose file cannot be opened or read now is not a broken one: it stays with its checkout, and what is kept is not known meanwhile.
+func TestAKeptResultThatCannotBeOpenedNowStays(t *testing.T) {
+	for name, target := range map[string]string{"it cannot be opened": "itself", "it cannot be read": "."} {
+		t.Run(name, func(t *testing.T) {
+			r, objs, w, disk := endedRun(t, 1, 3)
+			h := r.startedAgain(disk, objs, io.Discard)
+			file, aside := h.keptPath(w.Item), filepath.Join(t.TempDir(), "aside")
+			if target == "itself" {
+				target = filepath.Base(file)
+			}
+			// A link that leads to itself, and one to a directory, fail whoever runs the test.
+			if err := errors.Join(os.Rename(file, aside), os.Symlink(target, file)); err != nil {
+				t.Fatal(err)
+			}
+			if kept, err := h.Kept(); err == nil {
+				t.Errorf("kept %+v, and no error", kept)
+			}
+			calls := len(r.m.calls)
+			if err := h.Deliver(t.Context(), agent.Work{Clock: w.Clock}); err != nil || len(r.m.calls) != calls {
+				t.Fatalf("%v, %d calls more", err, len(r.m.calls)-calls)
+			}
+			if _, err := os.Lstat(file); err != nil || len(leftIn(t, disk[0])) != 1 {
+				t.Fatalf("the result went: %v; left %v", err, onDisk(t, disk))
+			}
+			if err := os.Rename(aside, file); err != nil {
+				t.Fatal(err)
+			}
+			if err := h.Deliver(t.Context(), agent.Work{Clock: w.Clock}); err != nil || hasKept(h) || r.lastResult().Code != stepScriptExit {
+				t.Errorf("%v, kept %v, %+v", err, hasKept(h), r.lastResult())
+			}
+		})
 	}
 }
 

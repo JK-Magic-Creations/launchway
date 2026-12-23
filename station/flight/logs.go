@@ -49,7 +49,7 @@ const (
 )
 
 // sendLimit is how long one call that sends a step's log, an artifact or its result is tried again while the server does not take it. Past it
-// the step reports its outcome without what could not be sent, and a result is kept and sent later. A step that outlives a longer outage waits
+// the step ends, and what could not be sent is kept with its result and sent later. A step that outlives a longer outage waits
 // for as long as its lease.
 const sendLimit = 5 * time.Minute
 

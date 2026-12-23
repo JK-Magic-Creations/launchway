@@ -17,6 +17,7 @@ import (
 
 	"github.com/google/uuid"
 
+	"github.com/jk-magic-creations/launchway-kernel/kernel/clock"
 	"github.com/jk-magic-creations/launchway-kernel/station/agent"
 	"github.com/jk-magic-creations/launchway-kernel/station/client"
 	"github.com/jk-magic-creations/launchway-kernel/station/state"
@@ -73,6 +74,18 @@ func (k *keptResult) isLogTaken() bool { return k.IsLogEnded && !k.Result.LogUnf
 
 // isExpired says whether a kept result is past keptFor at the time now.
 func (k *keptResult) isExpired(now time.Time) bool { return now.Sub(k.EndedAt) >= keptFor }
+
+// waitsAt are what decides whether something of the step that failed to be sent is left for the next try, by the clock (nil: no time passed
+// since the step ended): only for trouble, an output for as long as the result is kept, the log and the artifacts for logWait, so that the
+// result itself is not held back by them.
+func (k *keptResult) waitsAt(c clock.Clock) (waits, waitsForLog func(error) bool) {
+	within := func(limit time.Duration) func(error) bool {
+		return func(err error) bool {
+			return isTrouble(err) && (c == nil || c.Now().Sub(k.EndedAt) < limit)
+		}
+	}
+	return within(keptFor), within(logWait)
+}
 
 // at stamps the result with now and with when the lease the Station has ends.
 func (k *keptResult) at(w agent.Work) *keptResult {
@@ -178,14 +191,20 @@ func (h *StepHandler) Kept() ([]agent.KeptItem, error) {
 		return nil, fmt.Errorf("flight: the kept results could not be listed: %w", err)
 	}
 	kept := make([]agent.KeptItem, 0, len(names))
+	var unread []error
 	for _, name := range names {
-		var one agent.KeptItem
-		if k, rerr := readKept(h.logDir, filepath.Base(name)); rerr == nil && !k.IsDone {
-			one = agent.KeptItem{Item: k.Item, Fence: k.Fence}
+		k, rerr := readKept(h.logDir, filepath.Base(name))
+		switch {
+		case errors.Is(rerr, os.ErrNotExist): // it was removed meanwhile
+		case rerr != nil && !errors.Is(rerr, errBroken):
+			unread = append(unread, fmt.Errorf("flight: a kept result could not be read: %w", rerr))
+		case rerr != nil || k.IsDone:
+			kept = append(kept, agent.KeptItem{}) // it is only to be removed, and is named so that Deliver is called
+		default:
+			kept = append(kept, agent.KeptItem{Item: k.Item, Fence: k.Fence})
 		}
-		kept = append(kept, one) // one that cannot be read, or is only to be removed, is named too, so that Deliver is called
 	}
-	return kept, nil
+	return kept, errors.Join(unread...)
 }
 
 // keptNames are the files of the kept results, without those of the steps that run here.
@@ -231,6 +250,10 @@ func (h *StepHandler) deliverFile(ctx context.Context, w agent.Work, name string
 	if errors.Is(err, os.ErrNotExist) {
 		return
 	}
+	if err != nil && !errors.Is(err, errBroken) {
+		h.logger().Warn("a kept result could not be read now; it stays and is tried again", "file", filepath.Base(name), "error", err)
+		return
+	}
 	if err != nil {
 		h.logger().Warn("a kept result could not be read; the step it is of is lost", "file", filepath.Base(name), "error", errors.Join(err, h.forgetUnreadable(name)))
 		return
@@ -247,18 +270,26 @@ func (h *StepHandler) deliverFile(ctx context.Context, w agent.Work, name string
 	h.deliver(ctx, w, k)
 }
 
+// errBroken says that a file was read and is no kept result, or is another item's: nothing will ever send it. Any other error of readKept is
+// one of the disk or of the moment.
+var errBroken = errors.New("the file is no kept result")
+
 func readKept(dir, name string) (_ *keptResult, err error) {
 	f, err := os.DirFS(dir).Open(name)
 	if err != nil {
 		return nil, err
 	}
 	defer func() { err = errors.Join(err, f.Close()) }()
-	var k keptResult
-	if err = json.NewDecoder(io.LimitReader(f, keptLimit)).Decode(&k); err != nil {
+	raw, err := io.ReadAll(io.LimitReader(f, keptLimit))
+	if err != nil {
 		return nil, err
 	}
+	var k keptResult
+	if err = json.Unmarshal(raw, &k); err != nil {
+		return nil, fmt.Errorf("%w: %w", errBroken, err)
+	}
 	if k.Item.String()+keptSuffix != name {
-		return nil, errors.New("the file is not named after its item")
+		return nil, fmt.Errorf("%w: it is not named after its item", errBroken)
 	}
 	return &k, nil
 }
@@ -286,9 +317,7 @@ func (h *StepHandler) deliver(ctx context.Context, w agent.Work, k *keptResult) 
 	// The Station's own clock gives nothing up before the server was asked: a result that is past keptFor is sent once all the same.
 	gaveUp := func() bool { return k.isExpired(w.Clock.Now()) }
 	// While it is not, what the server could not take now waits for the next try, with nothing marked as done or as lost.
-	waits := func(err error) bool { return !gaveUp() && isTrouble(err) }
-	// The log and the artifacts are waited for a shorter time, so that the result itself is not held back by them.
-	waitsForLog := func(err error) bool { return waits(err) && w.Clock.Now().Sub(k.EndedAt) < logWait }
+	waits, waitsForLog := k.waitsAt(w.Clock)
 	stream := &running{}
 	if obj := h.objectsFor(w); obj != nil {
 		stream.logStream = newLogStream(obj, limited(w, h.SendLimit), h.logPath(k.Item), h.LogMax, h.logger())
