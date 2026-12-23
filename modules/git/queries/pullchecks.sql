@@ -48,3 +48,11 @@ DELETE FROM git.pull_checks WHERE (org_id, id) IN
 -- name: ErasePullChecks :execrows
 -- Erases a batch of the results of an Organization that is being deleted.
 DELETE FROM git.pull_checks WHERE (org_id, id) IN (SELECT v.org_id, v.id FROM git.pull_checks v WHERE v.org_id = @org_id LIMIT @batch::int);
+
+-- name: ChecksSeen :many
+-- The names of the checks that the target's pipeline files reported since a time, on the pull requests of a repository, or of the whole
+-- Organization when none is given, among the pipelines named.
+SELECT DISTINCT name, step FROM git.pull_checks
+WHERE org_id = @org_id AND (sqlc.narg('repository_id')::uuid IS NULL OR repository_id = sqlc.narg('repository_id')::uuid)
+    AND name = ANY(@names::text[]) AND NOT is_proposed AND updated_at > @since::timestamptz
+ORDER BY name, step LIMIT @cap::int;

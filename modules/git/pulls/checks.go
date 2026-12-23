@@ -2,6 +2,7 @@ package pulls
 
 import (
 	"slices"
+	"strconv"
 	"strings"
 	"unicode"
 	"unicode/utf8"
@@ -66,6 +67,8 @@ func ValidCheckName(name string) bool {
 type CheckVerdict struct {
 	Name  string
 	State CheckState
+	// Unseen says of a missing check that no run reported one of this name for a long time: the rule may have the name wrong.
+	Unseen bool
 }
 
 // JudgeChecks says what each required check comes to for the commit head. A result counts when it is of that very commit and of the target's own
@@ -149,7 +152,30 @@ func CheckBlockers(verdicts []CheckVerdict) []Blocker {
 		if len(names) > 1 {
 			words = why.more
 		}
-		out = append(out, Blocker{Code: why.code, Text: strings.Replace(words, "%s", strings.Join(names, ", "), 1)})
+		text := strings.Replace(words, "%s", strings.Join(names, ", "), 1)
+		if unseen := unseenOf(verdicts); why.state == CheckMissing && len(unseen) > 0 {
+			text += ". " + UnseenChecks(unseen)
+		}
+		out = append(out, Blocker{Code: why.code, Text: text})
 	}
 	return out
+}
+
+func unseenOf(verdicts []CheckVerdict) []string {
+	var out []string
+	for _, v := range verdicts {
+		if v.Unseen {
+			out = append(out, v.Name)
+		}
+	}
+	return out
+}
+
+// CheckSeenDays is for how many days a check that was reported counts as seen.
+const CheckSeenDays = 30
+
+// UnseenChecks says that no run reported checks of these names, which holds every merge back until one does.
+func UnseenChecks(names []string) string {
+	return "No run has reported a check named " + strings.Join(names, " or ") + " in the last " + strconv.Itoa(CheckSeenDays) +
+		" days: a rule asks for a pipeline by its exact name, or for one of its steps as pipeline/step, and a name that is wrong holds every merge back"
 }

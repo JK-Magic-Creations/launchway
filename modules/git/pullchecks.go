@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"slices"
 	"strings"
 	"time"
 
@@ -157,7 +158,52 @@ func (*Hosting) readChecks(ctx context.Context, u *work.Unit, row gitdb.GitPullR
 	for _, r := range rows {
 		results = append(results, pulls.Check{Source: r.SourceID.String(), Name: r.Name, Step: r.Step, Head: r.Head, Run: r.Run, Proposed: r.IsProposed, State: pulls.CheckState(r.State)})
 	}
-	return checksRead{rows: rows, required: pulls.JudgeChecks(required, row.Head, results)}, nil
+	verdicts := pulls.JudgeChecks(required, row.Head, results)
+	var missing []string
+	for _, v := range verdicts {
+		if v.State == pulls.CheckMissing {
+			missing = append(missing, v.Name)
+		}
+	}
+	unseen, err := unseenChecks(ctx, u, row.RepositoryID, missing)
+	if err != nil {
+		return checksRead{}, err
+	}
+	for i, v := range verdicts {
+		verdicts[i].Unseen = slices.Contains(unseen, v.Name)
+	}
+	return checksRead{rows: rows, required: verdicts}, nil
+}
+
+// maxChecksSeen is the most names read to say whether checks were seen: pipelines have many steps. One past it is said not to be seen, which
+// is a hint and holds nothing back.
+const maxChecksSeen = 10000
+
+// unseenChecks are those of the names that no run reported in the last pulls.CheckSeenDays days, in the repository, or anywhere in the Organization when
+// it is uuid.Nil.
+func unseenChecks(ctx context.Context, u *work.Unit, repo uuid.UUID, names []string) ([]string, error) {
+	if len(names) == 0 {
+		return nil, nil
+	}
+	params := gitdb.ChecksSeenParams{OrgID: u.Organization(), Since: u.Now().AddDate(0, 0, -pulls.CheckSeenDays), Cap: maxChecksSeen}
+	if repo != uuid.Nil {
+		params.RepositoryID = &repo
+	}
+	for _, n := range names {
+		pipeline, _, _ := strings.Cut(n, "/")
+		params.Names = append(params.Names, pipeline)
+	}
+	rows, err := gitdb.New(u.Tx()).ChecksSeen(ctx, params)
+	if err != nil {
+		return nil, err
+	}
+	var out []string
+	for _, n := range names {
+		if !slices.ContainsFunc(rows, func(r gitdb.ChecksSeenRow) bool { return pulls.Check{Name: r.Name, Step: r.Step}.Named(n) }) {
+			out = append(out, n)
+		}
+	}
+	return out, nil
 }
 
 // requiredChecks are the checks the rules that cover a branch ask for before a merge into it, each once. A rule that cannot be read is an error.
@@ -231,6 +277,8 @@ type PullChecksBody struct {
 	Items []PullCheckBody `json:"items"`
 	// Missing are the required checks nothing reported on for this commit.
 	Missing []string `json:"missing"`
+	// NeverSeen are those of them no run reported for a long time: the rule may have the name wrong.
+	NeverSeen []string `json:"never_seen"`
 	Text    string   `json:"text"`
 }
 
@@ -248,7 +296,7 @@ func (h *Hosting) listPullChecks(ctx context.Context, call *api.OrgCall, _ api.N
 	if err != nil {
 		return PullChecksBody{}, problem(err)
 	}
-	out := PullChecksBody{Head: row.Head, Base: row.Base, Items: make([]PullCheckBody, 0, len(read.rows)), Missing: []string{}}
+	out := PullChecksBody{Head: row.Head, Base: row.Base, Items: make([]PullCheckBody, 0, len(read.rows)), Missing: []string{}, NeverSeen: []string{}}
 	_, out.Text = checksWords(read.required)
 	for _, r := range read.rows {
 		c := pulls.Check{Name: r.Name, Step: r.Step}
@@ -265,6 +313,9 @@ func (h *Hosting) listPullChecks(ctx context.Context, call *api.OrgCall, _ api.N
 	for _, v := range read.required {
 		if v.State == pulls.CheckMissing {
 			out.Missing = append(out.Missing, v.Name)
+			if v.Unseen {
+				out.NeverSeen = append(out.NeverSeen, v.Name)
+			}
 		}
 	}
 	return out, nil

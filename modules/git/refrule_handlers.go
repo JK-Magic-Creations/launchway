@@ -214,7 +214,7 @@ func (h *Hosting) createRule(ctx context.Context, call *api.OrgCall, in RefRuleS
 	if err != nil {
 		return RefRuleBody{}, ruleProblem(err)
 	}
-	return ruleBodyOf(r), nil
+	return h.savedRule(ctx, call.Unit, scope, r)
 }
 
 func (h *Hosting) getRule(ctx context.Context, call *api.OrgCall, inRepository bool) (RefRuleBody, error) {
@@ -265,7 +265,7 @@ func (h *Hosting) updateRule(ctx context.Context, call *api.OrgCall, in RefRuleS
 	if err != nil {
 		return RefRuleBody{}, ruleProblem(err)
 	}
-	return ruleBodyOf(r), nil
+	return h.savedRule(ctx, call.Unit, scope, r)
 }
 
 func (h *Hosting) deleteRule(ctx context.Context, call *api.OrgCall, inRepository bool) (RefRuleRemoved, error) {
@@ -344,4 +344,17 @@ func madeBy(id uuid.UUID) string {
 		return ""
 	}
 	return id.String()
+}
+
+// savedRule is the answer to a rule that was saved: with a warning when it asks for a check nobody has seen, which would hold every merge back.
+func (*Hosting) savedRule(ctx context.Context, u *work.Unit, scope uuid.UUID, r RefRule) (RefRuleBody, error) {
+	out := ruleBodyOf(r)
+	unseen, err := unseenChecks(ctx, u, scope, r.Checks)
+	if err != nil {
+		return RefRuleBody{}, err
+	}
+	if len(unseen) > 0 {
+		out.Warnings = []string{pulls.UnseenChecks(unseen) + "."}
+	}
+	return out, nil
 }

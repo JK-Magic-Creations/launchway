@@ -86,6 +86,7 @@ func (s mergeServer) lists(t *testing.T, label, want string) {
 func TestARequiredCheckHoldsTheMergeBack(t *testing.T) {
 	s := newMergeServer(t)
 	s.requires(t, "build")
+	expect(t, "a name nobody has seen", s.merge(t, "cy", ofHead(tipSource, "")), 409, "detail~", "No run has reported a check named build in the last 30 days")
 	s.says(t, "nothing reported", "cy", "checking check_missing")
 	s.lists(t, "nothing reported", "no build")
 	s.reports(t, s.run(func(r *git.PullCheckReport) { r.Proposed = true }))
@@ -120,6 +121,9 @@ func TestAPushTakesTheChecksAway(t *testing.T) {
 	s.pushAs(t, ann, "topic", tipSource, hex("a"))
 	s.lists(t, "the change moved on", "no build")
 	s.says(t, "the change moved on", "cy", "checking check_missing")
+	if a := s.w.as(t, "cy", "GET", pullOne+"/checks", ""); fmt.Sprint(a.body["missing"], a.body["never_seen"]) != "[build] []" {
+		t.Errorf("a check that was seen on the commit before: %v", a.body)
+	}
 }
 
 // A run that starts after the merge was decided and before Git is asked holds it back: the last look reads the checks again.
@@ -217,7 +221,7 @@ func TestARuleAsksForChecksByName(t *testing.T) {
 		return `{"pattern":"refs/heads/x","allow_delete":false,"allow_force":false,"allow_direct":true,"allow_create":true,"creators":[],"bypass":[],"bypass_reason":""` + more + `}`
 	}
 	made := s.w.as(t, "cy", "POST", rules, body(`,"required_checks":["build","build/test","build"]`))
-	expect(t, "make", made, 201, "required_checks", "[build build/test]")
+	expect(t, "make", made, 201, "required_checks", "[build build/test]", "warnings~", "No run has reported a check named build or build/test in the last 30 days")
 	at := rules + "/" + fmt.Sprint(made.body["id"])
 	expect(t, "a change that leaves them out", s.w.as(t, "cy", "PUT", at, body(`,"approvals":{"required":0,"fresh_only":false,"not_by_author":false,"not_by_pusher":false}`)), 422, "detail~", "required_checks")
 	expect(t, "a change that takes them off", s.w.as(t, "cy", "PUT", at, body(`,"required_checks":[]`)), 200, "required_checks", "[]")
