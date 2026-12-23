@@ -314,7 +314,6 @@ func (r *rig) wantAllDone(objs *fakeObjects, outputs, artifacts int) {
 	}
 }
 
-// A server that is away for longer than the lease, from before a step ends until after its log or its files were given up, loses nothing of
 // passedLease is what a server that is back answers to the writes of an item whose lease passed while it was away: a conflict, as the real
 // one does, until the lease is renewed. The first write always comes before that renewal: only a renewal made after a write was refused
 // counts.
@@ -336,6 +335,7 @@ func (p *passedLease) answer(sent) error {
 
 func (p *passedLease) renewed() { p.isMended.Store(p.isRefused.Load()) }
 
+// A server that is away for longer than the lease, from before a step ends until after its log or its files were given up, loses nothing of
 // it: the Station does not say that the work ended without a result, and delivers what it has when the server is back.
 func TestAStepThatEndedWhileTheServerWasAwayPastTheLeaseIsDelivered(t *testing.T) {
 	for name, mutate := range map[string]func(*stepWork){"with outputs": distOutput, "with a log only": nil} {
