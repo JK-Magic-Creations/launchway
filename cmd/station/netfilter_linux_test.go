@@ -100,7 +100,7 @@ func TestTheFilterLetsNobodyConnectInAndNothingOutToTheMetadataAddresses(t *test
 func TestAKernelWithoutConnectionTrackingIsSaidToBeThat(t *testing.T) {
 	for seq, says := range map[uint32]bool{6: true, 2: false} {
 		err := named(&refusedMessage{seq: seq, err: syscall.ENOENT}, 6)
-		if strings.Contains(err.Error(), "no connection tracking for nftables (its module nft_ct)") != says || !errors.Is(err, syscall.ENOENT) {
+		if strings.Contains(logged(err), "no connection tracking for nftables (its module nft_ct)") != says || !errors.Is(err, syscall.ENOENT) {
 			t.Errorf("a refusal of message %d: %v", seq, err)
 		}
 	}

@@ -127,7 +127,7 @@ func TestANetworkThatIsNotAsAskedFailsTheStep(t *testing.T) {
 			c.arrange(f)
 			e := c.executor(t, f)
 			_, err := e.Run(t.Context(), &bytes.Buffer{}, &bytes.Buffer{}, step(t, time.Minute))
-			if !errors.Is(err, container.ErrNetwork) || errors.Is(err, agent.ErrNoRoom) || !strings.Contains(err.Error(), c.says) {
+			if !errors.Is(err, container.ErrNetwork) || errors.Is(err, agent.ErrNoRoom) || !strings.Contains(logged(err), c.says) {
 				t.Errorf("the run: %v", err)
 			}
 			f.locked(func() {

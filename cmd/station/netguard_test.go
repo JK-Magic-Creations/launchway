@@ -12,6 +12,13 @@ import (
 	"github.com/jk-magic-creations/launchway-kernel/station/container"
 )
 
+// logged is the line the Station writes in its log of an error: what a person reads of it.
+func logged(err error) string {
+	var line bytes.Buffer
+	slog.New(slog.NewTextHandler(&line, nil)).Info("failed", "error", err)
+	return line.String()
+}
+
 // A trial that found no network says that of the network, not of the guard, which stays on.
 func TestAStationThatCannotMakeANetworkSaysSo(t *testing.T) {
 	var said bytes.Buffer
@@ -48,7 +55,7 @@ func TestWhenTheGuardIsOn(t *testing.T) {
 				t.Errorf("program %q, error %v", program, err)
 			}
 			// Only where off is taken does the refusal name it.
-			if errors.Is(err, container.ErrCannotGuard) && strings.Contains(err.Error(), "--block-metadata off") == c.identity {
+			if errors.Is(err, container.ErrCannotGuard) && strings.Contains(logged(err), "--block-metadata off") == c.identity {
 				t.Errorf("the refusal: %v", err)
 			}
 		})
