@@ -52,9 +52,11 @@ func runtimeSocket(t *testing.T) (string, string) {
 		if only != "" && only != c.runtime {
 			continue
 		}
-		conn, err := net.DialTimeout("unix", c.path, time.Second)
+		conn, err := (&net.Dialer{Timeout: time.Second}).DialContext(t.Context(), "unix", c.path)
 		if err == nil {
-			_ = conn.Close()
+			if cerr := conn.Close(); cerr != nil {
+				t.Fatal(cerr)
+			}
 			return c.runtime, c.path
 		}
 	}
@@ -306,7 +308,10 @@ func containersOf(t *testing.T, ws string) int {
 	if err != nil {
 		t.Fatal(err)
 	}
-	filters, _ := json.Marshal(map[string][]string{"label": {"launchway.station.workspace=" + ws}})
+	filters, err := json.Marshal(map[string][]string{"label": {"launchway.station.workspace=" + ws}})
+	if err != nil {
+		t.Fatal(err)
+	}
 	req, err := http.NewRequestWithContext(t.Context(), http.MethodGet, "http://engine/containers/json?all=1&filters="+url.QueryEscape(string(filters)), nil)
 	if err != nil {
 		t.Fatal(err)
@@ -315,7 +320,11 @@ func containersOf(t *testing.T, ws string) int {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer func() { _ = resp.Body.Close() }()
+	defer func() {
+		if cerr := resp.Body.Close(); cerr != nil {
+			t.Error(cerr)
+		}
+	}()
 	var list []map[string]any
 	if err := json.NewDecoder(resp.Body).Decode(&list); err != nil {
 		t.Fatal(err)
@@ -339,11 +348,11 @@ func (o *oneItem) Claim(ctx context.Context, _, _ int) ([]client.Item, error) {
 	return nil, ctx.Err()
 }
 
-func (o *oneItem) Renew(context.Context, uuid.UUID, int64) (client.Lease, error) {
+func (*oneItem) Renew(context.Context, uuid.UUID, int64) (client.Lease, error) {
 	return client.Lease{}, nil
 }
 
-func (o *oneItem) Finish(context.Context, uuid.UUID, int64, string, string) (bool, error) {
+func (*oneItem) Finish(context.Context, uuid.UUID, int64, string, string) (bool, error) {
 	return false, nil
 }
 
@@ -351,7 +360,7 @@ func (*oneItem) Drop(context.Context, uuid.UUID, int64) error { return nil }
 
 func (*oneItem) DropEarlier(context.Context, bool) error { return nil }
 
-func (o *oneItem) Release(context.Context, uuid.UUID, int64) error {
+func (*oneItem) Release(context.Context, uuid.UUID, int64) error {
 	return nil
 }
 
@@ -506,7 +515,10 @@ func TestRealContainersOfAnEarlierRunAreEnded(t *testing.T) {
 	ended := make(chan struct{})
 	go func() {
 		defer close(ended)
-		_, _ = old.Run(t.Context(), io.Discard, io.Discard, agent.Step{Image: image, Commands: []string{"touch /workspace/started", "sleep 300"}, Workspace: ws, Timeout: 5 * time.Minute})
+		// How the step that is taken from under it ends is not what is tested here.
+		if _, err := old.Run(t.Context(), io.Discard, io.Discard, agent.Step{Image: image, Commands: []string{"touch /workspace/started", "sleep 300"}, Workspace: ws, Timeout: 5 * time.Minute}); err != nil {
+			t.Log(err)
+		}
 	}()
 	limit := time.Now().Add(time.Minute)
 	awaitReal(t, "the step to start", limit, func() bool { _, err := os.Stat(filepath.Join(ws, "started")); return err == nil })
@@ -591,9 +603,9 @@ type counter struct {
 
 func (c *counter) Write(p []byte) (int, error) {
 	if c.slow > 0 {
-		wait, stop := context.WithTimeout(context.Background(), c.slow)
+		slow, stop := context.WithTimeout(context.Background(), c.slow)
 		defer stop()
-		<-wait.Done()
+		<-slow.Done()
 	}
 	c.n += len(p)
 	c.lines += bytes.Count(p, []byte("\n"))

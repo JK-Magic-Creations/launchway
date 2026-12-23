@@ -17,13 +17,9 @@ import (
 )
 
 // On a rootless runtime a step installs a package, the Station can remove everything it left, and as root it still cannot mount, make a
-// device, change the kernel, hold more than what a package manager needs or take the guard's route away. LAUNCHWAY_TEST_STATION_BINARY is a static build of
-// cmd/station.
+// device, change the kernel, hold more than what a package manager needs or take the guard's route away.
 func TestRealStepInstallsAPackageAndReachesNoFurther(t *testing.T) {
-	program := os.Getenv("LAUNCHWAY_TEST_STATION_BINARY")
-	if program == "" {
-		t.Skip("LAUNCHWAY_TEST_STATION_BINARY is not set")
-	}
+	program := stationBinary(t)
 	rt, sock := runtimeSocket(t)
 	image := localAlpine(t)
 	e, err := container.New(container.Config{Runtime: rt, Socket: sock, MemoryBytes: 256 << 20, CPUs: 1, MaxTimeout: 2 * time.Minute,
@@ -32,8 +28,8 @@ func TestRealStepInstallsAPackageAndReachesNoFurther(t *testing.T) {
 		t.Fatal(err)
 	}
 	workspace := filepath.Join(t.TempDir(), "work")
-	if err := os.Mkdir(workspace, 0o700); err != nil {
-		t.Fatal(err)
+	if merr := os.Mkdir(workspace, 0o700); merr != nil {
+		t.Fatal(merr)
 	}
 	script := []string{
 		"id -u",
@@ -61,8 +57,8 @@ func TestRealStepInstallsAPackageAndReachesNoFurther(t *testing.T) {
 	if err != nil || info.Mode()&fs.ModeSetuid != 0 {
 		t.Errorf("the file the step made set-id: %v %v", info, err)
 	}
-	if err := os.RemoveAll(workspace); err != nil {
-		t.Errorf("the workspace cannot be removed: %v", err)
+	if rerr := os.RemoveAll(workspace); rerr != nil {
+		t.Errorf("the workspace cannot be removed: %v", rerr)
 	}
 
 	// Told to be strict, the same machine installs nothing and says why.

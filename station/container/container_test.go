@@ -314,9 +314,7 @@ func (f *fakeEngine) create(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	c := &fakeContainer{id: id, labels: labels, exit: f.exit, hang: f.hang, later: f.later, done: make(chan struct{}), running: make(chan struct{})}
-	if host, ok := body["HostConfig"].(map[string]any); ok {
-		c.network, _ = host["NetworkMode"].(string)
-	}
+	c.network = networkModeOf(body)
 	var said bytes.Buffer
 	frame(f.t, &said, 1, f.stdout)
 	frame(f.t, &said, 2, f.stderr)
@@ -392,6 +390,19 @@ func (f *fakeEngine) network(w http.ResponseWriter, r *http.Request) {
 	default:
 		http.Error(w, "no route", http.StatusNotFound)
 	}
+}
+
+// networkModeOf is the network a container is asked to be on, "" when the request says none.
+func networkModeOf(body map[string]any) string {
+	host, ok := body["HostConfig"].(map[string]any)
+	if !ok {
+		return ""
+	}
+	mode, ok := host["NetworkMode"].(string)
+	if !ok {
+		return ""
+	}
+	return mode
 }
 
 // helperExit is how the Station's own program ends in its container: the check of the user map, or the giving back.

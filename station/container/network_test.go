@@ -3,7 +3,9 @@ package container_test
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
+	"fmt"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -41,30 +43,37 @@ func TestEveryStepHasANetworkOfItsOwn(t *testing.T) {
 					t.Fatal(err)
 				}
 			}
-			var used []any
-			f.locked(func() {
-				if len(f.madeNetworks) != 2 {
-					t.Fatalf("%d networks made for two steps", len(f.madeNetworks))
-				}
-				for _, n := range f.madeNetworks {
-					labels, _ := n["Labels"].(map[string]any)
-					options, _ := n["Options"].(map[string]any)
-					if !ownNetwork(n["Name"]) || n["Driver"] != "bridge" || labels["launchway.station.workspace"] != s.Workspace || options["isolate"] != "strict" {
-						t.Errorf("the network: %v", n)
-					}
-				}
-				// The first container of each step is the one that joins the network itself.
-				for _, c := range f.creates {
-					if mode := hostOf(t, c)["NetworkMode"]; ownNetwork(mode) {
-						used = append(used, mode)
-					}
-				}
-				if len(used) != 2 || used[0] != f.madeNetworks[0]["Name"] || used[1] != f.madeNetworks[1]["Name"] || used[0] == used[1] {
-					t.Errorf("the steps joined %v of %v", used, f.madeNetworks)
-				}
-			})
+			f.locked(func() { checkStepNetworks(t, f, s.Workspace) })
 			noNetworksLeft(t, f)
 		})
+	}
+}
+
+// checkStepNetworks checks the two networks two steps of one workspace were given, and that each step joined its own.
+func checkStepNetworks(t *testing.T, f *fakeEngine, workspace string) {
+	t.Helper()
+	if len(f.madeNetworks) != 2 {
+		t.Fatalf("%d networks made for two steps", len(f.madeNetworks))
+	}
+	for _, n := range f.madeNetworks {
+		made, err := json.Marshal(n)
+		if err != nil {
+			t.Fatal(err)
+		}
+		want := fmt.Sprintf(`{"Driver":"bridge","Labels":{"launchway.station.workspace":%q},"Name":%q,"Options":{"isolate":"strict"}}`, workspace, n["Name"])
+		if !ownNetwork(n["Name"]) || string(made) != want {
+			t.Errorf("the network: %s", made)
+		}
+	}
+	// The first container of each step is the one that joins the network itself.
+	var used []any
+	for _, c := range f.creates {
+		if mode := hostOf(t, c)["NetworkMode"]; ownNetwork(mode) {
+			used = append(used, mode)
+		}
+	}
+	if len(used) != 2 || used[0] != f.madeNetworks[0]["Name"] || used[1] != f.madeNetworks[1]["Name"] || used[0] == used[1] {
+		t.Errorf("the steps joined %v of %v", used, f.madeNetworks)
 	}
 }
 
@@ -173,4 +182,3 @@ func TestLeftNetworksAreRemovedWithLeftContainers(t *testing.T) {
 		})
 	}
 }
-
