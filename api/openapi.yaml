@@ -12750,7 +12750,7 @@ paths:
         - git
       operationId: gitListPullThreads
       summary: List the comments on a pull request
-      description: 'A page of the threads of comments on a pull request, in the order they were started, each with all its comments. A thread stays at the commit it was started at (commit, start_line, line) and holds the lines it was about, and now says where they are in the pull request as it is: current, pending while the last push was not looked at yet, or outdated when they were changed or are gone. With open, only the threads that are not resolved.'
+      description: 'A page of the threads of comments on a pull request, in the order they were started, each with all its comments. A page holds no more threads than its limit, and fewer when their comments come to more than 8 MiB; next_cursor then says there are more, and a thread is never divided between pages. A thread stays at the commit it was started at (commit, start_line, line) and holds the lines it was about, and now says where they are in the pull request as it is: current, pending while the last push was not looked at yet, or outdated when they were changed or are gone. With open, only the threads that are not resolved.'
       parameters:
         - $ref: '#/components/parameters/Organization'
         - $ref: '#/components/parameters/GitRepositoryName'
