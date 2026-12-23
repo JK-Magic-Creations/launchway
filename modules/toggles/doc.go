@@ -6,5 +6,6 @@
 // An environment is the delivery module's: the module asks it (the lookup delivery.environment) whether a name is an environment, and
 // whether it is production-like, and keeps nothing of it but the name. A change in a production-like environment is made by a holder
 // of toggles.protect, through a route that is a decision, except the change that turns a kill switch to its safe value, which any
-// manager may make at once.
+// manager may make at once. Making, archiving or removing a toggle in a way that can alter what production answers takes the same
+// protected step (protect.go).
 package toggles
