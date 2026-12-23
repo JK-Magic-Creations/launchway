@@ -24,13 +24,13 @@ func isService(container string) bool { return strings.HasPrefix(container, serv
 // serviceContainers are the containers of a step's services. A pod's containers share its network, so the step reaches them on localhost. They
 // are held as the step is, but that they may write to their own file system, which a database needs and which goes with the pod. They run
 // as the pod's user, and mount nothing: neither the workspace nor the step's files. Their environment is what the author wrote in the
-// pipeline's file, never a secret, and it is in the pod's spec.
-func serviceContainers(services []agent.Service, cpuLimit resource.Quantity) []corev1.Container {
+// pipeline's file, never a secret, and it is in the pod's spec. cpus is the share of each, and disk what each may write.
+func serviceContainers(services []agent.Service, cpus []int64, disk resource.Quantity) []corev1.Container {
 	out := make([]corev1.Container, 0, len(services))
-	for _, v := range services {
+	for i, v := range services {
 		c := corev1.Container{
 			Name: serviceContainer + v.Name, Image: v.Image, ImagePullPolicy: corev1.PullIfNotPresent,
-			Resources: serviceResources(v, cpuLimit),
+			Resources: serviceResources(v, cpus[i], disk),
 			SecurityContext: &corev1.SecurityContext{
 				AllowPrivilegeEscalation: ptr(false),
 				Capabilities:             &corev1.Capabilities{Drop: []corev1.Capability{"ALL"}},
@@ -52,21 +52,36 @@ func serviceContainers(services []agent.Service, cpuLimit resource.Quantity) []c
 func literal(s string) string { return strings.ReplaceAll(s, "$", "$$") }
 
 // serviceResources is what a service's container asks: the memory it says, or that of a service that says none, as request and limit, and
-// the CPU it says. One that says no CPU is promised little and may use what a step may.
-func serviceResources(v agent.Service, cpuLimit resource.Quantity) corev1.ResourceRequirements {
+// the CPU it says. One that says no CPU is promised little and may use its share.
+func serviceResources(v agent.Service, share int64, disk resource.Quantity) corev1.ResourceRequirements {
 	memory := *resource.NewQuantity(v.Memory(), resource.BinarySI)
-	cpu, most := resource.MustParse("100m"), cpuLimit.DeepCopy()
+	cpu, most := resource.MustParse("100m"), *resource.NewMilliQuantity(share, resource.DecimalSI)
 	if v.CPUMillis > 0 {
 		cpu = *resource.NewMilliQuantity(int64(v.CPUMillis), resource.DecimalSI)
-		most = cpu.DeepCopy()
 	}
 	if cpu.Cmp(most) > 0 {
 		cpu = most.DeepCopy()
 	}
 	return corev1.ResourceRequirements{
 		Requests: corev1.ResourceList{corev1.ResourceMemory: memory, corev1.ResourceCPU: cpu},
-		Limits:   corev1.ResourceList{corev1.ResourceMemory: memory.DeepCopy(), corev1.ResourceCPU: most, corev1.ResourceEphemeralStorage: resource.MustParse("4Gi")},
+		Limits:   corev1.ResourceList{corev1.ResourceMemory: memory.DeepCopy(), corev1.ResourceCPU: most, corev1.ResourceEphemeralStorage: disk.DeepCopy()},
 	}
+}
+
+// serviceDisk is the most a service may write, where the step's disk allows it.
+const serviceDisk = 4 << 30
+
+// disks is how the operator's disk of a step is divided.
+type disks struct{ step, service resource.Quantity }
+
+// diskOf divides the disk of a step between it and its services: each service has serviceDisk, or less when all of them would have more than half.
+// The limits of the containers add up to the operator's, and Kubernetes holds the whole pod to that sum, the workspace and the caches included.
+func diskOf(all resource.Quantity, services int) disks {
+	if services == 0 {
+		return disks{step: all.DeepCopy()}
+	}
+	each := min(serviceDisk, all.Value()/2/int64(services))
+	return disks{step: *resource.NewQuantity(all.Value()-each*int64(services), resource.BinarySI), service: *resource.NewQuantity(each, resource.BinarySI)}
 }
 
 // beside is the services in a step's pod.

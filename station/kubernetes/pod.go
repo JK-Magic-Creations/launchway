@@ -58,10 +58,11 @@ func (e *Executor) podFor(s agent.Step, name string) *corev1.Pod {
 	stepMounts := append(append([]corev1.VolumeMount{}, shared...), home, corev1.VolumeMount{Name: "tmp", MountPath: "/tmp"})
 	helperMounts := append(append([]corev1.VolumeMount{}, shared...), home)
 
+	share, disk := e.most.Share(s, e.cpuLimit.MilliValue()), diskOf(e.ephemeral, len(s.Services))
 	step := corev1.Container{
 		Name: stepContainer, Image: s.Image, ImagePullPolicy: corev1.PullIfNotPresent,
 		Command: keepAlive(), WorkingDir: workspaceDir, Env: homeEnv(),
-		Resources: e.resources(s.Size), SecurityContext: sandbox, VolumeMounts: stepMounts,
+		Resources: e.resources(s, share.Step, disk.step), SecurityContext: sandbox, VolumeMounts: stepMounts,
 	}
 	helper := corev1.Container{
 		Name: helperContainer, Image: e.cfg.HelperImage, ImagePullPolicy: corev1.PullIfNotPresent,
@@ -93,7 +94,7 @@ func (e *Executor) podFor(s agent.Step, name string) *corev1.Pod {
 				// under it inherits that bit. An emptyDir is writable by every user without it.
 				SeccompProfile: &corev1.SeccompProfile{Type: corev1.SeccompProfileTypeRuntimeDefault},
 			},
-			Containers: append([]corev1.Container{step, helper}, serviceContainers(s.Services, e.cpuLimit)...),
+			Containers: append([]corev1.Container{step, helper}, serviceContainers(s.Services, share.Services, disk.service)...),
 			Volumes: []corev1.Volume{
 				{Name: "workspace", VolumeSource: corev1.VolumeSource{EmptyDir: &corev1.EmptyDirVolumeSource{}}},
 				{Name: "launchway", VolumeSource: corev1.VolumeSource{EmptyDir: &corev1.EmptyDirVolumeSource{Medium: corev1.StorageMediumMemory, SizeLimit: memory("16Mi")}}},
@@ -109,15 +110,13 @@ func (e *Executor) podFor(s agent.Step, name string) *corev1.Pod {
 }
 
 // resources is what the step's container asks of the cluster: the CPU and memory it is promised and the most it may use, and its ephemeral
-// storage limit. What the step does not say is the operator's: the CPU request, the CPU limit, and the memory, which is both. A request is
-// never above its limit.
-func (e *Executor) resources(z agent.Size) corev1.ResourceRequirements {
-	cpu, cpuLimit := e.cpu.DeepCopy(), e.cpuLimit.DeepCopy()
+// storage limit. What the step does not say is the operator's: the CPU request, and the memory, which is both request and limit. Its share of the
+// CPUs and of the disk is what its services leave it. A request is never above its limit.
+func (e *Executor) resources(s agent.Step, share int64, disk resource.Quantity) corev1.ResourceRequirements {
+	z := s.Size
+	cpu, cpuLimit := e.cpu.DeepCopy(), *resource.NewMilliQuantity(share, resource.DecimalSI)
 	if z.CPUMillis > 0 {
 		cpu = *resource.NewMilliQuantity(int64(z.CPUMillis), resource.DecimalSI)
-	}
-	if c := z.CPULimit(); c > 0 {
-		cpuLimit = *resource.NewMilliQuantity(c, resource.DecimalSI)
 	}
 	memory, memoryLimit := e.memory.DeepCopy(), e.memory.DeepCopy()
 	if z.MemoryBytes > 0 {
@@ -134,7 +133,7 @@ func (e *Executor) resources(z agent.Size) corev1.ResourceRequirements {
 	}
 	return corev1.ResourceRequirements{
 		Requests: corev1.ResourceList{corev1.ResourceMemory: memory, corev1.ResourceCPU: cpu},
-		Limits:   corev1.ResourceList{corev1.ResourceMemory: memoryLimit, corev1.ResourceEphemeralStorage: e.ephemeral.DeepCopy(), corev1.ResourceCPU: cpuLimit},
+		Limits:   corev1.ResourceList{corev1.ResourceMemory: memoryLimit, corev1.ResourceEphemeralStorage: disk, corev1.ResourceCPU: cpuLimit},
 	}
 }
 

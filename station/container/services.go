@@ -29,11 +29,14 @@ func (e *Executor) sizeOf(s agent.Step) size {
 	if m := s.Size.MemoryLimit(); m > 0 {
 		out.memory = max(m, minMemory)
 	}
-	if c := s.Size.CPULimit(); c > 0 {
-		out.nanoCPUs = c * 1e6
+	if c := s.Size.CPULimit(); c > 0 || len(s.Services) > 0 {
+		out.nanoCPUs = e.share(s).Step * 1e6
 	}
 	return out
 }
+
+// share is how the CPUs are divided between the step and its services.
+func (e *Executor) share(s agent.Step) agent.Share { return e.most().Share(s, int64(e.cfg.CPUs*1000)) }
 
 // most is the most a step may ask for here.
 func (e *Executor) most() agent.Most {
@@ -58,8 +61,9 @@ func (b *beside) network() string {
 
 // start makes and starts the services and waits until each is ready.
 func (b *beside) start(ctx context.Context, log io.Writer, s agent.Step) error {
-	for _, v := range s.Services {
-		id, err := b.e.create(ctx, b.e.serviceBody(s, v, b.network()))
+	cpus := b.e.share(s).Services
+	for i, v := range s.Services {
+		id, err := b.e.create(ctx, b.e.serviceBody(s, v, cpus[i], b.network()))
 		if err != nil {
 			return b.why(ctx, log, s, v.Name, err)
 		}
@@ -103,11 +107,7 @@ func (b *beside) remove(ctx context.Context) error {
 // serviceBody is the container of a service. It is held as a step is, but for two things an ordinary database image needs: it may write to
 // its own file system, which goes with it, and it starts as the image says, with the few rights over files and users that let an image that
 // starts as root hand over to a user of its own. It sees neither the workspace nor anything else of the host.
-func (e *Executor) serviceBody(s agent.Step, v agent.Service, network string) containerBody {
-	cpus := int64(e.cfg.CPUs * 1e9)
-	if v.CPUMillis > 0 {
-		cpus = int64(v.CPUMillis) * 1e6
-	}
+func (e *Executor) serviceBody(s agent.Step, v agent.Service, cpuMillis int64, network string) containerBody {
 	return containerBody{
 		Image:  v.Image,
 		Cmd:    v.Command,
@@ -115,7 +115,7 @@ func (e *Executor) serviceBody(s agent.Step, v agent.Service, network string) co
 		Labels: map[string]string{labelWorkspace: s.Workspace, labelService: v.Name},
 		HostConfig: hostConfig{
 			Memory:      max(v.Memory(), minMemory),
-			NanoCpus:    cpus,
+			NanoCpus:    cpuMillis * 1e6,
 			PidsLimit:   pids,
 			CapDrop:     []string{"ALL"},
 			CapAdd:      []string{"CHOWN", "DAC_OVERRIDE", "FOWNER", "SETGID", "SETUID"},

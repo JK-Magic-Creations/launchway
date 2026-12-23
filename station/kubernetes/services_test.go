@@ -43,8 +43,11 @@ func TestAStepsServicesAreContainersOfItsPod(t *testing.T) {
 	size := func(c corev1.Container) string {
 		return fmt.Sprintf("%s/%s %s/%s", c.Resources.Requests.Cpu(), c.Resources.Limits.Cpu(), c.Resources.Requests.Memory(), c.Resources.Limits.Memory())
 	}
-	if size(db) != "500m/500m 1Gi/1Gi" || size(queue) != "100m/2 512Mi/512Mi" {
-		t.Errorf("sizes %s and %s", size(db), size(queue))
+	if size(db) != "500m/500m 1Gi/1Gi" || size(queue) != "100m/500m 512Mi/512Mi" || size(all[0]) != "250m/1 2Gi/2Gi" {
+		t.Errorf("sizes %s, %s and %s", size(db), size(queue), size(all[0]))
+	}
+	if disk := func(c corev1.Container) string { return c.Resources.Limits.StorageEphemeral().String() }; disk(all[0]) != "12Gi" || disk(db) != "4Gi" || disk(queue) != "4Gi" {
+		t.Errorf("the disk is %s, %s and %s: want 20Gi for all of them together", disk(all[0]), disk(db), disk(queue))
 	}
 }
 
@@ -73,7 +76,9 @@ func TestAStepsPodHasTheSizeItAsksFor(t *testing.T) {
 		"only small limits": {agent.Size{CPULimitMillis: 100, MemoryLimitBytes: 1 << 29}, "100m/100m 512Mi/512Mi"},
 		"only large limits": {agent.Size{CPULimitMillis: 4000, MemoryLimitBytes: 8 << 30}, "250m/4 2Gi/8Gi"},
 	} {
-		r := e.resources(c.size)
+		s := stepOf(t, "true")
+		s.Size = c.size
+		r := e.podFor(s, "launchway-abc").Spec.Containers[0].Resources
 		if got := fmt.Sprintf("%s/%s %s/%s", r.Requests.Cpu(), r.Limits.Cpu(), r.Requests.Memory(), r.Limits.Memory()); got != c.want {
 			t.Errorf("%s: %s, want %s", name, got, c.want)
 		}

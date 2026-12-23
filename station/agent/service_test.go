@@ -194,20 +194,43 @@ func TestAStepIsHeldToTheMostTheOperatorAllows(t *testing.T) {
 		want string
 	}{
 		"nothing asked":            {most, Step{}, ""},
-		"at the limit":             {most, Step{Size: Size{MemoryBytes: 1 << 30, CPUMillis: 2000}, Services: []Service{{CPUMillis: 2000}, {}}}, ""},
+		"at the limit":             {most, Step{Size: Size{MemoryBytes: 1 << 30, CPUMillis: 1200}, Services: []Service{{CPUMillis: 750}, {}}}, ""},
 		"memory":                   {most, Step{Size: Size{MemoryBytes: 1<<30 + 1<<20}}, "1025 MiB of memory, and the most is 1024 MiB (--step-memory-max-mib)"},
 		"a memory limit":           {most, Step{Size: Size{MemoryBytes: 1, MemoryLimitBytes: 2 << 30}}, "--step-memory-max-mib"},
 		"CPUs":                     {most, Step{Size: Size{CPUMillis: 2001}}, "2.001 CPUs, and the most is 2 (--step-cpus-max)"},
 		"a CPU limit":              {most, Step{Size: Size{CPUMillis: 1, CPULimitMillis: 4000}}, "--step-cpus-max"},
 		"services together":        {most, Step{Services: []Service{{}, {}, {}}}, "more than 1024 MiB of memory together (--services-memory-mib); one that does not say has 512 MiB"},
 		"a service's memory":       {most, Step{Services: []Service{{MemoryBytes: 2 << 30}}}, "--services-memory-mib"},
-		"a service's CPUs":         {most, Step{Services: []Service{{Name: "db", CPUMillis: 3000}}}, "3 CPUs for the service db"},
+		"a service's CPUs":         {most, Step{Services: []Service{{Name: "db", CPUMillis: 3000}}}, "ask for 3 CPUs together, and the most is 2 for all of them"},
+		"CPUs together":            {most, Step{Size: Size{CPUMillis: 1000}, Services: []Service{{CPUMillis: 1001}}}, "ask for 2.001 CPUs together"},
+		"none left for a service":  {most, Step{Size: Size{CPUMillis: 2000}, Services: []Service{{}}}, "with something left for each that asks for none (--step-cpus-max)"},
+		"none left for the step":   {most, Step{Services: []Service{{CPUMillis: 2000}}}, "ask for 2 CPUs together"},
 		"a Station of no services": {Most{ServicesMemoryBytes: -1}, Step{Services: []Service{{}}}, "it runs no services"},
 	} {
 		var much *TooLargeError
 		err := c.most.Admit(c.step)
 		if c.want == "" && err != nil || c.want != "" && (!errors.Is(err, ErrTooLarge) || !errors.As(err, &much) || !strings.Contains(much.Why, c.want)) {
 			t.Errorf("%s: %v, want %q", name, err, c.want)
+		}
+	}
+}
+
+// A step and its services never have more than the most together: what each names, it gets, and the rest is divided between the others.
+func TestAStepAndItsServicesShareTheCPUs(t *testing.T) {
+	for name, c := range map[string]struct {
+		most, standard int64
+		step           Step
+		want           Share
+	}{
+		"no service":                    {4000, 2000, Step{}, Share{2000, []int64{}}},
+		"nobody names any":              {2000, 2000, Step{Services: []Service{{}, {}}}, Share{1000, []int64{500, 500}}},
+		"many services":                 {2000, 2000, Step{Services: make([]Service, 10)}, Share{1000, []int64{100, 100, 100, 100, 100, 100, 100, 100, 100, 100}}},
+		"room for all":                  {8000, 2000, Step{Services: []Service{{}, {CPUMillis: 3000}}}, Share{2000, []int64{500, 3000}}},
+		"the step names all but a rest": {2000, 1000, Step{Size: Size{CPUMillis: 100, CPULimitMillis: 1800}, Services: []Service{{}}}, Share{1800, []int64{200}}},
+		"the service names its own":     {2000, 2000, Step{Services: []Service{{CPUMillis: 1500}}}, Share{500, []int64{1500}}},
+	} {
+		if got := (Most{CPUMillis: c.most}).Share(c.step, c.standard); got.Step != c.want.Step || !slices.Equal(got.Services, c.want.Services) {
+			t.Errorf("%s: %+v, want %+v", name, got, c.want)
 		}
 	}
 }

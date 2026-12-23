@@ -80,6 +80,25 @@ func checkBeside(t *testing.T, db, queue, step map[string]any) {
 	}
 }
 
+// Beside a service that names no CPU a step that names none has what is left of the Station's most, not all of it again.
+func TestAStepLeavesItsServicesTheirPartOfTheCPUs(t *testing.T) {
+	f := newFakeEngine(t)
+	e, err := container.New(container.Config{Runtime: "podman", Socket: f.socket, MemoryBytes: 64 << 20, CPUs: 0.5, MaxTimeout: time.Minute, StopGrace: 100 * time.Millisecond})
+	if err != nil {
+		t.Fatal(err)
+	}
+	s := step(t, 0)
+	s.Services = []agent.Service{{Name: "db", Image: "registry.example/postgres@sha256:2222"}}
+	if _, err = e.Run(t.Context(), &bytes.Buffer{}, &bytes.Buffer{}, s); err != nil {
+		t.Fatal(err)
+	}
+	f.locked(func() {
+		if db, own := hostOf(t, f.creates[0])["NanoCpus"], hostOf(t, f.creates[1])["NanoCpus"]; db != float64(250_000_000) || own != float64(250_000_000) {
+			t.Errorf("the service has %v and the step %v of 0.5 CPUs", db, own)
+		}
+	})
+}
+
 // executorWith runs a step on an executor of the fake engine and returns its outcome.
 func executorWith(t *testing.T, f *fakeEngine, s agent.Step) (agent.Outcome, error) {
 	t.Helper()
