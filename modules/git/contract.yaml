@@ -14,6 +14,10 @@ x-launchway-permissions:
     description: "Lets a member rename, archive, change, delete and restore the Organization's repositories, and see its trash."
     held: organization
     roles: [maintainer, owner]
+  git.pull_admin:
+    description: "Lets a member change, close and reopen the pull requests of others in the Organization's repositories."
+    held: organization
+    roles: [maintainer, owner]
   git.visibility:
     description: "Lets a member set who may read a repository of the Organization, including showing it to people outside the Organization."
     held: organization
@@ -105,7 +109,7 @@ paths:
     post:
       operationId: gitCreateRepository
       summary: Make a repository
-      description: Makes an empty repository in the Organization, held by the Git server named or by the Organization's default one. The name is the last segment of its clone address and is unique among the Organization's live repositories in any case; a name that is still an old name of another repository is refused until it is released. It is made private, and with no default branch it is main; its visibility is set afterward by gitSetRepositoryVisibility. Send an Idempotency-Key to make a retry safe.
+      description: Makes an empty repository in the Organization, held by the Git server named or by the Organization's default one. The name is the last segment of its clone address and is unique among the Organization's live repositories in any case; a name that is still an old name of another repository is refused until it is released. It is made private, and with no default branch it is main; its visibility is set afterward by gitSetRepositoryVisibility. The Git server makes it just after the answer, whose storage is preparing; read the repository (the answer's Location) until it is ready. Send an Idempotency-Key to make a retry safe.
       tags: [git]
       x-launchway-class: default
       x-launchway-scope: organization
@@ -116,7 +120,8 @@ paths:
       x-launchway-concurrency: none
       x-launchway-safety: decision
       x-launchway-records: [git.repository_created]
-      x-launchway-error-codes: [already_exists, unprocessable, organization_suspended, idempotency_key_reuse, not_found]
+      x-launchway-wait: {field: storage, while: preparing}
+      x-launchway-error-codes: [already_exists, unprocessable, organization_suspended, idempotency_key_reuse, not_found, forbidden, conflict]
       parameters:
         - $ref: "#/components/parameters/CSRFWithSession"
         - $ref: "#/components/parameters/Organization"
@@ -148,6 +153,8 @@ paths:
                 archived: false
                 created_at: "2026-01-02T03:04:05Z"
                 updated_at: "2026-01-02T03:04:05Z"
+                storage: preparing
+                storage_detail: The Git server is making it. Read the repository again in a moment.
         "403":
           $ref: "#/components/responses/Suspended"
         "404":
@@ -199,7 +206,7 @@ paths:
     patch:
       operationId: gitUpdateRepository
       summary: Change a repository
-      description: "Changes the name, default branch or archived mark of a live repository, when If-Match holds the ETag of the version that was read. Each change is its own entry in the ledger; a change to the values it has changes nothing. After a rename the old name keeps leading reads to the repository, and no other repository may take it, until it is released (gitReleaseOldName) or ends after the days the installation sets. A change addressed by an old name is refused (conflict) with the current name, so a change never lands on a repository its sender did not mean. The visibility is not changed here but by gitSetRepositoryVisibility. If-Match: * skips the version check."
+      description: "Changes the name, default branch or archived mark of a live repository, when If-Match holds the ETag of the version that was read. Each change is its own entry in the ledger; a change to the values it has changes nothing. After a rename the old name keeps leading reads to the repository, and no other repository may take it, until it is released (gitReleaseOldName) or ends after the days the installation sets. A change addressed by an old name is refused (conflict) with the current name, so a change never lands on a repository its sender did not mean. Another default branch decides which branch the secrets of pipelines may be used on, so it needs a passkey of the last five minutes (step_up_required); a token and a sign-in through an identity provider are not enough. The other changes need none. The visibility is not changed here but by gitSetRepositoryVisibility. If-Match: * skips the version check."
       tags: [git]
       x-launchway-class: default
       x-launchway-scope: organization
@@ -210,7 +217,7 @@ paths:
       x-launchway-concurrency: etag
       x-launchway-safety: decision
       x-launchway-records: [git.repository_renamed, git.repository_visibility_changed, git.repository_default_branch_changed, git.repository_archived, git.repository_unarchived]
-      x-launchway-error-codes: [conflict, already_exists, unprocessable, precondition_failed, precondition_required, organization_suspended, idempotency_key_reuse, not_found]
+      x-launchway-error-codes: [conflict, already_exists, unprocessable, precondition_failed, precondition_required, organization_suspended, idempotency_key_reuse, not_found, step_up_required]
       parameters:
         - $ref: "#/components/parameters/CSRFWithSession"
         - $ref: "#/components/parameters/Organization"
@@ -242,6 +249,8 @@ paths:
                 archived: true
                 created_at: "2026-01-02T03:04:05Z"
                 updated_at: "2026-01-02T03:04:05Z"
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
         "403":
           $ref: "#/components/responses/Suspended"
         "404":
@@ -302,6 +311,59 @@ paths:
           $ref: "#/components/responses/PreconditionFailed"
         "428":
           $ref: "#/components/responses/PreconditionRequired"
+  /v1/organizations/{organization}/git/repositories/{repository}/prepare:
+    post:
+      operationId: gitPrepareRepository
+      summary: Make a repository that was not made
+      description: Asks the Git server again for a repository whose storage is preparing or failed. One that is ready is left as it is. The answer is the repository; read it again until its storage is ready. Send an Idempotency-Key to make a retry safe.
+      tags: [git]
+      x-launchway-class: default
+      x-launchway-scope: organization
+      x-launchway-auth: required
+      x-launchway-bearer: true
+      x-launchway-permission: git.create
+      x-launchway-idempotency: optional
+      x-launchway-concurrency: none
+      x-launchway-safety: change
+      x-launchway-records: [git.repository_storage_asked]
+      x-launchway-error-codes: [unprocessable, organization_suspended, idempotency_key_reuse, not_found]
+      parameters:
+        - $ref: "#/components/parameters/CSRFWithSession"
+        - $ref: "#/components/parameters/Organization"
+        - $ref: "#/components/parameters/GitRepositoryName"
+        - $ref: "#/components/parameters/IdempotencyKey"
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+            example: {}
+      responses:
+        "200":
+          description: The repository, with its storage preparing, or ready when there was nothing to make.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/GitRepository"
+              example:
+                id: 0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a70
+                name: payments
+                visibility: private
+                default_branch: main
+                git_server: 0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a7f
+                archived: false
+                created_at: "2026-01-02T03:04:05Z"
+                updated_at: "2026-01-02T03:04:05Z"
+                storage: preparing
+                storage_detail: The Git server is making it. Read the repository again in a moment.
+        "403":
+          $ref: "#/components/responses/Suspended"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "422":
+          $ref: "#/components/responses/Unprocessable"
   /v1/organizations/{organization}/git/repositories/{repository}/release-old-name:
     post:
       operationId: gitReleaseOldName
@@ -795,7 +857,7 @@ paths:
     post:
       operationId: gitCreateMirror
       summary: Make a push mirror
-      description: "Makes a push mirror of a live repository: every push to the repository is then copied to the address, by a Station of the pool, with a credential that the Station resolves in its own stores. The address is https with a public host and no user part; the credential is a reference (store and key), never a value. The first push is queued at once. A repository has a bounded number of mirrors. A mirror that is enabled is refused (unprocessable) when the server has no address of its own Git for a Station to read from (-git-public-url); one made disabled is not. Send an Idempotency-Key to make a retry safe."
+      description: "Makes a push mirror of a live repository: every push to the repository is then copied to the address, by a Station of the pool, with a credential that the Station resolves in its own stores. The address is https with a public host and no user part; the credential is a reference (store and key), never a value. The first push is queued at once. A repository has a bounded number of mirrors. A mirror that is enabled is refused (unprocessable) when the server has no address of its own Git for a Station to read from (-git-public-url); one made disabled is not. It sends the repository and a credential of a store to a place outside, so it is a decision that needs a passkey assertion of the last five minutes; a sign-in through an identity provider is not enough. Send an Idempotency-Key to make a retry safe."
       tags: [git]
       x-launchway-class: default
       x-launchway-scope: organization
@@ -803,8 +865,9 @@ paths:
       x-launchway-permission: git.admin
       x-launchway-idempotency: optional
       x-launchway-concurrency: none
-      x-launchway-safety: change
+      x-launchway-safety: decision
       x-launchway-records: [git.push_mirror_created, git.push_mirror_queued, git.push_mirror_no_pool, access.station_item.queued]
+      x-launchway-step-up: 300
       x-launchway-error-codes: [unprocessable, step_up_required, organization_suspended, idempotency_key_reuse, not_found]
       parameters:
         - $ref: "#/components/parameters/CSRFWithSession"
@@ -902,7 +965,7 @@ paths:
     patch:
       operationId: gitUpdateMirror
       summary: Change a push mirror
-      description: "Replaces the settings of a push mirror. A change of the address, the credential reference, the pool or the refs, or enabling it, makes the target out of date and queues a push; disabling it takes back the push that is out. Enabling it is refused (unprocessable) when the server has no address of its own Git for a Station to read from. Send an Idempotency-Key to make a retry safe."
+      description: "Replaces the settings of a push mirror. A change of the address, the credential reference, the pool or the refs, or enabling it, makes the target out of date and queues a push; disabling it takes back the push that is out. Enabling it is refused (unprocessable) when the server has no address of its own Git for a Station to read from. Another address, another credential or another pool, or the choice of an address inside a network, needs a passkey assertion of the last five minutes (step_up_required); a sign-in through an identity provider is not enough. Disabling the mirror, and a change of anything else, the refs it copies among them, needs none. Send an Idempotency-Key to make a retry safe."
       tags: [git]
       x-launchway-class: default
       x-launchway-scope: organization
@@ -910,7 +973,7 @@ paths:
       x-launchway-permission: git.admin
       x-launchway-idempotency: optional
       x-launchway-concurrency: none
-      x-launchway-safety: change
+      x-launchway-safety: decision
       x-launchway-records: [git.push_mirror_changed, git.push_mirror_queued, git.push_mirror_no_pool, access.station_item.queued]
       x-launchway-error-codes: [unprocessable, step_up_required, organization_suspended, idempotency_key_reuse, not_found]
       parameters:
@@ -1858,7 +1921,7 @@ paths:
     post:
       operationId: gitCreateRefRule
       summary: Make a rule of refs of a repository
-      description: "Makes a rule of a repository. The pattern names full refs: a star stands for any characters inside one name, two stars for any across names, and the pattern covers the whole name. A rule of a repository only adds to the Organization rules: a ref is held to the strictest of every rule that covers it. Those who may bypass are named by id, with a reason that is recorded each time a bypass is used. A rule that asks for a linear history or signed commits is refused: they are not available yet. The server makes no merge of its own yet, so a rule that forbids direct pushes keeps its refs still for everyone but those who may bypass it. Send an Idempotency-Key to make a retry safe."
+      description: "Makes a rule of a repository. The pattern names full refs: a star stands for any characters inside one name, two stars for any across names, and the pattern covers the whole name. A rule of a repository only adds to the Organization rules: a ref is held to the strictest of every rule that covers it. Those who may bypass are named by id, with a reason that is recorded each time a bypass is used. A rule that asks for a linear history or signed commits is refused: they are not available yet. The server makes no merge of its own yet, so a rule that forbids direct pushes keeps its refs still for everyone but those who may bypass it. It needs a passkey assertion of the last five minutes (a sign-in through an identity provider is not enough). Send an Idempotency-Key to make a retry safe."
       tags: [git]
       x-launchway-class: default
       x-launchway-scope: organization
@@ -1961,7 +2024,7 @@ paths:
     put:
       operationId: gitUpdateRefRule
       summary: Change a rule of refs of a repository
-      description: "Replaces the settings of a rule, all of them (every field is given, as when it is made). A rule of a repository that is no longer live is not changed. A rule that a person changes is no longer the default one made with the repository. Changing a rule can widen what may be done to refs, so it needs a passkey assertion of the last five minutes and is recorded as a decision."
+      description: "Replaces the settings of a rule, all of them (every field is given, as when it is made). A rule of a repository that is no longer live is not changed. A rule that a person changes is no longer the default one made with the repository. Changing a rule can widen what may be done to refs, so it needs a passkey assertion of the last five minutes (a sign-in through an identity provider is not enough) and is recorded as a decision."
       tags: [git]
       x-launchway-class: default
       x-launchway-scope: organization
@@ -2026,7 +2089,7 @@ paths:
     delete:
       operationId: gitDeleteRefRule
       summary: Remove a rule of refs of a repository
-      description: "Removes a rule. The refs it covered are held to the rules that remain. It needs a passkey assertion of the last five minutes and is recorded as a decision."
+      description: "Removes a rule. The refs it covered are held to the rules that remain. It needs a passkey assertion of the last five minutes (a sign-in through an identity provider is not enough) and is recorded as a decision."
       tags: [git]
       x-launchway-class: default
       x-launchway-scope: organization
@@ -2175,7 +2238,7 @@ paths:
     post:
       operationId: gitCreateOrgRefRule
       summary: Make a rule of refs of the Organization
-      description: "Makes a rule of the Organization. The pattern names full refs: a star stands for any characters inside one name, two stars for any across names, and the pattern covers the whole name. A rule of a repository only adds to the Organization rules: a ref is held to the strictest of every rule that covers it. Those who may bypass are named by id, with a reason that is recorded each time a bypass is used. A rule that asks for a linear history or signed commits is refused: they are not available yet. The server makes no merge of its own yet, so a rule that forbids direct pushes keeps its refs still for everyone but those who may bypass it. Send an Idempotency-Key to make a retry safe."
+      description: "Makes a rule of the Organization. The pattern names full refs: a star stands for any characters inside one name, two stars for any across names, and the pattern covers the whole name. A rule of a repository only adds to the Organization rules: a ref is held to the strictest of every rule that covers it. Those who may bypass are named by id, with a reason that is recorded each time a bypass is used. A rule that asks for a linear history or signed commits is refused: they are not available yet. The server makes no merge of its own yet, so a rule that forbids direct pushes keeps its refs still for everyone but those who may bypass it. It needs a passkey assertion of the last five minutes (a sign-in through an identity provider is not enough). Send an Idempotency-Key to make a retry safe."
       tags: [git]
       x-launchway-class: default
       x-launchway-scope: organization
@@ -2276,7 +2339,7 @@ paths:
     put:
       operationId: gitUpdateOrgRefRule
       summary: Change a rule of refs of the Organization
-      description: "Replaces the settings of a rule, all of them (every field is given, as when it is made). A rule of a repository that is no longer live is not changed. A rule that a person changes is no longer the default one made with the repository. Changing a rule can widen what may be done to refs, so it needs a passkey assertion of the last five minutes and is recorded as a decision."
+      description: "Replaces the settings of a rule, all of them (every field is given, as when it is made). A rule of a repository that is no longer live is not changed. A rule that a person changes is no longer the default one made with the repository. Changing a rule can widen what may be done to refs, so it needs a passkey assertion of the last five minutes (a sign-in through an identity provider is not enough) and is recorded as a decision."
       tags: [git]
       x-launchway-class: default
       x-launchway-scope: organization
@@ -2340,7 +2403,7 @@ paths:
     delete:
       operationId: gitDeleteOrgRefRule
       summary: Remove a rule of refs of the Organization
-      description: "Removes a rule. The refs it covered are held to the rules that remain. It needs a passkey assertion of the last five minutes and is recorded as a decision."
+      description: "Removes a rule. The refs it covered are held to the rules that remain. It needs a passkey assertion of the last five minutes (a sign-in through an identity provider is not enough) and is recorded as a decision."
       tags: [git]
       x-launchway-class: default
       x-launchway-scope: organization
@@ -3086,6 +3149,10 @@ components:
           type: string
           format: uuid
           description: The Git server that holds the repository's data, chosen once. The Organization's default Git server when not given; a Git server that is not the Organization's, or not ready, is refused.
+        project:
+          type: string
+          format: uuid
+          description: The Project the repository is made in, which takes the permission project.place. The default Project when not given.
     GitRepositoryChange:
       type: object
       description: The changes to make; a field left out is not changed.
@@ -3190,6 +3257,13 @@ components:
         clone_ssh:
           type: string
           description: The address to clone the repository from over SSH. Left out when the server offers no Git over SSH, or has not been told the name people reach it by.
+        storage:
+          type: string
+          description: Whether the Git server has made the repository. It is made just after it is asked for, so a new one is preparing for a moment, when a clone, a push or a read of its files answers 503; read the repository again until it is ready. A failed one says why in storage_detail and is asked for again with gitPrepareRepository.
+          enum: [ready, preparing, failed]
+        storage_detail:
+          type: string
+          description: In words, why the repository is not ready. Left out when it is.
     GitTrashedRepository:
       type: object
       description: A repository in the trash of the Organization.

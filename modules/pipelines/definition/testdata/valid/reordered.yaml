@@ -2,6 +2,8 @@
 # must normalize to exactly the same JSON. (The order of the steps is kept as written, so it is the same.)
 steps:
   test:
+    on_failure: continue
+    retry: { on: [timeout, exit], backoff: 2, wait: 10s, times: 2 }
     env: { GOFLAGS: "-mod=readonly" }
     run: "go vet ./...\ngo test ./...\n"
     description: Run the unit tests

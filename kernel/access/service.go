@@ -101,6 +101,12 @@ type Config struct {
 	Backlog func(NoticeBacklog)
 	// FallbackWait is how long a request waits for a place to read the database while the feed is stale (default 100 ms).
 	FallbackWait time.Duration
+	// ReadPlaces is how many reads of one kind of credential (sessions, tokens, Stations) run at once, at least 2; the server
+	// sets it so that the three together stay below the database pool. The default is 16.
+	ReadPlaces int
+	// MemoryOff has every question answered from the database, as a server does whose feed is stale: a test's way to see that nothing
+	// depends on what the memory happens to hold. The server never sets it.
+	MemoryOff bool
 	// Recorder writes the entries about members in an Organization's ledger; Organizations finds an Organization by its slug, for
 	// a member's sign-in. Without them nobody can be a member, and an Organization's routes refuse everyone.
 	Recorder      Recorder
@@ -172,7 +178,9 @@ type Service struct {
 	// tokenFallback caps the reads of API tokens from the database, apart from the sessions': a spray of well-formed random tokens fills
 	// these places and no more.
 	tokenFallback *fallback
-	refused       refusals
+	// stationFallback caps the reads of Stations and replicas, which are made on every request of theirs.
+	stationFallback *fallback
+	refused         refusals
 	// uses is what this server has noted of the use of API tokens and not yet written.
 	uses    *tokenUses
 	polled  func(error)
@@ -183,11 +191,9 @@ type Service struct {
 	// dummyVerifier is a session verifier no session has, sealed and compared when a request names a session that does not
 	// exist, so it costs what one that exists costs.
 	dummyVerifier []byte
-	// codeTries slows the tries of host codes address by address, inviteTries the tries of invitations, and signInTries the
-	// refused sign-ins of members.
+	// codeTries slows the tries of host and recovery codes, and inviteTries the tries of invitations (see addressTries).
 	codeTries   *addressTries
 	inviteTries *addressTries
-	signInTries *addressTries
 	rec         Recorder
 	orgs        Organizations
 	orgByID     func(ctx context.Context, id uuid.UUID) (tenancy.Organization, error)
@@ -300,16 +306,21 @@ func New(cfg Config) (*Service, error) {
 	if err != nil {
 		return nil, errors.Join(ErrConfig, err)
 	}
+	places := cfg.ReadPlaces
+	if places <= 0 {
+		places = fallbackPlaces
+	}
 	waitFor := cfg.FallbackWait
 	if waitFor <= 0 {
 		waitFor = 100 * time.Millisecond
 	}
 	s := &Service{
 		door: cfg.Door, keys: cfg.Keys, rp: rp, cell: cfg.Cell, clock: cfg.Clock, pacer: cfg.Pacer, log: cfg.Logger, cols: cols,
-		polled: cfg.Polled, backlog: cfg.Backlog, cache: newCache(cfg.Clock), fallback: newFallback(fallbackPlaces, waitFor), tokenFallback: newFallback(fallbackPlaces, waitFor), dummy: dummyKey(), codeTries: newAddressTries(),
-		dummyVerifier: verifier(purposeSession, make([]byte, secretBytes)), inviteTries: newAddressTries(), signInTries: newAddressTries(), rec: cfg.Recorder, orgs: cfg.Organizations, orgByID: cfg.OrganizationByID, migrated: cfg.Migrated,
+		polled: cfg.Polled, backlog: cfg.Backlog, cache: newCache(cfg.Clock), fallback: newFallback(places, waitFor), tokenFallback: newFallback(places, waitFor), stationFallback: newFallback(places, waitFor), dummy: dummyKey(), codeTries: newAddressTries(),
+		dummyVerifier: verifier(purposeSession, make([]byte, secretBytes)), inviteTries: newAddressTries(), rec: cfg.Recorder, orgs: cfg.Organizations, orgByID: cfg.OrganizationByID, migrated: cfg.Migrated,
 		uses: newTokenUses(), holds: map[string]map[string]bool{}, noticeKinds: append(noticeSpecs(), cfg.NoticeKinds...),
 	}
+	s.cache.off = cfg.MemoryOff
 	s.stationLimits = cfg.Stations.withDefaults()
 	s.roleEntries = cfg.RoleEntries
 	s.joinTries, s.roleJoinTries, s.queue, s.waiters = newAddressTries(), newAddressTries(), cfg.Queue, cfg.Waiters
@@ -334,15 +345,42 @@ func New(cfg Config) (*Service, error) {
 // Provision makes the directory's key if it has none, recorded in the installation's trail. The host's command that issues the
 // first code calls it; it is safe to call again.
 func (s *Service) Provision(ctx context.Context) error {
-	read := func(ctx context.Context, fn func(ctx context.Context, tx tenancy.Tx) error) error {
+	read, write := s.keyDoors(string(crypt.PurposeData))
+	return s.keys.ProvisionDirectory(ctx, read, write)
+}
+
+// PeerSecrets gives the secrets the servers of a cell derive for label from the installation's peer key, newest first, making the
+// key first if there is none (crypt.Service.DirectoryDerived). Every server of the cell gets the same ones.
+func (s *Service) PeerSecrets(ctx context.Context, label string) ([]crypt.Derived, error) {
+	read, write := s.keyDoors(string(crypt.PurposePeer))
+	if err := s.keys.ProvisionPeerKey(ctx, read, write); err != nil {
+		return nil, err
+	}
+	var out []crypt.Derived
+	err := s.door.Read(ctx, func(ctx context.Context, tx tenancy.Tx) (err error) {
+		out, err = s.keys.DirectoryDerived(ctx, tx, label)
+		return err
+	})
+	return out, err
+}
+
+// RotatePeerKey makes a new version of the installation's peer key and returns it (crypt.Service.RotatePeerKey).
+func (s *Service) RotatePeerKey(ctx context.Context) (uint32, error) {
+	read, write := s.keyDoors(string(crypt.PurposePeer))
+	return s.keys.RotatePeerKey(ctx, read, write)
+}
+
+// keyDoors are the transactions a key of the directory is read and made in: the making is in the installation's trail.
+func (s *Service) keyDoors(purpose string) (read, write crypt.GlobalDoor) {
+	read = func(ctx context.Context, fn func(ctx context.Context, tx tenancy.Tx) error) error {
 		return s.door.Read(ctx, fn)
 	}
-	write := func(ctx context.Context, fn func(ctx context.Context, tx tenancy.Tx) error) error {
+	write = func(ctx context.Context, fn func(ctx context.Context, tx tenancy.Tx) error) error {
 		return s.door.Write(ctx, func(ctx context.Context, tx tenancy.Tx) ([]directory.Entry, error) {
-			return []directory.Entry{{Kind: KindKeyMade, Facts: map[string]any{"purpose": "data"}}}, fn(ctx, tx)
+			return []directory.Entry{{Kind: KindKeyMade, Facts: map[string]any{"purpose": purpose}}}, fn(ctx, tx)
 		})
 	}
-	return s.keys.ProvisionDirectory(ctx, read, write)
+	return read, write
 }
 
 // seal and open seal a verifier or a handle under the directory's key for one column of one row.

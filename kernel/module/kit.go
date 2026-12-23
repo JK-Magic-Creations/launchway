@@ -41,7 +41,7 @@ type Kit struct {
 	enqueue   *Jobs
 	signals   *Signals
 	finders   *Lookups
-	authz     api.Authorizer
+	authz     api.UnitAuthorizer
 	orgs      api.Organizations
 	set       *Set
 	places    *projects.Units
@@ -251,7 +251,7 @@ type Deps struct {
 	Blobs *Blobs
 	// Authorizer is the server's way to ask whether an actor holds a permission (Kit.Authorize); it may be a LateAuthorizer. Nil gives a
 	// module no way to ask.
-	Authorizer api.Authorizer
+	Authorizer api.UnitAuthorizer
 	// Organizations finds the Organization of a unit by its slug, which Kit.Authorize needs to ask the Authorizer about it.
 	Organizations api.Organizations
 	// Crypt is the key service, given to the modules that declare sealed columns; a set with such a module does not start without it.
@@ -407,6 +407,17 @@ func (s *Set) ResourceKinds() map[string][]projects.KindDecl {
 	for _, m := range s.manifests {
 		if len(m.Resources) > 0 {
 			out[m.Name] = slices.Clone(m.Resources)
+		}
+	}
+	return out
+}
+
+// PlaceJobs are the modules' jobs that place what has no place (Manifest.PlaceJob).
+func (s *Set) PlaceJobs() []string {
+	var out []string
+	for _, m := range s.manifests {
+		if m.PlaceJob != "" {
+			out = append(out, m.PlaceJob)
 		}
 	}
 	return out

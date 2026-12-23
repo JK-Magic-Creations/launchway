@@ -34,6 +34,7 @@ import (
 	"github.com/jk-magic-creations/launchway-kernel/kernel/tenancy"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/tenancy/admin"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/wait"
+	"github.com/jk-magic-creations/launchway-kernel/kernel/work"
 )
 
 // bearer is a test authenticator: "Authorization: Bearer <id>" is the principal with that id, when the id is one of the known.
@@ -97,6 +98,10 @@ func (m *members) Authorize(_ context.Context, req api.AuthzRequest) error {
 		}
 	}
 	return api.ErrDenied
+}
+
+func (m *members) AuthorizeIn(ctx context.Context, _ *work.Unit, req api.AuthzRequest) error {
+	return m.Authorize(ctx, req)
 }
 
 // countingOrgs counts the lookups the request path makes.

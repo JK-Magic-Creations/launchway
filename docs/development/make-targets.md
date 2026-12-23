@@ -31,6 +31,7 @@ Source: `Makefile`. `make` with no target prints the same help (`.DEFAULT_GOAL :
 | `generate` | Regenerates the committed query code with `sqlc`, the call tables with `walltable` and the data inventory with `inventory`. | `Makefile` |
 | `server-image` | Builds the server's image from `deploy/images/server/Containerfile` with `podman`; the build context is the committed tree of `HEAD`, exported with `git archive`, so nothing uncommitted enters it. | `Makefile` |
 | `station-image` | Builds the Station's image from `deploy/images/station/Containerfile` with `podman`, from the committed tree of `HEAD` as `server-image` does: the `station` program, git and a user that is not root. | `Makefile` |
+| `edge-image` | Builds the image of the edge proxy (the chart's `edgeProxy`) from `deploy/images/edge/Containerfile` with `podman`: Envoy's release program on a current base, both named by digest. Build, scan and push it again whenever either digest moves, as the other images. | `Makefile` |
 | `kernel-ci-image` | Builds an image that meets the CI-runner prerequisites from `deploy/images/kernel-ci/Containerfile` with `podman`; the pipeline file does not name it. | `Makefile` |
 | `backup-test` | Builds the backup image (`deploy/images/backup/Containerfile`), starts a PostgreSQL server in it and runs `scripts/backup/test.sh`: a backup, a restore and the restore drill, and each way they must refuse. It needs Podman or Docker, so it is not part of `check`. | `scripts/backup/test.sh` |
 | `timing` | The periodic check of time of the expression package: every wall-clock bound in its tests, and the time of every function (`LAUNCHWAY_TIMING=1`). Not a gate; run it on a quiet machine. | `Makefile` |
@@ -83,6 +84,7 @@ The gate tools `doccheck`, `covercheck`, `lintfilter`, `protect` and `walltable`
 | `GO_TEST_TIMEOUT` | The one limit every `go test` of a gate runs with (`30m`). A hang still fails; go test's own ten-minute default is not used. A test refuses a `go test` line without it. | `Makefile` |
 | `SERVER_IMAGE` | Name of the image that `server-image` builds; default `localhost/launchway-server:dev`. | `Makefile` |
 | `STATION_IMAGE` | Name of the image that `station-image` builds; default `localhost/launchway-station:dev`. | `Makefile` |
+| `EDGE_IMAGE` | Name of the image that `edge-image` builds; default `localhost/launchway-edge:dev`. | `Makefile` |
 | `IMAGE` | Name of the image that `kernel-ci-image` builds; default `localhost/kernel-ci:` and the toolchain. | `Makefile` |
 | `LAUNCHWAY_TEST_S3` | An S3-compatible service and bucket for `real-store`, as `https://KEY:SECRET@host[:port]/bucket[?region=REGION&style=virtual]`. Unset, `real-store` does not run and says so. | `internal/testlib/s3.go`, `scripts/ci/real-store.sh` |
 | `JUDGE_E2E_WHEN` | `changed` makes `judge-e2e` run only when a protected path changed. Nothing sets it by default. | `scripts/ci/judge-e2e.sh` |

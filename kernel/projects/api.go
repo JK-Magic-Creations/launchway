@@ -1,9 +1,11 @@
 package projects
 
 import (
+	"bytes"
 	"context"
 	_ "embed"
 	"errors"
+	"slices"
 	"strconv"
 	"time"
 
@@ -28,6 +30,7 @@ func (*Service) Contract() contract.Fragment { return Fragment() }
 
 // Register binds the handlers of the part's operations.
 func (s *Service) Register(r *api.Registry) error {
+	reads := s.readPermissions()
 	return errors.Join(
 		api.HandlePart(r, "listProjects", s.listProjects),
 		api.HandlePart(r, "createProject", s.createProject),
@@ -36,8 +39,11 @@ func (s *Service) Register(r *api.Registry) error {
 		api.HandlePart(r, "deleteProject", s.deleteProject),
 		api.HandlePart(r, "resolveProjectPath", s.resolveProjectPath),
 		api.HandlePart(r, "listProjectResources", s.listProjectResources),
-		api.AlsoHolds(r, "listProjectResources", "project.manage"),
+		api.AlsoHolds(r, "listProjectResources", append([]string{"project.manage"}, reads...)...),
 		api.HandlePart(r, "moveProjectResource", s.moveProjectResource),
+		alsoHolds(r, "moveProjectResource", reads),
+		api.HandlePart(r, "moveProjectResources", s.moveProjectResources),
+		alsoHolds(r, "moveProjectResources", reads),
 		api.HandlePart(r, "getProjectSettings", s.getSettings),
 		api.HandlePart(r, "updateProjectSettings", s.updateSettings),
 	)
@@ -312,6 +318,17 @@ type ResourcePage struct {
 	NextCursor *string        `json:"next_cursor,omitempty"`
 }
 
+// ResourcesMove is the body of a move of several resources.
+type ResourcesMove struct {
+	Resources []uuid.UUID `json:"resources"`
+	To        uuid.UUID   `json:"to"`
+}
+
+// ResourcesMoved are the resources of a move of several, as they are now.
+type ResourcesMoved struct {
+	Items []ResourceJSON `json:"items"`
+}
+
 // ResourceMove is the body of a move of a resource.
 type ResourceMove struct {
 	To uuid.UUID `json:"to"`
@@ -351,10 +368,9 @@ func (s *Service) listProjectResources(ctx context.Context, call *api.PartCall, 
 			return ResourcePage{}, api.ErrCursor
 		}
 	}
-	// A private resource is the business of those who manage Projects: the others are not shown it, nameless or counted. Per-resource
-	// grants will refine this; until they exist the permission to manage the Organization's Projects is the line.
+	// Who is shown a private resource is heldFor's to say: whoever may read its kind. Per-resource grants will refine this.
 	manage := api.Holds(call.Call, "project.manage")
-	rows, err := s.Held(ctx, call.Tx, call.Scope, project, kind, afterKind, after, int(page.Fetch()), manage)
+	rows, err := s.heldFor(ctx, call, project, kind, afterKind, after, int(page.Fetch()), manage)
 	if err != nil {
 		return ResourcePage{}, answer(err)
 	}
@@ -379,18 +395,65 @@ func (s *Service) moveProjectResource(ctx context.Context, call *api.PartCall, i
 	if err != nil {
 		return ResourceJSON{}, answer(ErrNotFound)
 	}
-	r, err := s.MoveResourceOf(ctx, call.Tx, call.Scope, from, id, in.To)
-	switch {
-	case errors.Is(err, graph.ErrNoNode):
-		return ResourceJSON{}, api.NewError("unprocessable", "The resource has no node in the software graph, so it cannot be moved: its module has not written it.").WithCause(err)
-	case errors.Is(err, graph.ErrTooManySpans):
-		return ResourceJSON{}, api.NewError("conflict", "The resource has been moved between these Projects too many times to move again. Nothing changed.").WithCause(err)
-	case err != nil:
-		return ResourceJSON{}, answer(err)
+	r, err := s.moveReadable(ctx, call, from, id, in.To)
+	if err != nil {
+		return ResourceJSON{}, err
 	}
 	shown, err := s.resourcesJSON(ctx, call, []Resource{r})
 	if err != nil {
 		return ResourceJSON{}, err
 	}
 	return shown[0], nil
+}
+
+func (s *Service) moveProjectResources(ctx context.Context, call *api.PartCall, in ResourcesMove) (ResourcesMoved, error) {
+	from, err := projectOf(call)
+	if err != nil {
+		return ResourcesMoved{}, err
+	}
+	// In the order of their ids, so that two such moves of the same resources do not wait for each other.
+	ids := slices.Clone(in.Resources)
+	slices.SortFunc(ids, func(a, b uuid.UUID) int { return bytes.Compare(a[:], b[:]) })
+	ids = slices.Compact(ids)
+	moved := make([]Resource, 0, len(ids))
+	for _, id := range ids {
+		// One that is there already, such as a pipeline taken along by its repository just now, is left as it is.
+		r, gerr := s.Resource(ctx, call.Tx, call.Scope, id)
+		if gerr == nil && r.Project == in.To && s.readable(call, r.Kind) {
+			moved = append(moved, r)
+			continue
+		}
+		if r, err = s.moveReadable(ctx, call, from, id, in.To); err != nil {
+			return ResourcesMoved{}, err
+		}
+		moved = append(moved, r)
+	}
+	shown, err := s.resourcesJSON(ctx, call, moved)
+	if err != nil {
+		return ResourcesMoved{}, err
+	}
+	return ResourcesMoved{Items: shown}, nil
+}
+
+// moveReadable moves a resource of a kind the caller may read from one Project to another, and answers what the API says.
+func (s *Service) moveReadable(ctx context.Context, call *api.PartCall, from, id, to uuid.UUID) (Resource, error) {
+	held, err := s.Resource(ctx, call.Tx, call.Scope, id)
+	if err != nil {
+		return Resource{}, answer(err)
+	}
+	if !s.readable(call, held.Kind) {
+		return Resource{}, answer(ErrNotFound)
+	}
+	r, err := s.MoveResourceOf(ctx, call.Tx, call.Scope, from, id, to)
+	switch {
+	case errors.Is(err, graph.ErrNoNode):
+		return Resource{}, api.NewError("unprocessable", "The resource has no node in the software graph, so it cannot be moved: its module has not written it.").WithCause(err)
+	case errors.Is(err, graph.ErrTooManySpans):
+		return Resource{}, api.NewError("conflict", "The resource has been moved between these Projects too many times to move again. Nothing changed.").WithCause(err)
+	case errors.Is(err, ErrTooManyFollowers):
+		return Resource{}, api.NewError("conflict", "Too many resources follow this one to move them together. Nothing changed.").WithCause(err)
+	case err != nil:
+		return Resource{}, answer(err)
+	}
+	return r, nil
 }

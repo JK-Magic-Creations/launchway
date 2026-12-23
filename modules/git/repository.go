@@ -82,6 +82,8 @@ type NewRepository struct {
 	Visibility    Visibility
 	DefaultBranch string
 	GitServer     uuid.UUID
+	// Project is the Project it is made in; none means the default one.
+	Project uuid.UUID
 }
 
 func invalid(err error) error {
@@ -145,6 +147,9 @@ func (h *Hosting) Create(ctx context.Context, u *work.Unit, in NewRepository) (R
 	if err := h.ValidBranch(in.DefaultBranch); err != nil {
 		return Repository{}, invalid(err)
 	}
+	if err := h.publicAllowed(ctx, u, in.Visibility); err != nil {
+		return Repository{}, err
+	}
 	if in.Visibility != Private {
 		return Repository{}, refuse(ErrInvalid, "a repository is made private; its visibility is changed afterward, by its own operation")
 	}
@@ -168,6 +173,13 @@ func (h *Hosting) Create(ctx context.Context, u *work.Unit, in NewRepository) (R
 		return Repository{}, taken(err, "")
 	}
 	if err = h.wantDisk(ctx, u, server, id, wantPresent, in.DefaultBranch); err != nil {
+		return Repository{}, err
+	}
+	// Before the entries of the creation, so that the last of them is still the repository's.
+	if err = h.place(ctx, u, id, in.Name, in.Project); err != nil {
+		return Repository{}, err
+	}
+	if err = h.keep(ctx, u, id, in.Visibility, false); err != nil {
 		return Repository{}, err
 	}
 	// The default branch is protected from the start (no deletion, no forced update); an administrator can change or remove the rule. Its
@@ -311,6 +323,9 @@ func (h *Hosting) Update(ctx context.Context, u *work.Unit, id uuid.UUID, versio
 		return Repository{}, taken(err, "")
 	}
 	if renamed {
+		if err = h.describe(ctx, u, id, updated.Name); err != nil {
+			return Repository{}, err
+		}
 		alias, aerr := uuid.NewV7()
 		if aerr != nil {
 			return Repository{}, aerr
@@ -331,7 +346,7 @@ func (h *Hosting) Update(ctx context.Context, u *work.Unit, id uuid.UUID, versio
 // SetVisibility sets who may read a live repository of the unit's Organization, made against version, and records the change. It
 // is its own operation, apart from Update, because it is the one change that can show a repository's code to people who were never
 // given it. Setting the value the repository has changes nothing and records nothing.
-func (*Hosting) SetVisibility(ctx context.Context, u *work.Unit, id uuid.UUID, version int64, v Visibility) (Repository, error) {
+func (h *Hosting) SetVisibility(ctx context.Context, u *work.Unit, id uuid.UUID, version int64, v Visibility) (Repository, error) {
 	if err := checkVisibility(v); err != nil {
 		return Repository{}, err
 	}
@@ -343,11 +358,17 @@ func (*Hosting) SetVisibility(ctx context.Context, u *work.Unit, id uuid.UUID, v
 	if string(v) == row.Visibility {
 		return fromRow(row), nil
 	}
+	if err = h.publicAllowed(ctx, u, v); err != nil {
+		return Repository{}, err
+	}
 	updated, err := q.UpdateRepository(ctx, gitdb.UpdateRepositoryParams{
 		OrgID: org, ID: id, Version: version, Name: row.Name, NameKey: row.NameKey, Visibility: string(v),
 		DefaultBranch: row.DefaultBranch, IsArchived: row.IsArchived,
 	})
 	if err != nil {
+		return Repository{}, err
+	}
+	if err = h.keep(ctx, u, id, v, false); err != nil {
 		return Repository{}, err
 	}
 	return fromRow(updated), u.Record(ctx, entry.Entry{Kind: KindVisibilityChanged, Target: target(id),
@@ -412,6 +433,9 @@ func (h *Hosting) Trash(ctx context.Context, u *work.Unit, id uuid.UUID, version
 	if err = u.Record(ctx, entry.Entry{Kind: KindTrashed, Target: target(id), Facts: map[string]any{"name": row.Name}}); err != nil {
 		return Repository{}, err
 	}
+	if err = h.keep(ctx, u, id, Visibility(row.Visibility), true); err != nil {
+		return Repository{}, err
+	}
 	// A repository in the trash is not pushed to, so its mirrors stop with a reason that stays on record, and a restore does not turn
 	// them on again: a person does, once they have looked at them.
 	return fromRow(trashed), h.disableMirrors(ctx, u, id, ReasonTrashed)
@@ -468,6 +492,9 @@ func (h *Hosting) Restore(ctx context.Context, u *work.Unit, id uuid.UUID, versi
 		return Repository{}, err
 	}
 	// A restore never shows a repository to more people than the trash did: it comes back private, and the change is on the trail.
+	if err = h.keep(ctx, u, id, Private, false); err != nil {
+		return Repository{}, err
+	}
 	if row.Visibility != string(Private) {
 		err = u.Record(ctx, entry.Entry{Kind: KindVisibilityChanged, Target: target(id),
 			Facts: map[string]any{"from": row.Visibility, "to": string(Private)}})
@@ -600,6 +627,9 @@ func (h *Hosting) purgeStep(ctx context.Context, u *work.Unit, row gitdb.GitRepo
 	if err = h.purgeDisk(ctx, u, q, row); err != nil {
 		return false, err
 	}
+	if err = h.unplace(ctx, u, row.ID); err != nil {
+		return false, err
+	}
 	if err = u.Record(ctx, entry.Entry{Kind: KindPurged, Target: target(row.ID), Facts: map[string]any{"name": row.Name, "pulls": erased}}); err != nil {
 		return false, err
 	}
@@ -638,8 +668,8 @@ func fromRows(rows []gitdb.GitRepository) []Repository {
 
 // purgeDisk enqueues the removal of a purged repository from disk, when its Git server is one the platform runs.
 func (h *Hosting) purgeDisk(ctx context.Context, u *work.Unit, q *gitdb.Queries, row gitdb.GitRepository) error {
-	if h.disk == nil {
-		return nil
+	if h.jobs == nil {
+		return nil // a module with no queue has no disk either: records only
 	}
 	server, err := q.ServerByID(ctx, gitdb.ServerByIDParams{OrgID: u.Organization(), ID: row.GitServerID})
 	if err != nil {

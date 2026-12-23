@@ -12,12 +12,14 @@ import (
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/google/uuid"
 
+	"github.com/jk-magic-creations/launchway-kernel/internal/testlib"
 	"github.com/jk-magic-creations/launchway-kernel/internal/testlib/actortest"
 	"github.com/jk-magic-creations/launchway-kernel/internal/testlib/crypttest"
 	"github.com/jk-magic-creations/launchway-kernel/internal/testlib/modulecalls/git/gitdbcalls"
@@ -63,6 +65,9 @@ func TestTheWallSuitePassesTheGitModule(t *testing.T) {
 				if err != nil {
 					return err
 				}
+				if err = q.StorageWanted(ctx, gitdb.StorageWantedParams{OrgID: org, RepositoryID: r.ID, At: time.Now()}); err != nil {
+					return err
+				}
 				if err = seedMirror(ctx, q, org, r.ID, strings.HasSuffix(name, "-one")); err != nil {
 					return err
 				}
@@ -88,7 +93,7 @@ func TestTheWallSuitePassesTheGitModule(t *testing.T) {
 
 // tuneGitParams gives the wall suite's parameters the values the tables' checks hold a row to; the suite's own are not ones a row can have.
 func tuneGitParams(params any) {
-	if tunePullParams(params) {
+	if tunePullParams(params) || tuneStorageParams(params) {
 		return
 	}
 	// The values the table's checks hold a row to; the suite's own values are not ones a repository can have.
@@ -117,6 +122,27 @@ func tuneGitParams(params any) {
 	case *gitdb.UpdateMirrorParams:
 		p.TargetUrl, p.CredentialStore, p.CredentialKey, p.PruneMode, p.RefsFilter = "https://example.org/a.git", "vault", "k", "off", []string{"refs/heads/"}
 	}
+}
+
+// tuneStorageParams tunes the arguments of the queries of the repositories that are waited for, and says whether it did.
+func tuneStorageParams(params any) bool {
+	switch p := params.(type) {
+	case *gitdb.StorageWantedParams:
+		p.RepositoryID = anchorRepo(p.OrgID)
+	case *gitdb.StorageFailedParams:
+		p.RepositoryID, p.Reason = anchorRepo(p.OrgID), "tuned"
+	case *gitdb.StorageMadeParams:
+		p.RepositoryID = anchorRepo(p.OrgID)
+	case *gitdb.StorageWaitingParams:
+		p.After = uuid.Nil
+	case *gitdb.StorageMadeOfParams:
+		p.Ids = []uuid.UUID{anchorRepo(p.OrgID)}
+	case *gitdb.StorageOfParams:
+		p.Ids = []uuid.UUID{anchorRepo(p.OrgID)}
+	default:
+		return false
+	}
+	return true
 }
 
 // tunePullParams tunes the arguments of the queries of pull requests, and says whether it did. The attack names the values of the other
@@ -238,6 +264,16 @@ func newServerWorldWith(t *testing.T, mod module.Module, tune ...func(*api.Confi
 	ts := httptest.NewServer(srv)
 	t.Cleanup(ts.Close)
 	return &serverWorld{cell: cell, scope: scope, rec: rec, units: units, ts: ts, clk: clk, appURL: appURL, keyClk: keyClk, keyHold: keyHold}
+}
+
+// allowPublic has the Organization allow public resources, which it does not until its Project settings say so.
+func (w *serverWorld) allowPublic(t *testing.T) {
+	t.Helper()
+	script, err := os.ReadFile("testdata/allow_public.sql")
+	if err != nil {
+		t.Fatal(err)
+	}
+	testlib.Seed(t, w.appURL, w.scope.Organization().ID(), string(script))
 }
 
 type answer struct {
@@ -425,6 +461,8 @@ func TestTheVisibilityIsSetByItsOwnOperationOnly(t *testing.T) {
 	expect(t, "a blind change", w.call(t, "PUT", "/repositories/payments/visibility", `{"visibility":"public"}`, "If-Match", "*", "Idempotency-Key", key()), 412)
 	expect(t, "a blind change among tags", w.call(t, "PUT", "/repositories/payments/visibility", `{"visibility":"public"}`, "If-Match", got.etag+`, *`, "Idempotency-Key", key()), 412)
 	expect(t, "still private after the blind changes", w.call(t, "GET", "/repositories/payments", ""), 200, "visibility", "private")
+	expect(t, "public where the Organization does not allow it", w.call(t, "PUT", "/repositories/payments/visibility", `{"visibility":"public"}`, "If-Match", got.etag, "Idempotency-Key", key()), 422, "detail~", "does not allow public repositories")
+	w.allowPublic(t)
 	set := w.call(t, "PUT", "/repositories/payments/visibility", `{"visibility":"public"}`, "If-Match", got.etag, "Idempotency-Key", key())
 	expect(t, "set public", set, 200, "visibility", "public", "name", "payments")
 	if set.etag == "" || set.etag == got.etag {

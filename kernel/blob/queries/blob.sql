@@ -501,6 +501,10 @@ SELECT id FROM kernel.blob_growing WHERE org_id = @org_id AND state = 'committed
 SELECT id FROM kernel.blob_growing WHERE org_id = @org_id AND state IN ('composed', 'abandoned') AND (state = 'abandoned' OR composed_at <= @before)
 ORDER BY composed_at, id LIMIT @batch;
 
+-- name: DeferGrowing :execrows
+-- A committed growing object whose making failed goes behind the others.
+UPDATE kernel.blob_growing SET committed_at = @now WHERE org_id = @org_id AND id = @id AND state = 'committed';
+
 -- name: QuarantineGrowing :execrows
 -- A committed growing object that cannot be made an object is set apart: it is kept, and no job removes its parts.
 UPDATE kernel.blob_growing SET state = 'quarantined', quarantined_at = @now WHERE org_id = @org_id AND id = @id AND state = 'committed';
@@ -512,3 +516,18 @@ SELECT id, quarantined_at FROM kernel.blob_growing WHERE org_id = @org_id AND st
 -- name: NextGrowing :many
 -- Every growing object, whatever its state: what the erasure of the Organization works through.
 SELECT id FROM kernel.blob_growing WHERE org_id = @org_id ORDER BY id LIMIT @batch;
+
+-- name: NeighbourKeys :many
+-- The keys of a few other objects of the Organization of a kind at a store: what it should hold, asked when it says it lacks another.
+SELECT store_key FROM kernel.blob_objects WHERE org_id = @org_id AND kind_name = @kind_name AND store = @store AND state = 'live' AND id <> @id LIMIT @batch;
+
+-- name: NextQuarantinedObjects :many
+SELECT id FROM kernel.blob_objects WHERE org_id = @org_id AND state = 'live' AND content_check = 'mismatch' ORDER BY id LIMIT @batch;
+
+-- name: ReleaseObject :execrows
+-- A quarantined object that was read again and is what was declared.
+UPDATE kernel.blob_objects SET content_check = 'verified', quarantined_at = NULL WHERE org_id = @org_id AND id = @id AND state = 'live' AND content_check = 'mismatch';
+
+-- name: ReleaseGrowing :execrows
+-- A quarantined growing object whose parts read right again waits to be made an object, as when it was committed.
+UPDATE kernel.blob_growing SET state = 'committed', quarantined_at = NULL WHERE org_id = @org_id AND id = @id AND state = 'quarantined';

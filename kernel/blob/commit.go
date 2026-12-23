@@ -132,7 +132,7 @@ func (s *Service) checkClientHeader(ctx context.Context, row blobdb.KernelBlobSe
 	_, err = io.ReadFull(r, hdr[:])
 	err = errors.Join(err, r.Close())
 	if err != nil {
-		return fmt.Errorf("%w: reading the header of the sealed object: %w", ErrIntegrity, err)
+		return readFailed(err, "reading the header of the sealed object")
 	}
 	prefix, _, err := parseHeader(hdr[:])
 	if err != nil {

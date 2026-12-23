@@ -32,9 +32,13 @@ type limiter struct {
 	burst      float64
 	clock      clock.Clock
 
-	mu      sync.Mutex
-	callers map[string]int
-	waiters int
+	// Those with no sign-in have all together maxAnonymous of the slots, and one address perAnonymous of them.
+	maxAnonymous, perAnonymous int
+
+	mu        sync.Mutex
+	anonymous int
+	callers   map[string]int
+	waiters   int
 	// moved is closed, and replaced, each time a request starts or stops waiting for a slot.
 	moved   chan struct{}
 	pending int
@@ -50,7 +54,7 @@ type bucket struct {
 }
 
 func newLimiter(l Limits, clk clock.Clock) *limiter {
-	return &limiter{slots: make(chan struct{}, l.MaxConcurrent), perCaller: l.MaxPerCaller, maxPending: l.MaxPending,
+	return &limiter{slots: make(chan struct{}, l.MaxConcurrent), perCaller: l.MaxPerCaller, maxPending: l.MaxPending, maxAnonymous: l.MaxAnonymous, perAnonymous: l.MaxPerAnonymous,
 		rate: float64(l.RatePerCaller), burst: float64(l.RateBurst), clock: clk, callers: map[string]int{}, buckets: map[string]*bucket{}, recent: list.New()}
 }
 
@@ -106,6 +110,36 @@ func (l *limiter) allow(key string) (time.Duration, bool) {
 
 // errGone is a wait for a slot that ended because the repository the request waited for was deleted.
 var errGone = errors.New("role: the repository was deleted while the request waited")
+
+// acquireAnonymous is acquire for a caller with no sign-in, named by its address: refused at once when those with none have
+// their share of the slots, or the address has its own.
+func (l *limiter) acquireAnonymous(ctx context.Context, caller string, wait time.Duration, gone <-chan struct{}) (func(), error) {
+	l.mu.Lock()
+	switch {
+	case l.anonymous >= l.maxAnonymous:
+		l.mu.Unlock()
+		return nil, errBusy
+	case l.callers[caller] >= l.perAnonymous:
+		l.mu.Unlock()
+		return nil, errCallerCap
+	}
+	l.anonymous++
+	l.mu.Unlock()
+	var once sync.Once
+	leave := func() {
+		once.Do(func() {
+			l.mu.Lock()
+			l.anonymous--
+			l.mu.Unlock()
+		})
+	}
+	release, err := l.acquire(ctx, caller, wait, gone)
+	if err != nil {
+		leave()
+		return nil, err
+	}
+	return func() { release(); leave() }, nil
+}
 
 // acquire takes a slot for the caller, waiting up to wait for one to be free, or until gone is closed. A caller at its share is
 // refused at once, so one caller cannot hold the line. The returned function gives the slot back.

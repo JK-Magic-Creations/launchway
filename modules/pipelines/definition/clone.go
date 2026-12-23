@@ -19,6 +19,7 @@ func (s Step) Clone() Step {
 	for i := range s.Artifacts {
 		s.Artifacts[i].Paths = slices.Clone(s.Artifacts[i].Paths)
 	}
+	s.Outputs = slices.Clone(s.Outputs)
 	s.Services = slices.Clone(s.Services)
 	if s.Resources != nil {
 		r := *s.Resources

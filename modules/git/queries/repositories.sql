@@ -141,10 +141,11 @@ SELECT id, state FROM git.repositories WHERE org_id = @org_id AND id = ANY(@ids:
 DELETE FROM git.push_counters WHERE org_id = @org_id::uuid;
 
 -- name: NextPushOrder :one
--- The number of the next push of the Organization, taken on its one row, which the push's transaction holds until it ends.
+-- The number of the next push of the Organization, taken on its one row, which the push's transaction holds until it ends, and when that
+-- transaction began, by the clock of the database.
 INSERT INTO git.push_counters (org_id, id, last_order) VALUES (@org_id, @id, 1)
 ON CONFLICT (org_id) DO UPDATE SET last_order = git.push_counters.last_order + 1
-RETURNING last_order;
+RETURNING last_order, now()::timestamptz AS recorded_at;
 
 -- name: PlatformRepositoriesBefore :many
 -- A page of the repositories of the Organization, live or in the trash, that live on the platform's Git server and were made before
@@ -191,3 +192,37 @@ ORDER BY id LIMIT 1;
 -- name: EraseCommitIntents :execrows
 -- The commits of an Organization that are not recorded, for its deletion: there are few, as each lives for minutes.
 DELETE FROM git.commit_intents WHERE org_id = @org_id::uuid;
+
+-- name: StorageWanted :exec
+-- The repository is asked to be made: preparing from now, whatever it was.
+INSERT INTO git.repository_storage (org_id, id, state, reason, changed_at)
+VALUES (@org_id, @repository_id::uuid, 'preparing', '', @at)
+ON CONFLICT (org_id, id) DO UPDATE SET state = 'preparing', reason = '', changed_at = EXCLUDED.changed_at;
+
+-- name: StorageFailed :exec
+UPDATE git.repository_storage SET state = 'failed', reason = @reason, changed_at = @at
+WHERE org_id = @org_id AND id = @repository_id::uuid;
+
+-- name: StorageMade :exec
+DELETE FROM git.repository_storage WHERE org_id = @org_id AND id = @repository_id::uuid;
+
+-- name: StorageOf :many
+-- The rows of the repositories named: one with no row is made.
+SELECT id AS repository_id, state, reason, changed_at FROM git.repository_storage WHERE org_id = @org_id AND id = ANY(@ids::uuid[]);
+
+-- name: StorageMadeOf :exec
+-- The rows of the repositories named that are on disk after all.
+DELETE FROM git.repository_storage WHERE org_id = @org_id AND id = ANY(@ids::uuid[]);
+
+-- name: StorageWaiting :many
+-- A page of the repositories that are waited for, by id.
+SELECT id FROM git.repository_storage WHERE org_id = @org_id AND id > @after::uuid ORDER BY id LIMIT @page_size;
+
+-- name: RepositoriesToPlace :many
+-- The repositories after an id, those in the trash included, locked so that none is removed while it is given a place, at most
+-- row_limit.
+SELECT id, name, visibility, state FROM git.repositories WHERE org_id = @org_id AND id > @after ORDER BY id LIMIT @row_limit FOR UPDATE;
+
+-- name: CountPublicRepositories :one
+-- How many live repositories of the Organization anyone may read.
+SELECT count(*) FROM git.repositories WHERE org_id = @org_id AND visibility = 'public' AND state = 'live';

@@ -92,6 +92,10 @@ type recordedJobs struct {
 	silent []queuedJob
 	// replaces are the jobs that cancel the Flights of older pushes.
 	replaces []queuedJob
+	// starts are the jobs that start a Flight that waits for older ones.
+	starts []queuedJob
+	// retries are the jobs that end the pause of an attempt.
+	retries []queuedJob
 	// again says the queue delivers a job it ran before once more, as it may.
 	again bool
 }
@@ -116,6 +120,12 @@ func (r *recordedJobs) EnqueueFor(_ context.Context, _ *work.Unit, kind string, 
 	}
 	if kind == pipelines.JobReplace {
 		list = &r.replaces
+	}
+	if kind == pipelines.JobStartWaiting {
+		list = &r.starts
+	}
+	if kind == pipelines.JobRetry {
+		list = &r.retries
 	}
 	*list = append(*list, queuedJob{kind, raw, len(opts)})
 	return jobs.JobID{}, err
@@ -853,7 +863,7 @@ func (w *flightWorld) setSecretRefs(t *testing.T, p pipelines.Pipeline, refs []s
 		return
 	}
 	if err := w.do(t, w.a, false, func(ctx context.Context, u *work.Unit) error {
-		_, err := w.records.Update(ctx, u, p.ID, p.Version, pipelines.Change{SecretRefs: &refs})
+		_, err := w.records.Update(ctx, u, p.ID, p.Version, pipelines.Change{SecretRefs: &refs, Proof: proved})
 		return err
 	}); err != nil {
 		t.Fatal(err)

@@ -26,6 +26,12 @@ import (
 // KindDiskSync is the kind of the job that brings one repository on disk to what its record says.
 const KindDiskSync = "git.disk_sync"
 
+// NeedsRepositories is what the jobs of the module that touch a repository need of the server that runs them (jobs.KindOptions.Needs): its
+// disk and a Git that reads it, which the server with the Git transport has and the others do not. They work on the disk (KindDiskSync
+// and KindReconcile) or read history (KindPullRead, KindPullRetip,
+// KindPullBranch, KindCommitSettle). The other jobs read and write the database alone, and any server runs them.
+const NeedsRepositories = "git"
+
 // diskAttempts is how many times a disk job is tried before the queue parks it, where an operator sees it among the stuck jobs and
 // retries it. The disk may be unavailable for a while at start, so the number is above the queue's default.
 const diskAttempts = 10
@@ -80,6 +86,10 @@ func (l *DiskLink) Set(d Disk) error {
 
 // Ready says the link was given its disk, which the server does once the storage is verified (see ErrStorageNotVerified).
 func (l *DiskLink) Ready() bool { return l.d.Load() != nil }
+
+// Serves says the server has the repositories at hand now: the disk was given, so it is verified, and there is a Git to read it. It is what the
+// server says of NeedsRepositories; a server with no transport has no link and serves none.
+func (l *DiskLink) Serves() bool { return l != nil && l.Ready() && l.browse.b.Load() != nil }
 
 func (l *DiskLink) get() (Disk, error) {
 	d := l.d.Load()
@@ -165,12 +175,16 @@ type diskTask struct {
 // wantDisk enqueues, in the unit's transaction, the job that makes the repository of the record on disk (wantPresent) or removes
 // it (wantAbsent). It does nothing when the repository's Git server is one the customer runs; a repository on the platform's server
 // with no disk to keep it is refused (the unit that made the record is ended with it), so a record of the platform's server always has a
-// directory or a job that makes it.
+// directory or a job that makes it. A removal is never refused: the job waits for a server that has the disk.
 func (h *Hosting) wantDisk(ctx context.Context, u *work.Unit, server Server, repo uuid.UUID, wanted, branch string) error {
-	if server.RunBy != RunByPlatform {
+	if server.RunBy != RunByPlatform || (wanted == wantAbsent && h.recordsOnly) {
 		return nil
 	}
-	if h.disk == nil {
+	if wanted == wantAbsent {
+		// Any server records a removal; the job waits for the one that has the disk.
+		return h.enqueueDisk(ctx, u, diskTask{Repository: repo.String(), Wanted: wanted})
+	}
+	if h.disk == nil && !h.heldByPeer {
 		if h.recordsOnly {
 			return nil
 		}
@@ -179,7 +193,14 @@ func (h *Hosting) wantDisk(ctx context.Context, u *work.Unit, server Server, rep
 	if link, ok := h.disk.(*DiskLink); ok && !link.Ready() {
 		return ErrStorageNotVerified
 	}
-	return h.enqueueDisk(ctx, u, diskTask{Repository: repo.String(), Wanted: wanted, Branch: branch})
+	if err := h.enqueueDisk(ctx, u, diskTask{Repository: repo.String(), Wanted: wanted, Branch: branch}); err != nil {
+		return err
+	}
+	// Looked at again later, in case a server of an earlier release, which ends no wait, takes the job: one such look waits at a time.
+	if _, err := h.jobs.EnqueueFor(ctx, u, KindReconcile, reconcileTask{Waiting: true}, jobs.Delay(waitLook), jobs.DedupKey(waitLookKey)); err != nil {
+		return err
+	}
+	return gitdb.New(u.Tx()).StorageWanted(ctx, gitdb.StorageWantedParams{OrgID: u.Organization(), RepositoryID: repo, At: u.Now()})
 }
 
 func (h *Hosting) enqueueDisk(ctx context.Context, u *work.Unit, t diskTask) error {
@@ -192,6 +213,12 @@ func (h *Hosting) enqueueDisk(ctx context.Context, u *work.Unit, t diskTask) err
 func (*Hosting) noDisk() error {
 	return refuse(ErrNotAvailable, "this server keeps no repositories on disk, so it cannot make a repository on the platform's Git server; a Git server the customer runs can hold it")
 }
+
+// waitLook is how long after a repository is asked for the waited-for ones are looked at, and waitLookKey keeps it to one look waiting.
+const (
+	waitLook    = 10 * time.Minute
+	waitLookKey = "git.end-waits"
+)
 
 // reconcileRetry is how long after a creation gave up the reconciler looks again for what is missing on disk, and reconcileRetryKey
 // keeps a second give-up from queueing a second one while the first is waiting.
@@ -260,6 +287,9 @@ func (h *Hosting) giveUp(ctx context.Context, u *work.Unit, repo uuid.UUID, want
 	if wanted != wantPresent {
 		return nil
 	}
+	if err := gitdb.New(u.Tx()).StorageFailed(ctx, gitdb.StorageFailedParams{OrgID: u.Organization(), RepositoryID: repo, Reason: storageReason(cause), At: u.Now()}); err != nil {
+		return err
+	}
 	// A repository that could not be made is looked for again, later, by the reconciler: one job at a time per Organization, however
 	// many repositories gave up, and it makes what is still missing. It is the way back for a disk that was full or gone for a while.
 	_, err := h.jobs.EnqueueFor(ctx, u, KindReconcile, reconcileTask{}, jobs.Delay(reconcileRetry), jobs.DedupKey(reconcileRetryKey))
@@ -279,8 +309,12 @@ func (h *Hosting) tidy() {
 // which is the authority, has moved on. That job reads the record again before it removes anything.
 func (h *Hosting) settle(ctx context.Context, u *work.Unit, repo uuid.UUID) error {
 	_, err := gitdb.New(u.Tx()).RepositoryExists(ctx, gitdb.RepositoryExistsParams{OrgID: u.Organization(), ID: repo})
+	if err == nil {
+		// The record is there, and the repository on disk is what it should be: it is no longer being made.
+		return gitdb.New(u.Tx()).StorageMade(ctx, gitdb.StorageMadeParams{OrgID: u.Organization(), RepositoryID: repo})
+	}
 	if !tenancy.IsNoRows(err) {
-		return err // nil: the record is there, and the repository on disk is what it should be
+		return err
 	}
 	return h.enqueueDisk(ctx, u, diskTask{Repository: repo.String(), Wanted: wantAbsent})
 }

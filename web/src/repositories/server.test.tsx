@@ -159,7 +159,7 @@ describe("the header and the clone addresses", () => {
     fireEvent.click(screen.getByRole("button", { name: "Copy the HTTPS address" }));
     await waitFor(() => expect(written).toEqual([https]));
     expect(await screen.findByText("Copied.")).toBeTruthy();
-    expect(screen.queryByRole("link", { name: "Pull requests" })).toBeNull();
+    expect(screen.getByRole("link", { name: "Pull requests" })).toBeTruthy();
     expect(screen.getAllByRole("link", { name: /^(Code|Branches|Commits)$/ })).toHaveLength(3);
   });
 
@@ -486,7 +486,12 @@ describe("the commits", () => {
     expect(await screen.findByText("Because the retry was wrong.", { exact: false })).toBeTruthy();
     expect(screen.getByText(/Carries a signature, which is not checked here/)).toBeTruthy();
     expect(screen.getByText("3 lines added, 1 removed")).toBeTruthy();
-    expect(await screen.findByText("Changed · +2 −1")).toBeTruthy();
+    expect(
+      await screen.findByText((_, at) => at?.className === "muted" && at.textContent === "Changed · +2 −1"),
+    ).toBeTruthy();
+    // Each count is in the color of its lines of the difference, and keeps its sign.
+    expect(screen.getByText("+2").className).toBe("lines-added");
+    expect(screen.getByText("−1").className).toBe("lines-removed");
     expect(screen.getByText("Added · Binary file")).toBeTruthy();
     expect(screen.getByRole("link", { name: "View file src/a.go" }).getAttribute("href")).toBe(
       `/repositories/payments?ref=${sha(5)}&file=src%2Fa.go`,
@@ -971,5 +976,35 @@ describe("reads that are no longer wanted", () => {
     expect(slow.signal?.aborted).toBe(false);
     cleanup();
     expect(slow.signal?.aborted).toBe(true);
+  });
+});
+
+describe("a repository that is being made", () => {
+  it("says so in place of its code, and moves on by itself when it is made", async () => {
+    await open("/repositories/payments", {
+      [`GET ${base}`]: [
+        { status: 200, body: repository({ storage: "preparing", storage_detail: "The Git server is making it." }) },
+        { status: 200, body: repository({ storage: "ready" }) },
+      ],
+    });
+    expect(await screen.findByText("Being made")).toBeTruthy();
+    expect(screen.queryByRole("link", { name: "Branches" })).toBeNull();
+    await waitFor(() => expect(screen.getByRole("link", { name: "Branches" })).toBeTruthy(), { timeout: 5000 });
+  });
+
+  it("offers to ask again for one that was not made", async () => {
+    const sent = await open("/repositories/payments", {
+      [`GET ${base}`]: {
+        status: 200,
+        body: repository({ storage: "failed", storage_detail: "The Git server's disk is full." }),
+      },
+      [`POST ${base}/prepare`]: {
+        status: 200,
+        body: repository({ storage: "preparing", storage_detail: "It is being made." }),
+      },
+    });
+    fireEvent.click(await screen.findByRole("button", { name: "Try again" }));
+    expect(await screen.findByText("Being made")).toBeTruthy();
+    expect(sent.some((c) => c.route.endsWith("/prepare"))).toBe(true);
   });
 });

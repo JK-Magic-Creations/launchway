@@ -93,6 +93,33 @@ func (q *Queries) ArchivedIn(ctx context.Context, arg ArchivedInParams) ([]uuid.
 	return items, nil
 }
 
+const carryResource = `-- name: CarryResource :exec
+UPDATE kernel.resources SET visibility = $1, hidden_at = CASE WHEN $2::bool THEN $3::timestamptz END, updated_at = $3::timestamptz
+WHERE org_id = $4 AND id = $5 AND kind_name = $6
+`
+
+type CarryResourceParams struct {
+	Visibility string
+	IsHidden   bool
+	Now        time.Time
+	OrgID      uuid.UUID
+	ID         uuid.UUID
+	KindName   string
+}
+
+// Who may read a resource and whether it is left out of lists, as its module holds them.
+func (q *Queries) CarryResource(ctx context.Context, arg CarryResourceParams) error {
+	_, err := q.db.Exec(ctx, carryResource,
+		arg.Visibility,
+		arg.IsHidden,
+		arg.Now,
+		arg.OrgID,
+		arg.ID,
+		arg.KindName,
+	)
+	return err
+}
+
 const countAliases = `-- name: CountAliases :one
 SELECT count(*) FROM (SELECT 1 FROM kernel.project_aliases WHERE org_id = $1 ORDER BY org_id, id LIMIT $2) AS counted
 `
@@ -307,6 +334,28 @@ func (q *Queries) FindAliases(ctx context.Context, arg FindAliasesParams) ([]Fin
 		return nil, err
 	}
 	return items, nil
+}
+
+const getFollows = `-- name: GetFollows :one
+SELECT follows_id, (follow_stopped_at IS NULL)::bool AS is_following FROM kernel.resources WHERE org_id = $1 AND id = $2
+`
+
+type GetFollowsParams struct {
+	OrgID uuid.UUID
+	ID    uuid.UUID
+}
+
+type GetFollowsRow struct {
+	FollowsID   *uuid.UUID
+	IsFollowing bool
+}
+
+// What a resource follows, and whether it goes where that one is moved.
+func (q *Queries) GetFollows(ctx context.Context, arg GetFollowsParams) (GetFollowsRow, error) {
+	row := q.db.QueryRow(ctx, getFollows, arg.OrgID, arg.ID)
+	var i GetFollowsRow
+	err := row.Scan(&i.FollowsID, &i.IsFollowing)
+	return i, err
 }
 
 const getProject = `-- name: GetProject :one
@@ -576,6 +625,23 @@ func (q *Queries) InsertResource(ctx context.Context, arg InsertResourceParams) 
 	return err
 }
 
+const leaderProject = `-- name: LeaderProject :one
+SELECT project_id FROM kernel.resources WHERE org_id = $1 AND id = $2 FOR SHARE
+`
+
+type LeaderProjectParams struct {
+	OrgID uuid.UUID
+	ID    uuid.UUID
+}
+
+// The Project of the resource another follows, locked against a move for the rest of the transaction.
+func (q *Queries) LeaderProject(ctx context.Context, arg LeaderProjectParams) (uuid.UUID, error) {
+	row := q.db.QueryRow(ctx, leaderProject, arg.OrgID, arg.ID)
+	var project_id uuid.UUID
+	err := row.Scan(&project_id)
+	return project_id, err
+}
+
 const listChildProjects = `-- name: ListChildProjects :many
 SELECT id, parent_id, name, path, ancestors, depth, is_default, state, version, created_at, updated_at, archived_at
 FROM kernel.projects WHERE org_id = $1 AND parent_id = $2 AND path > $3 ORDER BY path LIMIT $4
@@ -759,7 +825,7 @@ func (q *Queries) ListProjectRange(ctx context.Context, arg ListProjectRangePara
 
 const listProjectResources = `-- name: ListProjectResources :many
 SELECT id, kind_name, project_id, visibility, created_at, updated_at FROM kernel.resources
-WHERE org_id = $1 AND project_id = $2 AND (kind_name, id) > ($3::text, $4::uuid) AND ($5::bool OR visibility <> 'private') ORDER BY kind_name, id LIMIT $6
+WHERE org_id = $1 AND project_id = $2 AND (kind_name, id) > ($3::text, $4::uuid) AND hidden_at IS NULL AND ($5::bool OR visibility <> 'private') ORDER BY kind_name, id LIMIT $6
 `
 
 type ListProjectResourcesParams struct {
@@ -1094,7 +1160,7 @@ func (q *Queries) ListProjectsSinceAfterID(ctx context.Context, arg ListProjects
 
 const listResources = `-- name: ListResources :many
 SELECT id, kind_name, project_id, visibility, created_at, updated_at FROM kernel.resources
-WHERE org_id = $1 AND project_id = $2 AND kind_name = $3 AND id > $4 ORDER BY id LIMIT $5
+WHERE org_id = $1 AND project_id = $2 AND kind_name = $3 AND id > $4 AND hidden_at IS NULL ORDER BY id LIMIT $5
 `
 
 type ListResourcesParams struct {
@@ -1210,7 +1276,7 @@ func (q *Queries) ListTopProjects(ctx context.Context, arg ListTopProjectsParams
 
 const listVisibleResources = `-- name: ListVisibleResources :many
 SELECT id, kind_name, project_id, visibility, created_at, updated_at FROM kernel.resources
-WHERE org_id = $1 AND project_id = $2 AND kind_name = $3 AND id > $4 AND visibility <> 'private' ORDER BY id LIMIT $5
+WHERE org_id = $1 AND project_id = $2 AND kind_name = $3 AND id > $4 AND hidden_at IS NULL AND visibility <> 'private' ORDER BY id LIMIT $5
 `
 
 type ListVisibleResourcesParams struct {
@@ -1329,6 +1395,54 @@ func (q *Queries) LockAncestors(ctx context.Context, arg LockAncestorsParams) ([
 	for rows.Next() {
 		var i LockAncestorsRow
 		if err := rows.Scan(&i.ID, &i.State); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const lockFollowers = `-- name: LockFollowers :many
+SELECT id, kind_name, project_id, visibility, created_at, updated_at FROM kernel.resources
+WHERE org_id = $1 AND follows_id = $2 AND follow_stopped_at IS NULL ORDER BY id LIMIT $3 FOR UPDATE
+`
+
+type LockFollowersParams struct {
+	OrgID     uuid.UUID
+	FollowsID *uuid.UUID
+	RowLimit  int32
+}
+
+type LockFollowersRow struct {
+	ID         uuid.UUID
+	KindName   string
+	ProjectID  uuid.UUID
+	Visibility string
+	CreatedAt  time.Time
+	UpdatedAt  time.Time
+}
+
+// The resources that go where one resource is moved, locked, in the order of their ids: at most row_limit.
+func (q *Queries) LockFollowers(ctx context.Context, arg LockFollowersParams) ([]LockFollowersRow, error) {
+	rows, err := q.db.Query(ctx, lockFollowers, arg.OrgID, arg.FollowsID, arg.RowLimit)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []LockFollowersRow{}
+	for rows.Next() {
+		var i LockFollowersRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.KindName,
+			&i.ProjectID,
+			&i.Visibility,
+			&i.CreatedAt,
+			&i.UpdatedAt,
+		); err != nil {
 			return nil, err
 		}
 		items = append(items, i)
@@ -1512,6 +1626,42 @@ func (q *Queries) MoveResource(ctx context.Context, arg MoveResourceParams) (int
 	return result.RowsAffected(), nil
 }
 
+const placedResources = `-- name: PlacedResources :many
+SELECT id, visibility, (hidden_at IS NOT NULL)::bool AS is_hidden FROM kernel.resources WHERE org_id = $1 AND id = ANY($2::uuid[])
+`
+
+type PlacedResourcesParams struct {
+	OrgID uuid.UUID
+	Ids   []uuid.UUID
+}
+
+type PlacedResourcesRow struct {
+	ID         uuid.UUID
+	Visibility string
+	IsHidden   bool
+}
+
+// What the register holds of the ids named: who may read each, and whether it is left out of lists. An id with no place has no row.
+func (q *Queries) PlacedResources(ctx context.Context, arg PlacedResourcesParams) ([]PlacedResourcesRow, error) {
+	rows, err := q.db.Query(ctx, placedResources, arg.OrgID, arg.Ids)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []PlacedResourcesRow{}
+	for rows.Next() {
+		var i PlacedResourcesRow
+		if err := rows.Scan(&i.ID, &i.Visibility, &i.IsHidden); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const reopenHookMark = `-- name: ReopenHookMark :exec
 UPDATE kernel.project_hook_marks SET after_id = $1, is_done = $2, settled_at = NULL,
     began_at = updated_at - make_interval(secs => $3::float8), updated_at = $4::timestamptz
@@ -1569,6 +1719,31 @@ func (q *Queries) SaveSweep(ctx context.Context, arg SaveSweepParams) error {
 		arg.HasFailed,
 		arg.BeganAt,
 		arg.SeenAt,
+	)
+	return err
+}
+
+const setFollows = `-- name: SetFollows :exec
+UPDATE kernel.resources SET follows_id = $1, follow_stopped_at = CASE WHEN $2::bool THEN NULL ELSE $3::timestamptz END
+WHERE org_id = $4 AND id = $5
+`
+
+type SetFollowsParams struct {
+	FollowsID   *uuid.UUID
+	IsFollowing bool
+	Now         time.Time
+	OrgID       uuid.UUID
+	ID          uuid.UUID
+}
+
+// Sets what a resource follows, and whether it goes where that one is moved.
+func (q *Queries) SetFollows(ctx context.Context, arg SetFollowsParams) error {
+	_, err := q.db.Exec(ctx, setFollows,
+		arg.FollowsID,
+		arg.IsFollowing,
+		arg.Now,
+		arg.OrgID,
+		arg.ID,
 	)
 	return err
 }
@@ -1712,6 +1887,21 @@ func (q *Queries) SubtreeSize(ctx context.Context, arg SubtreeSizeParams) (Subtr
 	var i SubtreeSizeRow
 	err := row.Scan(&i.Projects, &i.Deepest, &i.Longest)
 	return i, err
+}
+
+const unfollow = `-- name: Unfollow :exec
+UPDATE kernel.resources SET follows_id = NULL, follow_stopped_at = NULL WHERE org_id = $1 AND follows_id = $2
+`
+
+type UnfollowParams struct {
+	OrgID     uuid.UUID
+	FollowsID *uuid.UUID
+}
+
+// Lets go of every resource that followed one that is removed: each stays where it is.
+func (q *Queries) Unfollow(ctx context.Context, arg UnfollowParams) error {
+	_, err := q.db.Exec(ctx, unfollow, arg.OrgID, arg.FollowsID)
+	return err
 }
 
 const updateProjectPlace = `-- name: UpdateProjectPlace :execrows

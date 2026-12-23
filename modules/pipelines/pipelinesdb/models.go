@@ -133,6 +133,12 @@ type PipelinesFlight struct {
 	ReplacedBy *uuid.UUID
 	// class=operational; note=the number of the Flight for which this one was canceled
 	ReplacedByNumber pgtype.Int8
+	// class=operational; note=how many steps failed in a Flight that went on without them, counted when it ended
+	AllowedFailures pgtype.Int4
+	// class=operational; note=when what the Flight runs was first asked for: the push, or for a repeat the first of its family, empty for a Flight started by hand
+	AskedAt *time.Time
+	// class=operational; note=when a signed-in person started this repeat, empty when a token or an agent did and for a Flight that repeats none
+	RepeatedInPersonAt *time.Time
 }
 
 // class=operational; about=the number the next Flight of each pipeline takes
@@ -165,6 +171,36 @@ type PipelinesOrgCount struct {
 	ID uuid.UUID
 	// class=operational; note=the pipelines held, the trash included until each is removed for good
 	Held int64
+}
+
+// class=operational; about=the files and directories a step attempt handed to the steps that need it, each one stored object
+type PipelinesOutput struct {
+	// class=operational
+	OrgID uuid.UUID
+	// class=operational
+	ID uuid.UUID
+	// class=operational
+	FlightID uuid.UUID
+	// class=operational; note=the attempt that wrote the output, or that shows it for a step taken over from an earlier Flight
+	AttemptID uuid.UUID
+	// class=operational; note=the name of the step, as the attempt names it
+	Step string
+	// class=operational; note=the name the definition gave the output
+	Name string
+	// class=operational; note=file or directory
+	Type string
+	// class=operational; note=where it is in the workspace, of the step that wrote it and of each that needs it
+	Path string
+	// class=operational; note=the stored object that holds the files
+	ObjectID uuid.UUID
+	// class=operational; note=how many files and links the output holds, as the Station counted them
+	Files int32
+	// class=operational; note=how many bytes the stored object holds, as the blob part counted them
+	Bytes int64
+	// class=operational; note=the SHA-256 of the stored object, which the Station that fetches it checks
+	Sha256 string
+	// class=operational
+	CreatedAt time.Time
 }
 
 // class=operational; about=the pipelines of an Organization: where each one reads its definition from
@@ -303,4 +339,12 @@ type PipelinesStepAttempt struct {
 	TakenFromNumber pgtype.Int8
 	// class=operational; note=the digest of the image the step ran in before, which this attempt runs in too
 	ImagePin *string
+	// class=operational; note=when an attempt that follows a failed one is queued, for a step that waits between its attempts
+	DueAt *time.Time
+	// class=operational; note=when the attempt failed for good with leave of the definition, so that the Flight goes on without it
+	FailureAllowedAt *time.Time
+	// class=operational; note=what followed a failed attempt: again (another attempt), used_up (it was the last the definition allows), not_asked (the definition does not repeat this cause) or deadline (another could not begin before the deadline of the Flight)
+	AfterFailure *string
+	// class=operational; note=until when a Station that could not be asked may still run the attempt, for one that ended without its word, before which the same step is not run again
+	MayRunUntilAt *time.Time
 }

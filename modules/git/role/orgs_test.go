@@ -24,11 +24,12 @@ func TestOneOrganizationCannotReachAnothersRepositoryThroughThePath(t *testing.T
 	alice.commit(workB, "secret", "B's secret\n", "b")
 	alice.must(workB, "push", "--quiet", "origin", "main")
 
-	// A's repository under B's Organization, and B's under A's: neither exists.
+	// A's repository under B's Organization, and B's under A's: neither is there. This server has no database that could say the
+	// repository does not exist, so it answers as for one that is still being made; who may not see it is refused before, with 404.
 	for _, u := range []string{h.url(orgB, repoA), h.url(orgA, repoB)} {
 		for _, svc := range []string{"git-upload-pack", "git-receive-pack"} {
-			if status, _, _ := h.raw(t, "GET", u+"/info/refs?service="+svc, nil, nil); status != 404 {
-				t.Errorf("%s %s was answered %d, want 404", u, svc, status)
+			if status, _, _ := h.raw(t, "GET", u+"/info/refs?service="+svc, nil, nil); status != 503 {
+				t.Errorf("%s %s was answered %d, want 503", u, svc, status)
 			}
 		}
 		if out, err := alice.run(t.TempDir(), "clone", u, "x"); err == nil {

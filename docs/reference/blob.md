@@ -106,6 +106,7 @@ Each change of state is an entry in the ledger of the Organization, written in t
 | `blob.object.restored` | A deleted object was taken back. |
 | `blob.object.verified` | A declared digest was checked and was right. |
 | `blob.object.quarantined` | An object's content was not the digest declared, or a growing object could not be made from its parts. |
+| `blob.object.released` | A quarantined object was read again, found sound and put back. |
 | `blob.hold.placed` | A customer hold was placed. |
 | `blob.hold.released` | A customer hold was lifted. |
 | `blob.platform_hold.placed` | A platform hold suspended the Organization. |
@@ -133,6 +134,7 @@ The erasure of a deleted Organization's bytes writes no entry: the Organization'
 | `blob.growing.remove` | A composed growing object, `Grow.ComposeGrace` after it was made. | `kernel/blob/jobs.go` |
 | `blob.reconcile` | Each Organization, every `ReconcileInterval`. | `kernel/blob/jobs.go` |
 | `blob.recheck` | The end of a session. | `kernel/blob/jobs.go` |
+| `blob.release` | An hour after a quarantine, then daily while it lasts; the sweep asks again for one whose job was lost. | `kernel/blob/jobs.go` |
 | `blob.remove` | A tombstone, at the end of its undo window. | `kernel/blob/jobs.go` |
 | `blob.sweep` | Each Organization, every `SweepInterval`. | `kernel/blob/jobs.go` |
 | `blob.verify` | The commit of an object with an asserted digest. | `kernel/blob/jobs.go` |

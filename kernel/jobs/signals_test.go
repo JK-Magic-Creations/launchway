@@ -259,19 +259,45 @@ func TestAModuleAsksWhetherTheActorOfItsUnitHoldsAPermission(t *testing.T) {
 	}
 }
 
+// A caller of the tools endpoint is asked about as the holder of the token, and marked, so that the rule for agents still sees it.
+func TestAModulesQuestionForACallerOfTheToolsEndpointIsTheTokensAndMarked(t *testing.T) {
+	w := newSignalWorld(t)
+	var asked []api.AuthzRequest
+	answer := error(nil)
+	kit := askingKit(t, authzAnswering{answer: &answer, asked: &asked}, w.a)
+	who := entry.Actor{Kind: entry.ActorPerson, Ref: uuid.New(), Via: entry.ViaMCP, TokenRef: uuid.New()}
+	if held, err := kit.AuthorizeFor(t.Context(), who, w.a.Organization().Slug(), "things.write"); err != nil || !held || len(asked) != 1 {
+		t.Fatalf("%v %v, asked %d times", held, err, len(asked))
+	}
+	if got := asked[0]; !got.MCP || got.Principal.Via != entry.ViaToken || got.Principal.TokenRef != who.TokenRef || got.Principal.ID != who.Ref {
+		t.Errorf("asked %+v", got)
+	}
+	asked[0].Safety = "decision"
+	if err := api.RefuseAgentDecisions(authzAnswering{answer: &answer, asked: &asked}).AuthorizeIn(t.Context(), nil, asked[0]); !errors.Is(err, api.ErrDenied) {
+		t.Errorf("the rule for agents on a decision: %v", err)
+	}
+}
+
 // The same question is asked for the actor and the Organization a unit had, once it is over: the authorizer is asked the same, and what cannot be
 // asked of a unit cannot be asked so.
 func TestAModuleAsksForTheActorOfAUnitThatIsOver(t *testing.T) {
 	w := newSignalWorld(t)
 	var asked []api.AuthzRequest
+	var inside []uuid.UUID
 	answer := error(nil)
-	kit := askingKit(t, authzAnswering{answer: &answer, asked: &asked}, w.a)
+	kit := askingKit(t, authzAnswering{answer: &answer, asked: &asked, inside: &inside}, w.a)
 	var who entry.Actor
 	var org string
 	if err := w.units.Do(actortest.User(t.Context(), uuid.New(), uuid.New()), w.a, true, func(ctx context.Context, u *work.Unit) error {
 		who, org = u.Actor(), u.Slug()
-		_, err := kit.Authorize(ctx, u, "things.write")
-		return err
+		if _, err := kit.Authorize(ctx, u, "things.write"); err != nil {
+			return err
+		}
+		// Inside the unit it is refused whatever the authorizer would say, so that a module that asks so fails at its first call.
+		if held, err := kit.AuthorizeFor(ctx, who, org, "things.write"); held || !errors.Is(err, module.ErrAuthorize) {
+			t.Errorf("asked for values inside a unit: %v %v", held, err)
+		}
+		return nil
 	}); err != nil {
 		t.Fatal(err)
 	}
@@ -281,10 +307,10 @@ func TestAModuleAsksForTheActorOfAUnitThatIsOver(t *testing.T) {
 	if len(asked) != 2 {
 		t.Fatalf("%d questions, want 2", len(asked))
 	}
-	of, by := asked[0], asked[1]
-	if by.Principal.ID != of.Principal.ID || by.Principal.Kind != of.Principal.Kind || by.Principal.Organization != of.Principal.Organization || by.Organization.ID() != of.Organization.ID() || by.Permission != of.Permission {
-		t.Errorf("the unit asked %+v and the values %+v", of, by)
+	if len(inside) != 1 || inside[0] != w.a.Organization().ID() {
+		t.Errorf("asked inside a unit of %v, want once, for the first question", inside)
 	}
+	wantTheSameQuestion(t, asked[0], asked[1])
 	answer = api.ErrDenied
 	if held, err := kit.AuthorizeFor(t.Context(), who, org, "things.write"); err != nil || held {
 		t.Errorf("a permission that is refused: %v %v", held, err)
@@ -294,9 +320,50 @@ func TestAModuleAsksForTheActorOfAUnitThatIsOver(t *testing.T) {
 	}
 }
 
+// wantTheSameQuestion fails the test unless the values a unit had were asked about as the unit was.
+func wantTheSameQuestion(t *testing.T, of, by api.AuthzRequest) {
+	t.Helper()
+	if by.Principal.ID != of.Principal.ID || by.Principal.Kind != of.Principal.Kind || by.Principal.Organization != of.Principal.Organization || by.Organization.ID() != of.Organization.ID() || by.Permission != of.Permission {
+		t.Errorf("the unit asked %+v and the values %+v", of, by)
+	}
+}
+
+// Through the authorizer the modules are given and the rule for agents, a question inside a unit stays one: it reaches the Authorizer as
+// AuthorizeIn, never as Authorize, which would take a second connection.
+func TestAQuestionInsideAUnitIsNeverAskedOutsideOne(t *testing.T) {
+	w := newSignalWorld(t)
+	late := &module.LateAuthorizer{}
+	if err := late.Set(api.RefuseAgentDecisions(onlyInside{t})); err != nil {
+		t.Fatal(err)
+	}
+	kit := askingKit(t, late, w.a)
+	if err := w.units.Do(actortest.User(t.Context(), uuid.New(), uuid.New()), w.a, true, func(ctx context.Context, u *work.Unit) error {
+		if held, err := kit.Authorize(ctx, u, "things.read"); err != nil || !held {
+			t.Errorf("a permission that is held: %v %v", held, err)
+		}
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// onlyInside is an Authorizer that says yes inside a unit and fails the test when it is asked outside one.
+type onlyInside struct{ t *testing.T }
+
+func (o onlyInside) Authorize(context.Context, api.AuthzRequest) error {
+	o.t.Error("asked outside the unit")
+	return nil
+}
+
+func (onlyInside) AuthorizeIn(_ context.Context, u *work.Unit, _ api.AuthzRequest) error {
+	return u.Err()
+}
+
 type authzAnswering struct {
 	answer *error
 	asked  *[]api.AuthzRequest
+	// inside, when set, is told the Organization of the unit of each question asked inside one.
+	inside *[]uuid.UUID
 }
 
 func (a authzAnswering) Authorize(_ context.Context, req api.AuthzRequest) error {
@@ -304,11 +371,61 @@ func (a authzAnswering) Authorize(_ context.Context, req api.AuthzRequest) error
 	return *a.answer
 }
 
+func (a authzAnswering) AuthorizeIn(ctx context.Context, u *work.Unit, req api.AuthzRequest) error {
+	if a.inside != nil {
+		*a.inside = append(*a.inside, u.Organization())
+	}
+	return a.Authorize(ctx, req)
+}
+
+// askerContract declares the permission of the module asker whose use is a decision.
+const askerContract = `x-launchway-permissions:
+  asker.decide:
+    description: Decides what a test decides.
+    held: organization
+    roles: [owner]
+  asker.read:
+    description: Reads what a test reads.
+    held: organization
+    roles: [owner]
+paths: {}
+`
+
+// A permission that is a decision is asked for as one, inside a unit and after it: a caller driven by an agent is told no though the role holds
+// it, and is told yes of any other permission. A person with the same token is told yes of both.
+func TestAModulesQuestionOfADecisionIsNoForAnAgent(t *testing.T) {
+	w := newSignalWorld(t)
+	answer, asked := error(nil), []api.AuthzRequest{}
+	kit := askingKit(t, api.RefuseAgentDecisions(authzAnswering{answer: &answer, asked: &asked}), w.a)
+	for name, c := range map[string]struct {
+		kind    entry.ActorKind
+		via     string
+		decides bool
+	}{"a person's token": {entry.ActorPerson, entry.ViaToken, true}, "a person's token through the tools": {entry.ActorPerson, entry.ViaMCP, false}, "an agent's token": {entry.ActorAgent, entry.ViaToken, false}} {
+		who := entry.Actor{Kind: c.kind, Ref: uuid.New(), Via: c.via, TokenRef: uuid.New()}
+		for permission, want := range map[string]bool{"asker.decide": c.decides, "asker.read": true} {
+			after, err := kit.AuthorizeFor(t.Context(), who, w.a.Organization().Slug(), permission)
+			if err != nil || after != want {
+				t.Errorf("%s, %s after a unit: %v %v, want %v", name, permission, after, err, want)
+			}
+			if err = w.units.Do(actortest.As(t.Context(), who, uuid.New()), w.a, true, func(ctx context.Context, u *work.Unit) error {
+				inside, ierr := kit.Authorize(ctx, u, permission)
+				if inside != want {
+					t.Errorf("%s, %s inside a unit: %v, want %v", name, permission, inside, want)
+				}
+				return ierr
+			}); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+}
+
 // askingKit starts a module of its own that has the authorizer given and returns its kit.
-func askingKit(t *testing.T, authz api.Authorizer, scope tenancy.Scope) *module.Kit {
+func askingKit(t *testing.T, authz api.UnitAuthorizer, scope tenancy.Scope) *module.Kit {
 	t.Helper()
 	var kit *module.Kit
-	asker := plain{man: module.Manifest{Name: "asker", Explain: "Asks."}, start: func(_ context.Context, k *module.Kit) error { kit = k; return nil }}
+	asker := plain{man: module.Manifest{Name: "asker", Explain: "Asks.", Contract: []byte(askerContract), Decisions: []string{"asker.decide"}, Asks: []string{"asker.decide", "asker.read", "things.read", "things.write"}}, start: func(_ context.Context, k *module.Kit) error { kit = k; return nil }}
 	set, err := module.Load(asker)
 	if err != nil {
 		t.Fatal(err)

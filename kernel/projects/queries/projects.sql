@@ -191,20 +191,51 @@ DELETE FROM kernel.resources WHERE org_id = @org_id AND id = @id AND kind_name =
 -- name: ListResources :many
 -- The resources of a kind in a Project after an id, in the order of their ids: at most row_limit.
 SELECT id, kind_name, project_id, visibility, created_at, updated_at FROM kernel.resources
-WHERE org_id = @org_id AND project_id = @project_id AND kind_name = @kind_name AND id > @after ORDER BY id LIMIT @row_limit;
+WHERE org_id = @org_id AND project_id = @project_id AND kind_name = @kind_name AND id > @after AND hidden_at IS NULL ORDER BY id LIMIT @row_limit;
 
 -- name: ListVisibleResources :many
 -- ListResources for a caller who may not see the private ones. The condition is written out, so the statement can read the index of
 -- the resources that are not private (resources_org_id_project_id_id_idx) and none of the others.
 SELECT id, kind_name, project_id, visibility, created_at, updated_at FROM kernel.resources
-WHERE org_id = @org_id AND project_id = @project_id AND kind_name = @kind_name AND id > @after AND visibility <> 'private' ORDER BY id LIMIT @row_limit;
+WHERE org_id = @org_id AND project_id = @project_id AND kind_name = @kind_name AND id > @after AND hidden_at IS NULL AND visibility <> 'private' ORDER BY id LIMIT @row_limit;
+
+-- name: GetFollows :one
+-- What a resource follows, and whether it goes where that one is moved.
+SELECT follows_id, (follow_stopped_at IS NULL)::bool AS is_following FROM kernel.resources WHERE org_id = @org_id AND id = @id;
+
+-- name: SetFollows :exec
+-- Sets what a resource follows, and whether it goes where that one is moved.
+UPDATE kernel.resources SET follows_id = sqlc.narg(follows_id), follow_stopped_at = CASE WHEN @is_following::bool THEN NULL ELSE @now::timestamptz END
+WHERE org_id = @org_id AND id = @id;
+
+-- name: LeaderProject :one
+-- The Project of the resource another follows, locked against a move for the rest of the transaction.
+SELECT project_id FROM kernel.resources WHERE org_id = @org_id AND id = @id FOR SHARE;
+
+-- name: LockFollowers :many
+-- The resources that go where one resource is moved, locked, in the order of their ids: at most row_limit.
+SELECT id, kind_name, project_id, visibility, created_at, updated_at FROM kernel.resources
+WHERE org_id = @org_id AND follows_id = @follows_id AND follow_stopped_at IS NULL ORDER BY id LIMIT @row_limit FOR UPDATE;
+
+-- name: Unfollow :exec
+-- Lets go of every resource that followed one that is removed: each stays where it is.
+UPDATE kernel.resources SET follows_id = NULL, follow_stopped_at = NULL WHERE org_id = @org_id AND follows_id = @follows_id;
+
+-- name: PlacedResources :many
+-- What the register holds of the ids named: who may read each, and whether it is left out of lists. An id with no place has no row.
+SELECT id, visibility, (hidden_at IS NOT NULL)::bool AS is_hidden FROM kernel.resources WHERE org_id = @org_id AND id = ANY(@ids::uuid[]);
+
+-- name: CarryResource :exec
+-- Who may read a resource and whether it is left out of lists, as its module holds them.
+UPDATE kernel.resources SET visibility = @visibility, hidden_at = CASE WHEN @is_hidden::bool THEN @now::timestamptz END, updated_at = @now::timestamptz
+WHERE org_id = @org_id AND id = @id AND kind_name = @kind_name;
 
 -- name: ListProjectResources :many
 -- The resources of every kind in a Project after a kind and an id, in the order of kind and id: at most row_limit. The index leads with
 -- the Organization, the Project, the kind and the id, so the walk is one range of it. A private resource is left out before the
 -- page is taken unless with_private says the caller may see them, so the size of a page says nothing of the ones left out.
 SELECT id, kind_name, project_id, visibility, created_at, updated_at FROM kernel.resources
-WHERE org_id = @org_id AND project_id = @project_id AND (kind_name, id) > (@after_kind::text, @after_id::uuid) AND (@with_private::bool OR visibility <> 'private') ORDER BY kind_name, id LIMIT @row_limit;
+WHERE org_id = @org_id AND project_id = @project_id AND (kind_name, id) > (@after_kind::text, @after_id::uuid) AND hidden_at IS NULL AND (@with_private::bool OR visibility <> 'private') ORDER BY kind_name, id LIMIT @row_limit;
 
 -- name: LockAncestors :many
 -- The Projects named (a Project and those above it), each locked against a change for the rest of the transaction, with their

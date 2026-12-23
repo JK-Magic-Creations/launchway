@@ -37,7 +37,8 @@ Each server runs `wakeWorkers` (4) wake tasks. Each task repeats `sweepWakes` an
 3. The walk restarts from the start on every `staleRestart`-th sweep (4), and when it returns fewer than 256 rows its cursor resets.
 4. `applyWakes` applies the own and stale Organizations. For each, `applyWakesOf` opens the Organization's transaction and `applyOrgWakes` runs `TakeWakes` for up to `wakeTake` (256) rows `FOR UPDATE SKIP LOCKED`, then `ApplyWake` for each, then `DeleteWakes` for the applied ones only.
 5. `ApplyWake` reads the current Round row `FOR NO KEY UPDATE SKIP LOCKED`. It inserts or updates the row to say the Organization is ready, or `due_at = least(old, new)`, and writes nothing when the row already says so. It returns `applied = false` when a visit holds the row. A wake that was not applied stays and is taken at the next sweep.
-6. `ErrSuspended` from the Organization's transaction calls `parkOrganization`: `ParkOrganization` checks `state = 'suspended'`, upserts the Round row with `is_ready = false` and `due_at = now + Hold` (30 s), and deletes the Organization's wakes, in one statement. An Organization that has resumed keeps its wakes. `ErrGone` does nothing. A scope that is not found or not here is forgotten.
+6. A wake for a ready job that needs something has `needs`. `ApplyNeeds` adds it to the needs of the Round row, and leaves `is_ready` as it is. A server that has something runs one more task, `jobs.needs`: every `needPoll` (200 ms, or a `Poll` when that is less) `ListNeedWakes` reads the wakes that need what it has in every bucket, applies them, and wakes the workers that wait for a poll.
+7. `ErrSuspended` from the Organization's transaction calls `parkOrganization`: `ParkOrganization` checks `state = 'suspended'`, upserts the Round row with `is_ready = false` and `due_at = now + Hold` (30 s), and deletes the Organization's wakes, in one statement. An Organization that has resumed keeps its wakes. `ErrGone` does nothing. A scope that is not found or not here is forgotten.
 
 ### Folds
 
@@ -78,6 +79,8 @@ stateDiagram-v2
 | `StaleWoken` | global, read only | none | `job_wakes_organization_id_due_at_idx` |
 | `TakeWakes` | the Organization's | `FOR UPDATE SKIP LOCKED` on its wake rows | `job_wakes_organization_id_id_idx` |
 | `ApplyWake` | the Organization's | `FOR NO KEY UPDATE SKIP LOCKED` on its Round row | `job_orgs_pkey` |
+| `ListNeedWakes` | global, read only | none | `job_wakes_needs_organization_id_idx` |
+| `ApplyNeeds` | the Organization's | `FOR NO KEY UPDATE SKIP LOCKED` on its Round row | `job_orgs_pkey` |
 | `DeleteWakes` | the Organization's | the rows taken | `job_wakes_pkey` |
 | `ParkOrganization` | global | the Round row and wake rows it writes | `job_orgs_pkey` |
 | `ChangedOrganizations` | global, read only | none | `job_count_changes_bucket_idx` |
@@ -126,6 +129,7 @@ The wake rows of one Organization are not merged when they are written, because 
 | `staleRows` | 256 | Organizations | `wakes.go` |
 | `staleRestart` | 4 | sweeps | `wakes.go` |
 | `wakeBackoff` | 10 | ms | `wakes.go` |
+| `needPoll` | 200 | ms | `needs.go` |
 | `wakeBatch` | 64 | Organizations | `claim.go` |
 | `wakeRows` | 256 | rows | `claim.go` |
 | `wakeTake` | 256 | rows | `claim.go` |

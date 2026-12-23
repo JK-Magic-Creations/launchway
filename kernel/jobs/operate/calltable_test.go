@@ -18,9 +18,11 @@ import (
 // jobsCalls is every query of github.com/jk-magic-creations/launchway-kernel/kernel/jobs/internal/jobsdb.
 func jobsCalls() call.Table[jobsdb.Queries] {
 	return call.Table[jobsdb.Queries]{
-		Names: []string{"ApplyCounts", "ApplyWake", "CancelJob", "CancelScheduled", "CheckFence", "ClaimJobs", "ClearHold", "CompleteJob", "CountRunning", "DatabaseNow", "DeferJob", "DeleteChanges", "DeleteWakes", "DropEmptyCounts", "DropIdleOrganization", "EnsureCounts", "ExpireJob", "ExtendLease", "FailJob", "FindPending", "HoldJob", "InsertJob", "InsertJobs", "InsertWake", "ListExpiredLeases", "ListExpiredLeasesAt", "ListParkedOfKinds", "ListStuck", "LockCountsRow", "LockOrganization", "OldestPending", "OrganizationNeeds", "OrganizationRowExists", "OrganizationStats", "ParkJob", "PromoteScheduled", "PromoteScheduledAt", "ReleaseJob", "RetryJob", "SettleOrganization", "SumChanges", "TakeWakes"},
+		Names: []string{"ApplyCounts", "ApplyNeeds", "ApplyWake", "CancelJob", "CancelScheduled", "CheckFence", "ClaimJobs", "ClearHold", "CompleteJob", "CountRunning", "DatabaseNow", "DeferJob", "DeleteChanges", "DeleteWakes", "DropEmptyCounts", "DropIdleOrganization", "EnsureCounts", "ExpireJob", "ExtendLease", "FailJob", "FindPending", "HoldJob", "InsertJob", "InsertJobs", "InsertWake", "ListExpiredLeases", "ListExpiredLeasesAt", "ListParkedOfKinds", "ListStuck", "LockCountsRow", "LockOrganization", "NeedJob", "OldestPending", "OrganizationNeeds", "OrganizationRowExists", "OrganizationStats", "ParkJob", "PromoteScheduled", "PromoteScheduledAt", "ReleaseJob", "RetryJob", "SettleOrganization", "SumChanges", "TakeWakes"},
 		Calls: []call.Call[jobsdb.Queries]{
 			{Name: "ApplyCounts", Run: runApplyCounts, Unsupported: []string{"jobsdb.ApplyCountsParams"}},
+			{Name: "ApplyNeeds", Run: runApplyNeeds, Unsupported: []string{"jobsdb.ApplyNeedsParams"}},
+			{Name: "NeedJob", Run: runNeedJob, Unsupported: []string{"jobsdb.NeedJobParams"}},
 			{Name: "ApplyWake", Run: runApplyWake, Unsupported: []string{"jobsdb.ApplyWakeParams"}},
 			{Name: "CancelJob", Run: runCancelJob},
 			{Name: "CancelScheduled", Run: runCancelScheduled},
@@ -861,5 +863,27 @@ func runListParkedOfKinds(ctx context.Context, qr *jobsdb.Queries, v call.Values
 	rows, err := qr.ListParkedOfKinds(ctx, a1)
 	out.Err = err
 	call.Each(&out.Returned, rows, call.ID)
+	return out
+}
+
+func runApplyNeeds(ctx context.Context, qr *jobsdb.Queries, v call.Values, tune call.TuneFunc) call.Outcome {
+	var out call.Outcome
+	a1 := jobsdb.ApplyNeedsParams{OrgID: v.OrgID(), Needs: []int32{1}, LookMs: 1000}
+	call.Tune(tune, "ApplyNeeds", &a1)
+	call.ID(&out.Given, a1.OrgID)
+	_, err := qr.ApplyNeeds(ctx, a1)
+	out.Err = err
+	return out
+}
+
+func runNeedJob(ctx context.Context, qr *jobsdb.Queries, v call.Values, tune call.TuneFunc) call.Outcome {
+	var out call.Outcome
+	a1 := jobsdb.NeedJobParams{OrgID: v.OrgID(), ID: v.ID(), Fence: 1, Needs: 1}
+	call.Tune(tune, "NeedJob", &a1)
+	call.ID(&out.Given, a1.OrgID)
+	call.ID(&out.Given, a1.ID)
+	r0, err := qr.NeedJob(ctx, a1)
+	out.Err = err
+	out.Number, out.HasNumber = r0, true
 	return out
 }

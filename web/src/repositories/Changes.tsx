@@ -10,7 +10,7 @@ import { viewAddress } from "./addresses.ts";
 import { hasHidden } from "./code.ts";
 import { type DiffMode, DiffTable } from "./DiffTable.tsx";
 import { Failed } from "./Failed.tsx";
-import { HiddenNote, Name } from "./Name.tsx";
+import { HiddenNote, LineCounts, Name } from "./Name.tsx";
 import type { CodeSource } from "./source.ts";
 import "./diff.css";
 
@@ -33,19 +33,24 @@ type Shared = {
   /** The base of a comparison; left out, the change is the commit's own. */
   readonly base?: string;
   readonly mode: DiffMode;
+  /** Where the patch of a file is read, when not from the commit or the comparison: a pull request has its own. */
+  readonly patchOf?: (path: string, signal: AbortSignal) => Promise<Schemas["GitPatch"]>;
 };
 
-function Patch({ source, head, base, mode, path }: Shared & { readonly path: string }) {
+function Patch({ source, head, base, mode, path, patchOf }: Shared & { readonly path: string }) {
   const read = useRead(
     useCallback(
       async (signal: AbortSignal) => {
+        if (patchOf !== undefined) {
+          return { patch: await patchOf(path, signal) };
+        }
         const of =
           base === undefined
             ? await source.commit(head, signal, path)
             : await source.compare({ base, head, path }, signal);
         return { patch: of.patch };
       },
-      [source, base, head, path],
+      [source, base, head, path, patchOf],
     ),
   );
   if (read.state === "loading") {
@@ -91,8 +96,7 @@ function File({ file, startOpen, ...shared }: Shared & { readonly file: Change; 
             </code>
           </h3>
           <span className="muted">
-            {statusWords[file.status] ?? file.status} ·{" "}
-            {file.binary ? "Binary file" : `+${file.additions} −${file.deletions}`}
+            {statusWords[file.status] ?? file.status} · <LineCounts file={file} />
           </span>
           {file.status === "D" ? null : (
             <Link to={viewAddress(repository, { ref: head, file: file.path })}>

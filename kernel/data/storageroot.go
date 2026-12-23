@@ -473,6 +473,16 @@ func MarkStorageRootInUse(ctx context.Context, pool *Pool, kind, holder string) 
 	})
 }
 
+// StorageRootInUse says whether data of a kind was put on a root, whoever holds it: a server with no root of the kind learns from it that
+// there is data it does not see.
+func StorageRootInUse(ctx context.Context, pool *Pool, kind string) (inUse bool, err error) {
+	err = pool.InTx(ctx, TxOptions{Unbound: true, ReadOnly: true}, func(ctx context.Context, tx DBTX) (err error) {
+		inUse, err = dbq.New(tx).StorageRootInUse(ctx, kind)
+		return err
+	})
+	return inUse, err
+}
+
 // AdoptStorageRoot makes the database and a root agree, as the operator's command says. See StorageRoots.Adopt.
 func AdoptStorageRoot(ctx context.Context, pool *Pool, root StorageRoot, kind, holder string, dir StorageDirection, verified string, rootIsEmpty bool, now time.Time) (StorageAdopted, error) {
 	var done StorageAdopted

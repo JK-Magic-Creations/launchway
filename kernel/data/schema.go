@@ -110,6 +110,20 @@ func MigratedIn(ctx context.Context, tx DBTX, source, name string) (bool, error)
 	return slices.ContainsFunc(rows, func(r applied) bool { return r.Source == source && r.Name == name }), err
 }
 
+// UnfinishedReleaseError is the refusal of a build whose expanding migration follows removing ones that have not run: the release that brought
+// those was rolled out and not finished, or was skipped. CheckSchema gives it with ErrBehind.
+type UnfinishedReleaseError struct {
+	// Migration is the expanding migration that is not applied, and Held the removing ones before it that have not run.
+	Migration string
+	Held      []string
+	Versions  string
+}
+
+func (e *UnfinishedReleaseError) Error() string {
+	return fmt.Sprintf("%s is not applied, and it follows %s, which have not run (%s): the release that brought those must be finished before this build starts. Stop every server of an older build, run `server migrate -removing -older-builds-stopped`, and start this build again",
+		e.Migration, strings.Join(e.Held, " and "), e.Versions)
+}
+
 // judgeSchema compares the files of the build with the ledger; see CheckSchema.
 func judgeSchema(files []Migration, rows []applied) (SchemaState, error) {
 	state := SchemaState{Versions: versions(files, rows)}
@@ -138,16 +152,15 @@ func judgeSchema(files []Migration, rows []applied) (SchemaState, error) {
 	if err != nil {
 		return state, err
 	}
-	held := map[string]bool{}
+	held := map[string][]string{}
 	for _, m := range pending {
 		name := fmt.Sprintf("%s/%04d_%s", m.Source, m.Version, m.Name)
 		switch {
 		case m.Removing():
-			held[m.Source] = true
+			held[m.Source] = append(held[m.Source], name)
 			state.Waiting = append(state.Waiting, name)
-		case held[m.Source]:
-			return state, fmt.Errorf("%w: %s is not applied, and it follows a removing migration that waits for the job after a rollout (%s): run `server migrate -removing`, then `server migrate`",
-				ErrBehind, name, state.versionsOf(m.Source))
+		case len(held[m.Source]) > 0:
+			return state, fmt.Errorf("%w: %w", ErrBehind, &UnfinishedReleaseError{Migration: name, Held: held[m.Source], Versions: state.versionsOf(m.Source)})
 		default:
 			return state, fmt.Errorf("%w: %s is not applied (%s): run `server migrate` before this build", ErrBehind, name, state.versionsOf(m.Source))
 		}

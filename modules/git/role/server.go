@@ -277,7 +277,7 @@ func (s *Server) finish(w *respWriter, c *call, start time.Time) {
 	svc := strings.TrimPrefix(c.req.service, "git-")
 	s.observe.Observe(Observation{Transport: TransportHTTPS, Service: svc, Advertise: c.req.advertise, Outcome: c.outcome,
 		Status: w.status, Duration: s.clock.Since(start), BytesIn: c.in.Load(), BytesOut: c.out.Load(),
-		Organization: c.req.org, Repository: c.req.repo, Caller: c.caller, Verdict: c.verdict, Push: c.push})
+		Organization: c.req.org, Repository: c.req.repo, Caller: c.caller, Verdict: c.verdict, Push: c.push, Client: c.client})
 }
 
 // ConfigureHTTP sets the limits of an http.Server that serves this Server: how long a client may take to send its headers and how
@@ -373,7 +373,9 @@ func (s *Server) refuseTransfer(w http.ResponseWriter, c *call, outcome Outcome,
 // The answers that must not differ. An anonymous caller is given the first for a private repository and for one that does not
 // exist, and for a write to a public one; a signed-in caller is given the second for a repository that is not theirs to see.
 const (
-	msgSignIn      = "Authentication is required to use this repository. Sign in, and check the repository address."
+	msgSignIn = "Authentication is required to use this repository. Sign in, and check the repository address."
+	// msgNotMade is told only to a caller who may read the repository: it is not on this server.
+	msgNotMade     = "This repository is not on the Git server: it is being made, or its making failed. Try again in a moment."
 	msgNotFound    = "Repository not found. Check the address, and that your account may read the repository."
 	msgAccessEnded = "Your access to this repository has ended, so the transfer was stopped."
 )
@@ -400,6 +402,7 @@ func (s *Server) serve(w *respWriter, r *http.Request, c *call) {
 	if !s.authorize(w, r, c) || !s.rateAllowed(w, c, "caller "+c.caller) {
 		return
 	}
+	s.boundAnonymous(c)
 	lease, ok := s.lease(w, c)
 	if !ok {
 		return
@@ -472,6 +475,20 @@ func (s *Server) bindContext(parent context.Context, c *call, total time.Duratio
 		}
 	}
 	return ctx
+}
+
+// boundAnonymous gives a request of a caller with no sign-in the shorter total time.
+func (s *Server) boundAnonymous(c *call) {
+	if c.caller != "" || c.req.advertise || s.limits.AnonymousMaxDuration >= s.limits.MaxDuration {
+		return
+	}
+	whole := c.cancel
+	s.bindContext(c.ctx, c, s.limits.AnonymousMaxDuration)
+	short := c.cancel
+	c.cancel = func() {
+		short()
+		whole()
+	}
 }
 
 // rateAllowed counts a request against the rate of one caller, which is an address before anyone is asked and the caller after.
@@ -586,7 +603,10 @@ func (s *Server) startEnded(ctx context.Context, w http.ResponseWriter, c *call)
 // none in the answer.
 func (s *Server) unservable(w http.ResponseWriter, c *call, err error) {
 	if errors.Is(err, ErrNotFound) {
-		s.refuse(w, c, OutcomeNotFound, http.StatusNotFound, msgNotFound)
+		// The request was authorized against the repository's record, so it is one the platform keeps: the disk does not have it
+		// (yet). A 404 would send the caller to check the name and the permission.
+		w.Header().Set("Retry-After", "5")
+		s.refuse(w, c, OutcomeBusy, http.StatusServiceUnavailable, msgNotMade)
 		return
 	}
 	if errors.Is(err, ErrImportBusy) {
@@ -770,11 +790,13 @@ func (s *Server) answerNotAllowed(w http.ResponseWriter, c *call, d Decision) {
 // takeSlot waits for one of the server's Git processes, within the caller's share, and answers when there is none. The wait ends
 // when the request's time does, and when the repository is deleted.
 func (s *Server) takeSlot(w *respWriter, c *call, l *lease) (func(), bool) {
-	key := c.caller
-	if key == "" {
-		key = "anonymous " + addressKey(c.client)
+	var release func()
+	var err error
+	if c.caller == "" {
+		release, err = s.slots.acquireAnonymous(c.ctx, "anonymous "+addressKey(c.client), s.limits.QueueWait, l.gone())
+	} else {
+		release, err = s.slots.acquire(c.ctx, c.caller, s.limits.QueueWait, l.gone())
 	}
-	release, err := s.slots.acquire(c.ctx, key, s.limits.QueueWait, l.gone())
 	switch {
 	case err == nil:
 		return release, true

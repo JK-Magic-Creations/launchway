@@ -37,6 +37,72 @@ func (p *Units) PlaceIn(ctx context.Context, u *work.Unit, kind string, id, proj
 	return p.s.Place(ctx, k.Tx, k.Scope, u.Module(), kind, id, project, visibility)
 }
 
+// PlaceFollowingIn registers a resource of the module that may follow another, in the unit's transaction (see Service.PlaceFollowing).
+func (p *Units) PlaceFollowingIn(ctx context.Context, u *work.Unit, kind string, id uuid.UUID, at Placement) (Resource, error) {
+	if err := writable(u); err != nil {
+		return Resource{}, err
+	}
+	ctx, k, err := work.KernelOf(ctx, u)
+	if err != nil {
+		return Resource{}, err
+	}
+	return p.s.PlaceFollowing(ctx, k.Tx, k.Scope, u.Module(), kind, id, at)
+}
+
+// FollowIn changes what a resource of the module follows, in the unit's transaction (see Service.Follow).
+func (p *Units) FollowIn(ctx context.Context, u *work.Unit, kind string, id, leader uuid.UUID) error {
+	if err := writable(u); err != nil {
+		return err
+	}
+	ctx, k, err := work.KernelOf(ctx, u)
+	if err != nil {
+		return err
+	}
+	return p.s.Follow(ctx, k.Tx, k.Scope, u.Module(), kind, id, leader)
+}
+
+// ListingsIn is what the register holds of each of the ids that is placed (see Service.Listings).
+func (p *Units) ListingsIn(ctx context.Context, u *work.Unit, ids []uuid.UUID) (map[uuid.UUID]Listing, error) {
+	ctx, k, err := work.KernelOf(ctx, u)
+	if err != nil {
+		return nil, err
+	}
+	return p.s.Listings(ctx, k.Tx, k.Scope, ids)
+}
+
+// AllowsPublicIn says whether the unit's Organization lets its resources be read by anyone.
+func (p *Units) AllowsPublicIn(ctx context.Context, u *work.Unit) (bool, error) {
+	ctx, k, err := work.KernelOf(ctx, u)
+	if err != nil {
+		return false, err
+	}
+	return p.s.AllowsPublic(ctx, k.Tx, k.Scope)
+}
+
+// CarryIn sets what the module holds of a resource of its own in the register (see Service.Carry).
+func (p *Units) CarryIn(ctx context.Context, u *work.Unit, kind string, id uuid.UUID, is Listing) error {
+	if err := writable(u); err != nil {
+		return err
+	}
+	ctx, k, err := work.KernelOf(ctx, u)
+	if err != nil {
+		return err
+	}
+	return p.s.Carry(ctx, k.Tx, k.Scope, u.Module(), kind, id, is)
+}
+
+// CarryPublicIn is the upgrade's decision whether the Organization allows public resources (see Service.CarryPublic).
+func (p *Units) CarryPublicIn(ctx context.Context, u *work.Unit, public int64) error {
+	if err := writable(u); err != nil {
+		return err
+	}
+	ctx, k, err := work.KernelOf(ctx, u)
+	if err != nil {
+		return err
+	}
+	return p.s.CarryPublic(ctx, k.Tx, k.Scope, public)
+}
+
 // MoveIn moves a resource of the module to another Project, in the unit's transaction (see Service.MoveResource).
 func (p *Units) MoveIn(ctx context.Context, u *work.Unit, kind string, id, project uuid.UUID) (Resource, error) {
 	if err := writable(u); err != nil {

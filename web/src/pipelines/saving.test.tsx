@@ -5,7 +5,7 @@ import { ApiError } from "../api/http.ts";
 import { fakeServer, problem, type Reply } from "../api/testing.server.ts";
 import { Params } from "../app/router.ts";
 import { warnBeforeLeaving } from "../kit/Link.tsx";
-import { asMember } from "../pages/testing.member.ts";
+import { asMember, memberMe } from "../pages/testing.member.ts";
 import { ServerPipeline } from "./ServerPipeline.tsx";
 import { commitWords, isConflict, serverSaving } from "./saving.ts";
 
@@ -164,6 +164,29 @@ describe("after a save", () => {
     const box = (await screen.findByLabelText("The file", {}, { timeout: 3000 })) as HTMLTextAreaElement;
     expect(box.value).toContain("make build");
     expect(sent.filter((r) => r.route.includes("/blob?")).length).toBeGreaterThan(2);
+  });
+
+  it("makes saving the main action while there are changes, and the start a plain one", async () => {
+    await open({ [`GET ${org}/pipelines/payments`]: ok(pipeline({ can: { run: true } })) });
+    const start = await screen.findByRole("button", { name: "Start a run at main" }, { timeout: 3000 });
+    expect(start.className).toContain("primary");
+    const box = (await screen.findByLabelText("The file", {}, { timeout: 3000 })) as HTMLTextAreaElement;
+    fireEvent.change(box, { target: { value: box.value.replace("make build", "make all") } });
+    expect(start.className).toContain("secondary");
+    await press("Discard");
+    expect(start.className).toContain("primary");
+  });
+
+  it("offers a Viewer no way to save", async () => {
+    await open({
+      "GET /v1/access/member/me": ok({ ...memberMe, role: "viewer" }),
+      [`GET ${repo}/blob?ref=v1&path=.launchway%2Fpipeline.yaml`]: blob,
+    });
+    const box = (await screen.findByLabelText("The file", {}, { timeout: 3000 })) as HTMLTextAreaElement;
+    expect(box.readOnly).toBe(true);
+    // Even a change that reached the box some other way is offered no save.
+    fireEvent.change(box, { target: { value: box.value.replace("make build", "make all") } });
+    expect(screen.queryByRole("button", { name: "Save…" })).toBeNull();
   });
 
   it("does not save to a tag", async () => {

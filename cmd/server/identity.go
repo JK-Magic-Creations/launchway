@@ -57,13 +57,15 @@ type identityParts struct {
 	repositories access.RepositoryDirectory
 	// providerOptions are wiring.providerOptions.
 	providerOptions []httpclient.Option
+	// memoryOff is wiring.memoryOff.
+	memoryOff bool
 }
 
 // identity is the identity part of the cell: the operators and the people, their passkeys and sessions, and the members.
 func identity(log *slog.Logger, clk clock.Clock, a serveArgs, cell *admin.Cell, keys *crypt.Service, pacer wait.Pacer, ip identityParts) (*access.Service, error) {
 	svc, err := access.New(access.Config{
-		Door: directory.New(cell), Keys: keys, Origin: a.origin, Cell: a.cell, Clock: clk, Pacer: pacer, Logger: log,
-		Recorder: ip.rec, Organizations: ip.orgs, OrganizationByID: cell.GetByID, Migrated: cell.Migrated, Permissions: ip.permissions, PrivateProviders: a.providers, ProviderOptions: ip.providerOptions, NoticeKinds: orgs.NoticeKinds(), Queue: ip.queue, Objects: ip.objects, Waiters: ip.waiters, Jobs: ip.jobs, RoleEntries: ip.roleEntries, Repositories: ip.repositories,
+		Door: directory.New(cell), Keys: keys, Origin: a.origin, Cell: a.cell, Clock: clk, Pacer: pacer, Logger: log, ReadPlaces: a.readPlaces(),
+		Recorder: ip.rec, Organizations: ip.orgs, OrganizationByID: cell.GetByID, Migrated: cell.Migrated, Permissions: ip.permissions, PrivateProviders: a.providers, ProviderOptions: ip.providerOptions, NoticeKinds: orgs.NoticeKinds(), Queue: ip.queue, Objects: ip.objects, Waiters: ip.waiters, Jobs: ip.jobs, RoleEntries: ip.roleEntries, Repositories: ip.repositories, MemoryOff: ip.memoryOff,
 	})
 	if err != nil {
 		return nil, fmt.Errorf("the identity part (is -public-origin https://host?): %w", err)

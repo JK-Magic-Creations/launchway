@@ -44,7 +44,7 @@ type flightServer struct {
 
 // The caller "reader" holds pipelines.read only; any other token of callers holds what the contract's roles give, here with the right to run.
 var flightRoles = roles{byCaller: map[uuid.UUID][]string{
-	person:     {"pipelines.read", "pipelines.create", "pipelines.admin", "pipelines.run"},
+	person:     {"pipelines.read", "pipelines.create", "pipelines.admin", "pipelines.credentials", "pipelines.run"},
 	maintainer: {"pipelines.read"},
 }}
 
@@ -53,11 +53,11 @@ func newFlightServer(t *testing.T) *flightServer { return newFlightServerWith(t,
 // newFlightServerWith is newFlightServer with the module as given: one with a store of bytes of its own, say.
 func newFlightServerWith(t *testing.T, mod pipelines.Module) *flightServer {
 	t.Helper()
-	return newFlightServerOn(t, mod, wall.Pool{}, func(tenancy.Scope) api.Authorizer { return flightRoles })
+	return newFlightServerOn(t, mod, wall.Pool{}, func(tenancy.Scope) api.UnitAuthorizer { return flightRoles })
 }
 
 // newFlightServerOn is newFlightServerWith with the pool of connections and the Authorizer as given.
-func newFlightServerOn(t *testing.T, mod pipelines.Module, size wall.Pool, authorizer func(tenancy.Scope) api.Authorizer) *flightServer {
+func newFlightServerOn(t *testing.T, mod pipelines.Module, size wall.Pool, authorizer func(tenancy.Scope) api.UnitAuthorizer) *flightServer {
 	t.Helper()
 	set, err := module.Load(mod, gitStub{}, identityStub{})
 	if err != nil {
@@ -77,6 +77,9 @@ func newFlightServerOn(t *testing.T, mod pipelines.Module, size wall.Pool, autho
 	deps.Stations = fix.Units()
 	authz := authorizer(scope)
 	deps.Authorizer, deps.Organizations = authz, api.CellOrganizations(cell) // the module asks what the door would answer
+	if err = moduletest.Register(set, &deps); err != nil {
+		t.Fatal(err)
+	}
 	started, err := set.Start(t.Context(), deps)
 	if err != nil {
 		t.Fatal(err)

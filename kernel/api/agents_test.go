@@ -10,6 +10,7 @@ import (
 	"github.com/jk-magic-creations/launchway-kernel/kernel/api"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/api/contract"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/records/entry"
+	"github.com/jk-magic-creations/launchway-kernel/kernel/work"
 )
 
 // agentContract is a module with one operation of each kind of safety that changes something.
@@ -38,7 +39,7 @@ paths:
       x-launchway-records: []
       x-launchway-records-reason: "a fixture of the tests of agents that writes no entry"
       x-launchway-permission: agentry.use
-      x-launchway-error-codes: [not_found]
+      x-launchway-error-codes: [not_found, unprocessable]
       parameters:
         - $ref: "#/components/parameters/CSRFWithSession"
         - $ref: "#/components/parameters/Organization"
@@ -60,6 +61,8 @@ paths:
                 id: 0192f6c2-7c4a-7b1e-9d1a-3f8f0e2a4b10
         "404":
           $ref: "#/components/responses/NotFound"
+        "422":
+          $ref: "#/components/responses/Unprocessable"
   /v1/organizations/{organization}/agentry/purge:
     delete:
       operationId: agentryPurge
@@ -134,7 +137,7 @@ components:
           description: The id of the Organization.
 `
 
-type agentModule struct{}
+type agentModule struct{ refuse error }
 
 func (agentModule) Name() string { return "agentry" }
 
@@ -142,8 +145,11 @@ func (agentModule) Contract() contract.Fragment {
 	return contract.Fragment{Name: "agentry", Data: []byte(agentContract)}
 }
 
-func (agentModule) Register(r *api.Registry) error {
+func (m agentModule) Register(r *api.Registry) error {
 	answer := func(_ context.Context, call *api.PartCall, _ api.None) (peeked, error) {
+		if m.refuse != nil {
+			return peeked{}, m.refuse
+		}
 		return peeked{ID: call.Scope.Organization().ID().String()}, nil
 	}
 	if err := api.HandlePart(r, "agentryDecide", answer); err != nil {
@@ -241,6 +247,10 @@ type allowAny struct{}
 
 func (allowAny) Authorize(context.Context, api.AuthzRequest) error { return nil }
 
+func (a allowAny) AuthorizeIn(ctx context.Context, _ *work.Unit, req api.AuthzRequest) error {
+	return a.Authorize(ctx, req)
+}
+
 // The rule fails closed: an agent, and any caller that came in through the agents' endpoint, is let do only what is read, a change or
 // a destructive call; a safety that is missing or that nobody knows is refused like a decision. A person over the plain API is not
 // held to it.
@@ -251,7 +261,7 @@ func TestTheAgentRuleFailsClosed(t *testing.T) {
 	person := api.Principal{ID: pid("alice"), Kind: entry.ActorPerson, Via: entry.ViaToken}
 	for _, safety := range []string{"read", "change", "destructive"} {
 		for name, p := range map[string]api.Principal{"an agent": agent, "a person through the endpoint": viaMCP} {
-			if err := rule.Authorize(t.Context(), api.AuthzRequest{Principal: p, Safety: safety}); err != nil {
+			if err := errors.Join(rule.Authorize(t.Context(), api.AuthzRequest{Principal: p, Safety: safety}), rule.AuthorizeIn(t.Context(), nil, api.AuthzRequest{Principal: p, Safety: safety})); err != nil {
 				t.Errorf("%s asking for %s: %v", name, safety, err)
 			}
 		}
@@ -260,6 +270,9 @@ func TestTheAgentRuleFailsClosed(t *testing.T) {
 		for name, p := range map[string]api.Principal{"an agent": agent, "a person through the endpoint": viaMCP} {
 			if err := rule.Authorize(t.Context(), api.AuthzRequest{Principal: p, Safety: safety}); !errors.Is(err, api.ErrDenied) {
 				t.Errorf("%s asking for the safety %q: %v", name, safety, err)
+			}
+			if err := rule.AuthorizeIn(t.Context(), nil, api.AuthzRequest{Principal: p, Safety: safety}); !errors.Is(err, api.ErrDenied) {
+				t.Errorf("%s asking for the safety %q inside a unit: %v", name, safety, err)
 			}
 		}
 		if err := rule.Authorize(t.Context(), api.AuthzRequest{Principal: person, Safety: safety}); err != nil {

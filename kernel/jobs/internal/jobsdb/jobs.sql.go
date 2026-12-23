@@ -45,6 +45,45 @@ func (q *Queries) ApplyCounts(ctx context.Context, arg ApplyCountsParams) error 
 	return err
 }
 
+const applyNeeds = `-- name: ApplyNeeds :one
+WITH cur AS (
+    SELECT is_full, needs FROM kernel.job_orgs WHERE organization_id = $1::uuid FOR NO KEY UPDATE SKIP LOCKED
+), up AS (
+    INSERT INTO kernel.job_orgs (organization_id, is_ready, is_full, needs, due_at)
+    SELECT $1::uuid, false, false, $2::int4[], coalesce($3::timestamptz, now()) + interval '1 millisecond' * $4::bigint
+    WHERE (EXISTS (SELECT 1 FROM cur) OR NOT EXISTS (SELECT 1 FROM kernel.job_orgs p WHERE p.organization_id = $1::uuid))
+      AND NOT EXISTS (SELECT 1 FROM cur WHERE cur.is_full OR cur.needs @> $2::int4[])
+    ON CONFLICT (organization_id) DO UPDATE SET
+        needs = ARRAY(SELECT DISTINCT n.need FROM unnest(coalesce(job_orgs.needs, '{}') || excluded.needs) AS n (need) ORDER BY n.need),
+        due_at = least(job_orgs.due_at, excluded.due_at)
+    WHERE NOT job_orgs.is_full
+    RETURNING 1
+)
+SELECT (EXISTS (SELECT 1 FROM cur) OR NOT EXISTS (SELECT 1 FROM kernel.job_orgs p WHERE p.organization_id = $1::uuid))::bool AS applied
+`
+
+type ApplyNeedsParams struct {
+	OrgID  uuid.UUID
+	Needs  []int32
+	Now    *time.Time
+	LookMs int64
+}
+
+// What the wakes of ready jobs that not every server can run say, written into the Organization's row of the round: the servers that have
+// what the jobs need visit the Organization for them, and the others do not. An Organization at its limit is left as it is: the job that
+// ends wakes it. A server of an older build looks when the row is due, after the given wait. It says whether it could, as ApplyWake does.
+func (q *Queries) ApplyNeeds(ctx context.Context, arg ApplyNeedsParams) (bool, error) {
+	row := q.db.QueryRow(ctx, applyNeeds,
+		arg.OrgID,
+		arg.Needs,
+		arg.Now,
+		arg.LookMs,
+	)
+	var applied bool
+	err := row.Scan(&applied)
+	return applied, err
+}
+
 const applyWake = `-- name: ApplyWake :one
 WITH cur AS (
     SELECT is_ready, is_full, due_at FROM kernel.job_orgs WHERE organization_id = $1::uuid FOR NO KEY UPDATE SKIP LOCKED
@@ -158,13 +197,27 @@ UPDATE kernel.jobs SET
     leased_by = $3::text,
     updated_at = coalesce($1::timestamptz, now())
 WHERE kernel.jobs.org_id = $4 AND kernel.jobs.id = ANY (ARRAY(
-    SELECT c.id FROM kernel.jobs c
-    WHERE c.org_id = $4 AND c.state = 'pending'
+    SELECT c.id FROM (
+        SELECT a.id, a.priority, a.run_at FROM (
+            SELECT j.id, j.priority, j.run_at FROM kernel.jobs j
+            WHERE j.org_id = $4 AND j.state = 'pending' AND j.needs IS NULL
+            ORDER BY j.priority DESC, j.run_at, j.id
+            LIMIT $5::int
+            FOR UPDATE SKIP LOCKED
+        ) a
+        UNION ALL
+        SELECT s.id, s.priority, s.run_at FROM unnest($6::int4[]) AS h (need), LATERAL (
+            SELECT j.id, j.priority, j.run_at FROM kernel.jobs j
+            WHERE j.org_id = $4 AND j.state = 'pending' AND j.needs IS NOT NULL AND j.needs = h.need
+            ORDER BY j.priority DESC, j.run_at, j.id
+            LIMIT $5::int
+            FOR UPDATE SKIP LOCKED
+        ) s
+    ) c
     ORDER BY c.priority DESC, c.run_at, c.id
     LIMIT $5::int
-    FOR UPDATE SKIP LOCKED
 ))
-RETURNING id, topic, payload_version, payload_sealed, attempts, releases, max_attempts, timeout_ms, fence, lease_expires_at, run_at, dedup_key, priority, holds,
+RETURNING id, topic, payload_version, kernel.jobs.payload_sealed, attempts, releases, max_attempts, timeout_ms, fence, lease_expires_at, run_at, dedup_key, priority, holds,
           (extract(epoch FROM (coalesce($1::timestamptz, now()) - run_at)) * 1000)::bigint AS waited_ms
 `
 
@@ -174,6 +227,7 @@ type ClaimJobsParams struct {
 	LeasedBy string
 	OrgID    uuid.UUID
 	Batch    int32
+	Has      []int32
 }
 
 type ClaimJobsRow struct {
@@ -194,8 +248,10 @@ type ClaimJobsRow struct {
 	WaitedMs       int64
 }
 
-// The next jobs of the Organization, up to the number asked: the highest priority, then the oldest, from the first entries of one
-// index. The lease ends after the given time and the fence grows. A job a handler, a cancel or another claim holds is skipped.
+// The next jobs of the Organization this server can run, up to the number asked: the highest priority, then the oldest. They are the first
+// entries of the index of the jobs any server can run, and for each thing the server has (has) the first entries of the index of the jobs
+// that need it, so the jobs it cannot run are not read, however many wait. The lease ends after the given time and the fence grows. A job a
+// handler, a cancel or another claim holds is skipped.
 func (q *Queries) ClaimJobs(ctx context.Context, arg ClaimJobsParams) ([]ClaimJobsRow, error) {
 	rows, err := q.db.Query(ctx, claimJobs,
 		arg.Now,
@@ -203,6 +259,7 @@ func (q *Queries) ClaimJobs(ctx context.Context, arg ClaimJobsParams) ([]ClaimJo
 		arg.LeasedBy,
 		arg.OrgID,
 		arg.Batch,
+		arg.Has,
 	)
 	if err != nil {
 		return nil, err
@@ -599,13 +656,13 @@ func (q *Queries) HoldJob(ctx context.Context, arg HoldJobParams) (int64, error)
 
 const insertJob = `-- name: InsertJob :one
 WITH r AS (
-    SELECT coalesce($10::timestamptz, $11::timestamptz, now()) + interval '1 millisecond' * $12::bigint AS run_at,
-           coalesce($11::timestamptz, now()) AS now
+    SELECT coalesce($11::timestamptz, $12::timestamptz, now()) + interval '1 millisecond' * $13::bigint AS run_at,
+           coalesce($12::timestamptz, now()) AS now
 )
-INSERT INTO kernel.jobs (org_id, id, topic, payload_version, payload_sealed, state, priority, run_at, dedup_key, max_attempts, timeout_ms, created_at, updated_at)
+INSERT INTO kernel.jobs (org_id, id, topic, payload_version, payload_sealed, state, priority, run_at, dedup_key, max_attempts, timeout_ms, needs, created_at, updated_at)
 VALUES ($1, $2, $3, $4, $5,
         (SELECT CASE WHEN r.run_at <= r.now THEN 'pending' ELSE 'scheduled' END FROM r),
-        $6, (SELECT r.run_at FROM r), $7, $8, $9, (SELECT r.now FROM r), (SELECT r.now FROM r))
+        $6, (SELECT r.run_at FROM r), $7, $8, $9, nullif($10::int4, 0), (SELECT r.now FROM r), (SELECT r.now FROM r))
 ON CONFLICT (org_id, topic, dedup_key) WHERE dedup_key IS NOT NULL AND state IN ('scheduled', 'pending') DO NOTHING
 RETURNING id, state, run_at
 `
@@ -620,6 +677,7 @@ type InsertJobParams struct {
 	DedupKey       *string
 	MaxAttempts    int32
 	TimeoutMs      int64
+	Needs          int32
 	RunAt          *time.Time
 	Now            *time.Time
 	DelayMs        int64
@@ -644,6 +702,7 @@ func (q *Queries) InsertJob(ctx context.Context, arg InsertJobParams) (InsertJob
 		arg.DedupKey,
 		arg.MaxAttempts,
 		arg.TimeoutMs,
+		arg.Needs,
 		arg.RunAt,
 		arg.Now,
 		arg.DelayMs,
@@ -655,13 +714,13 @@ func (q *Queries) InsertJob(ctx context.Context, arg InsertJobParams) (InsertJob
 
 const insertJobs = `-- name: InsertJobs :execrows
 WITH r AS (
-    SELECT coalesce($9::timestamptz, $10::timestamptz, now()) + interval '1 millisecond' * $11::bigint AS run_at,
-           coalesce($10::timestamptz, now()) AS now
+    SELECT coalesce($10::timestamptz, $11::timestamptz, now()) + interval '1 millisecond' * $12::bigint AS run_at,
+           coalesce($11::timestamptz, now()) AS now
 )
-INSERT INTO kernel.jobs (org_id, id, topic, payload_version, payload_sealed, state, priority, run_at, max_attempts, timeout_ms, created_at, updated_at)
+INSERT INTO kernel.jobs (org_id, id, topic, payload_version, payload_sealed, state, priority, run_at, max_attempts, timeout_ms, needs, created_at, updated_at)
 SELECT $1::uuid, unnest($2::uuid[]), $3::text, $4::int4, unnest($5::bytea[]),
        CASE WHEN r.run_at <= r.now THEN 'pending' ELSE 'scheduled' END,
-       $6::int4, r.run_at, $7::int4, $8::bigint, r.now, r.now
+       $6::int4, r.run_at, $7::int4, $8::bigint, nullif($9::int4, 0), r.now, r.now
 FROM r
 `
 
@@ -674,6 +733,7 @@ type InsertJobsParams struct {
 	Priority       int32
 	MaxAttempts    int32
 	TimeoutMs      int64
+	Needs          int32
 	RunAt          *time.Time
 	Now            *time.Time
 	DelayMs        int64
@@ -690,6 +750,7 @@ func (q *Queries) InsertJobs(ctx context.Context, arg InsertJobsParams) (int64, 
 		arg.Priority,
 		arg.MaxAttempts,
 		arg.TimeoutMs,
+		arg.Needs,
 		arg.RunAt,
 		arg.Now,
 		arg.DelayMs,
@@ -701,10 +762,10 @@ func (q *Queries) InsertJobs(ctx context.Context, arg InsertJobsParams) (int64, 
 }
 
 const insertWake = `-- name: InsertWake :exec
-INSERT INTO kernel.job_wakes (id, organization_id, is_ready, is_full_clear, due_at)
-VALUES ($1::uuid, $2::uuid, $3::bool, $4::bool,
-        CASE WHEN $3::bool THEN coalesce($5::timestamptz, now())
-             ELSE coalesce($6::timestamptz, $5::timestamptz, now()) + interval '1 millisecond' * $7::bigint END)
+INSERT INTO kernel.job_wakes (id, organization_id, is_ready, is_full_clear, needs, due_at)
+VALUES ($1::uuid, $2::uuid, $3::bool, $4::bool, nullif($5::int4, 0),
+        CASE WHEN $3::bool THEN coalesce($6::timestamptz, now())
+             ELSE coalesce($7::timestamptz, $6::timestamptz, now()) + interval '1 millisecond' * $8::bigint END)
 `
 
 type InsertWakeParams struct {
@@ -712,6 +773,7 @@ type InsertWakeParams struct {
 	OrgID   uuid.UUID
 	Ready   bool
 	Clears  bool
+	Needs   int32
 	Now     *time.Time
 	RunAt   *time.Time
 	DelayMs int64
@@ -719,13 +781,14 @@ type InsertWakeParams struct {
 
 // Says the Organization has work or that a job of one at its limit ended. It only adds a row: it takes no lock on the Organization's
 // row of the round or on any row another transaction holds, so nothing a request does can stand in the way of a claim. A ready job
-// is due now; a later one is due at its time.
+// is due now; a later one is due at its time. needs, unless it is zero, says that only the servers that have it can run the ready job.
 func (q *Queries) InsertWake(ctx context.Context, arg InsertWakeParams) error {
 	_, err := q.db.Exec(ctx, insertWake,
 		arg.ID,
 		arg.OrgID,
 		arg.Ready,
 		arg.Clears,
+		arg.Needs,
 		arg.Now,
 		arg.RunAt,
 		arg.DelayMs,
@@ -972,9 +1035,46 @@ func (q *Queries) LockOrganization(ctx context.Context, orgID uuid.UUID) (int32,
 	return weight, err
 }
 
+const needJob = `-- name: NeedJob :execrows
+UPDATE kernel.jobs SET state = 'pending', needs = nullif($1::int4, 0), attempts = greatest(attempts - 1, 0), lease_expires_at = NULL, leased_by = NULL,
+    dedup_key = CASE WHEN dedup_key IS NOT NULL AND EXISTS (
+        SELECT 1 FROM kernel.jobs w WHERE w.org_id = kernel.jobs.org_id AND w.topic = kernel.jobs.topic AND w.dedup_key = kernel.jobs.dedup_key
+          AND w.state IN ('scheduled', 'pending') AND w.id <> kernel.jobs.id) THEN NULL ELSE dedup_key END,
+    updated_at = coalesce($2::timestamptz, now())
+WHERE kernel.jobs.org_id = $3 AND kernel.jobs.id = $4 AND kernel.jobs.fence = $5 AND kernel.jobs.state = 'running'
+`
+
+type NeedJobParams struct {
+	Needs int32
+	Now   *time.Time
+	OrgID uuid.UUID
+	ID    uuid.UUID
+	Fence int64
+}
+
+// A job that goes back to waiting gives up its deduplication key when another job of its Organization, kind and key already waits: the index
+// of waiting keys admits one, and a job that kept its key would break it (and, in a visit, stop the Organization's queue).
+// A claimed job that needs what this server does not have, and that did not say so (a server of an older build made it), says it from now
+// on and is ready for a server that has it: the attempt it began does not count, nor does it count as handed back.
+func (q *Queries) NeedJob(ctx context.Context, arg NeedJobParams) (int64, error) {
+	result, err := q.db.Exec(ctx, needJob,
+		arg.Needs,
+		arg.Now,
+		arg.OrgID,
+		arg.ID,
+		arg.Fence,
+	)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
 const oldestPending = `-- name: OldestPending :one
 SELECT coalesce(min(run_at), 'epoch'::timestamptz)::timestamptz AS oldest, (count(*) > 0)::bool AS found FROM (
-    SELECT run_at FROM kernel.jobs WHERE org_id = $1 AND state = 'pending'
+    SELECT a.run_at FROM kernel.jobs a WHERE a.org_id = $1 AND a.state = 'pending' AND a.needs IS NULL
+    UNION ALL
+    SELECT b.run_at FROM kernel.jobs b WHERE b.org_id = $1 AND b.state = 'pending' AND b.needs IS NOT NULL
 ) AS ready
 `
 
@@ -983,7 +1083,7 @@ type OldestPendingRow struct {
 	Found  bool
 }
 
-// When the Organization's oldest ready job was due, and whether it has one: one pass over the ready entries of the claim's index (the
+// When the Organization's oldest ready job was due, and whether it has one: one pass over the ready entries of the claim's two indexes (the
 // ready jobs have no index of their own by time, which would tempt the planner to sort all of them for every claim); asked only
 // when the job that was the oldest has left, by a fold, not by a claim.
 func (q *Queries) OldestPending(ctx context.Context, orgID uuid.UUID) (OldestPendingRow, error) {
@@ -994,24 +1094,39 @@ func (q *Queries) OldestPending(ctx context.Context, orgID uuid.UUID) (OldestPen
 }
 
 const organizationNeeds = `-- name: OrganizationNeeds :one
+WITH RECURSIVE found AS (
+    (SELECT f.needs AS need FROM kernel.jobs f WHERE f.org_id = $1 AND f.state = 'pending' AND f.needs IS NOT NULL ORDER BY f.needs LIMIT 1)
+    UNION ALL
+    SELECT (SELECT g.needs FROM kernel.jobs g WHERE g.org_id = $1 AND g.state = 'pending' AND g.needs IS NOT NULL AND g.needs > found.need
+            ORDER BY g.needs LIMIT 1)
+    FROM found WHERE found.need IS NOT NULL
+)
 SELECT
-    EXISTS (SELECT 1 FROM kernel.jobs p WHERE p.org_id = $1 AND p.state = 'pending') AS has_pending,
+    EXISTS (SELECT 1 FROM kernel.jobs p WHERE p.org_id = $1 AND p.state = 'pending' AND p.needs IS NULL) AS has_pending,
+    ARRAY(SELECT n.need FROM found n WHERE n.need IS NOT NULL ORDER BY n.need)::int4[] AS needs,
     coalesce((SELECT (extract(epoch FROM min(q.run_at)) * 1000)::bigint FROM kernel.jobs q WHERE q.org_id = $1 AND q.state = 'scheduled'), 0)::bigint AS next_run_ms,
     coalesce((SELECT (extract(epoch FROM min(l.lease_expires_at)) * 1000)::bigint FROM kernel.jobs l WHERE l.org_id = $1 AND l.state = 'running'), 0)::bigint AS next_lease_ms
 `
 
 type OrganizationNeedsRow struct {
 	HasPending  bool
+	Needs       []int32
 	NextRunMs   int64
 	NextLeaseMs int64
 }
 
-// What the Organization has to do, from three probes of its own indexes: a pending job, the time the next scheduled job comes
-// due, the time the next lease ends (in milliseconds since the epoch, zero for none).
+// What the Organization has to do, from probes of its own indexes: a pending job any server can run, what the pending jobs need that not
+// every server has (one probe for each such thing, and one more), the time the next scheduled job comes due, the time the next lease ends
+// (in milliseconds since the epoch, zero for none).
 func (q *Queries) OrganizationNeeds(ctx context.Context, orgID uuid.UUID) (OrganizationNeedsRow, error) {
 	row := q.db.QueryRow(ctx, organizationNeeds, orgID)
 	var i OrganizationNeedsRow
-	err := row.Scan(&i.HasPending, &i.NextRunMs, &i.NextLeaseMs)
+	err := row.Scan(
+		&i.HasPending,
+		&i.Needs,
+		&i.NextRunMs,
+		&i.NextLeaseMs,
+	)
 	return i, err
 }
 
@@ -1211,53 +1326,56 @@ func (q *Queries) RetryJob(ctx context.Context, arg RetryJobParams) (int64, erro
 }
 
 const settleOrganization = `-- name: SettleOrganization :execrows
-UPDATE kernel.job_orgs o SET
-    is_ready = $1::bool AND $2::int < $3::int,
-    is_full = $1::bool AND $2::int >= $3::int,
-    due_at = CASE
-        WHEN $1::bool AND $2::int < $3::int THEN coalesce($4::timestamptz, now())
-        ELSE least($5::timestamptz, $6::timestamptz,
-                   CASE WHEN $1::bool THEN coalesce($4::timestamptz, now()) + interval '1 millisecond' * $7::bigint END)
-    END,
-    weight = $8::int4
-WHERE o.organization_id = $9
-  AND (o.is_ready IS DISTINCT FROM ($1::bool AND $2::int < $3::int)
-    OR o.is_full IS DISTINCT FROM ($1::bool AND $2::int >= $3::int)
-    OR o.weight IS DISTINCT FROM $8::int4
-    OR (NOT ($1::bool AND $2::int < $3::int) AND o.due_at IS DISTINCT FROM CASE
-        WHEN $1::bool AND $2::int < $3::int THEN coalesce($4::timestamptz, now())
-        ELSE least($5::timestamptz, $6::timestamptz,
-                   CASE WHEN $1::bool THEN coalesce($4::timestamptz, now()) + interval '1 millisecond' * $7::bigint END)
-    END))
+UPDATE kernel.job_orgs o SET is_ready = $1::bool, is_full = $2::bool, needs = $3::int4[], due_at = v.due_at, weight = $4::int4
+FROM (
+    SELECT c.organization_id, CASE
+        WHEN $1::bool THEN coalesce($6::timestamptz, now())
+        ELSE least($7::timestamptz, $8::timestamptz,
+                   CASE WHEN $2::bool THEN coalesce($6::timestamptz, now()) + interval '1 millisecond' * $9::bigint END,
+                   CASE WHEN $3::int4[] IS NULL THEN NULL
+                        WHEN NOT c.is_ready AND c.due_at > coalesce($6::timestamptz, now())
+                         AND c.due_at <= coalesce($6::timestamptz, now()) + interval '1 millisecond' * $10::bigint THEN c.due_at
+                        ELSE coalesce($6::timestamptz, now()) + interval '1 millisecond' * $10::bigint END)
+    END AS due_at
+    FROM kernel.job_orgs c WHERE c.organization_id = $5
+) v
+WHERE o.organization_id = $5 AND v.organization_id = o.organization_id
+  AND (o.is_ready IS DISTINCT FROM $1::bool OR o.is_full IS DISTINCT FROM $2::bool OR o.needs IS DISTINCT FROM $3::int4[]
+    OR o.weight IS DISTINCT FROM $4::int4 OR (NOT $1::bool AND o.due_at IS DISTINCT FROM v.due_at))
 `
 
 type SettleOrganizationParams struct {
-	HasPending bool
-	Running    int32
-	RunLimit   int32
-	Now        *time.Time
-	NextRun    *time.Time
-	NextLease  *time.Time
-	RecheckMs  int64
-	Weight     int32
-	OrgID      uuid.UUID
+	IsReady   bool
+	IsFull    bool
+	Needs     []int32
+	Weight    int32
+	OrgID     uuid.UUID
+	Now       *time.Time
+	NextRun   *time.Time
+	NextLease *time.Time
+	RecheckMs int64
+	LookMs    int64
 }
 
-// After a claim, the Organization's row says what it needs next. It is in the round when a job is pending and a slot is free;
-// at its limit it is looked at again when something ends (a completion wakes it) or after the given delay; otherwise it is
-// looked at when a scheduled job comes due or a lease ends. The row is written only when it would change: an Organization that
-// stays in the round is visited again and again and its row is not touched, so no row version is made by a turn.
+// After a claim, the Organization's row says what it needs next. It is in the round of every server (is_ready) when a job any server can
+// run is pending and a slot is free, and in the round of the servers that have what the others need (needs) when such a job is; at its
+// limit (is_full) it is looked at again when something ends (a completion wakes it) or after the given delay; otherwise it is looked at
+// when a scheduled job comes due or a lease ends. When only jobs that need something wait, it is also looked at by any server after
+// look_ms, for a server of an older build, which knows of no needs; a look that is still to come is not moved. The row is written only when
+// it would change: an Organization that stays in the round is visited again and again and its row is not touched, so no row version is made
+// by a turn.
 func (q *Queries) SettleOrganization(ctx context.Context, arg SettleOrganizationParams) (int64, error) {
 	result, err := q.db.Exec(ctx, settleOrganization,
-		arg.HasPending,
-		arg.Running,
-		arg.RunLimit,
+		arg.IsReady,
+		arg.IsFull,
+		arg.Needs,
+		arg.Weight,
+		arg.OrgID,
 		arg.Now,
 		arg.NextRun,
 		arg.NextLease,
 		arg.RecheckMs,
-		arg.Weight,
-		arg.OrgID,
+		arg.LookMs,
 	)
 	if err != nil {
 		return 0, err
@@ -1304,7 +1422,7 @@ func (q *Queries) SumChanges(ctx context.Context, orgID uuid.UUID) (SumChangesRo
 }
 
 const takeWakes = `-- name: TakeWakes :many
-SELECT id, is_ready, is_full_clear, due_at FROM kernel.job_wakes
+SELECT id, is_ready, is_full_clear, coalesce(needs, 0)::int4 AS needs, due_at FROM kernel.job_wakes
 WHERE organization_id = $1
 ORDER BY id
 LIMIT $2::int
@@ -1320,6 +1438,7 @@ type TakeWakesRow struct {
 	ID          uuid.UUID
 	IsReady     bool
 	IsFullClear bool
+	Needs       int32
 	DueAt       time.Time
 }
 
@@ -1337,6 +1456,7 @@ func (q *Queries) TakeWakes(ctx context.Context, arg TakeWakesParams) ([]TakeWak
 			&i.ID,
 			&i.IsReady,
 			&i.IsFullClear,
+			&i.Needs,
 			&i.DueAt,
 		); err != nil {
 			return nil, err

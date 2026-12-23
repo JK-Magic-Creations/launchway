@@ -340,7 +340,11 @@ func (s *Service) ReadInvitation(ctx context.Context, address, text string) (Ope
 // try stays spent, and only against the address: it says nothing against the link, whose secret of 256 bits nobody guesses, so nobody who
 // knows a link's id can spoil it for the person it was made for.
 func (s *Service) triedInvitation(ctx context.Context, address, text, step string) (checkedInvitation, error) {
-	if !s.inviteTries.take(address, s.clock.Now()) {
+	of := ""
+	if _, id, _, ok := parseInvitation(text); ok {
+		of = id.String()
+	}
+	if !s.inviteTries.take(address, of, s.clock.Now()) {
 		s.refuse(ctx, step)
 		return checkedInvitation{}, errRefused
 	}
@@ -349,7 +353,7 @@ func (s *Service) triedInvitation(ctx context.Context, address, text, step strin
 		s.refuse(ctx, step)
 	}
 	if err == nil {
-		s.inviteTries.give(address, s.clock.Now())
+		s.inviteTries.give(address, of, s.clock.Now())
 	}
 	return inv, err
 }
@@ -405,8 +409,14 @@ func (s *Service) acceptHeld(ctx context.Context, c personCeremonyRow, a Asserti
 		if aerr != nil {
 			return ctx, nil, aerr
 		}
+		if aerr = lockCookiePerson(ctx, tx, old); aerr != nil {
+			return ctx, nil, aerr
+		}
 		person, aerr := s.assertPerson(ctx, tx, c.challenge, a, uuid.Nil)
 		if aerr != nil {
+			return ctx, nil, aerr
+		}
+		if aerr = c.spend(ctx, tx); aerr != nil {
 			return ctx, nil, aerr
 		}
 		// The person's lock: a first passkey made on a provider's word counts the person's Organizations under it.

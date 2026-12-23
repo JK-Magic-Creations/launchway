@@ -59,7 +59,7 @@ A kind whose handlers ignore their cancellation leaks goroutines. `runHandler` c
 
 ### Schedules of the cell
 
-`Registry.Every(name, period, run)` registers a schedule with one row in `kernel.job_schedules`. `period_ms` is at least 1,000 (`MinPeriod`).
+`Registry.Every(name, period, run)` registers a schedule with one row in `kernel.job_schedules`. `period_ms` is at least 1,000 (`MinPeriod`). `Registry.Prefer(name, need)` leaves the schedule to a live server that has the need, as the last refresh of the servers read them. A server without it passes the schedule by (`leftToOthers`) while there is one, and runs it when there is none.
 
 1. Each `Tick`, `fireSchedules` runs `SchedulesDue`, a read of `next_at <= now`.
 2. If one is due, `FireSchedules` is one `UPDATE` over up to 100 schedules whose `next_at` has passed and whose `running_until_at` is empty or in the past, selected `FOR UPDATE SKIP LOCKED`. It raises the fence, sets `fired_by`, sets `running_until_at = now + max(scheduleRunLimit, 3 × period)` with `scheduleRunLimit` 1 minute, and sets `next_at` to the first whole period after now: `next_at + (floor(late / period) + 1) × period`.

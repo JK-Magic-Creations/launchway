@@ -81,6 +81,10 @@ type NewPipeline struct {
 	RepositoryID uuid.UUID
 	// SecretRefs are the refs the pipeline's secrets may be used on besides the default branch (see Pipeline).
 	SecretRefs []string
+	// Project is the Project it is made in; none means beside its repository, or the default Project when it has none.
+	Project uuid.UUID
+	// Proof is asked when the pipeline would come to a secret; without one that is refused.
+	Proof Proof
 }
 
 // Change is a change of a pipeline: each field that is not nil is the new value. A credential that is empty clears the reference.
@@ -97,6 +101,8 @@ type Change struct {
 	// SecretRefs replaces the refs the pipeline's secrets may be used on; a pointer to an empty list means the default branch only.
 	SecretRefs *[]string
 	Archived   *bool
+	// Proof is asked when the pipeline would come to a secret it did not have; without one that is refused.
+	Proof Proof
 }
 
 // The kinds of entry the module records, and the kind of target of each.
@@ -129,8 +135,8 @@ func kinds() []entry.Spec {
 		{Kind: KindCreated, Explain: "A pipeline was made: where its definition is read from.", Fields: []entry.Field{
 			name, {Name: "default_branch", Type: entry.FieldString, Max: branchBound}, {Name: "definition_path", Type: entry.FieldString, Max: pathBound},
 		}},
-		{Kind: KindChanged, Explain: "A field of a pipeline was changed; the entry names the field, never its value.",
-			Fields: []entry.Field{{Name: "field", Type: entry.FieldString, Max: 40}}},
+		{Kind: KindChanged, Explain: "A field of a pipeline was changed; the entry names the field, never its value. cleared_by names the change that took the credential off, when nobody took it off by itself.",
+			Fields: []entry.Field{{Name: "field", Type: entry.FieldString, Max: 40}, {Name: "cleared_by", Type: entry.FieldString, Max: 40}}},
 		{Kind: KindArchived, Explain: "A pipeline was archived: it keeps its record and starts no Flight."},
 		{Kind: KindUnarchived, Explain: "A pipeline was taken out of the archive."},
 		{Kind: KindTrashed, Explain: "A pipeline was moved to the trash; its name is free from then on.", Fields: []entry.Field{name}},
@@ -154,6 +160,8 @@ type Records struct {
 	blobs        byteStore
 	queue        jobEnqueuer
 	releaseBatch int
+	// register holds the places of pipelines in Projects and their nodes of the software graph.
+	register register
 }
 
 // finder is how the module asks whether a repository exists (module.Lookups).
@@ -362,10 +370,18 @@ func (r *Records) Create(ctx context.Context, u *work.Unit, in NewPipeline) (Pip
 		}
 		return Pipeline{}, err
 	}
-	err = u.Record(ctx, entry.Entry{Kind: KindCreated, Target: target(id), Facts: map[string]any{
+	return fromRow(row), r.placeCreated(ctx, u, id, in)
+}
+
+// placeCreated places a pipeline that was just made and records it, the place first, so that the last entry of the creation is the
+// pipeline's.
+func (r *Records) placeCreated(ctx context.Context, u *work.Unit, id uuid.UUID, in NewPipeline) error {
+	if err := r.place(ctx, u, id, in.Name, in.Project, in.RepositoryID); err != nil {
+		return err
+	}
+	return u.Record(ctx, entry.Entry{Kind: KindCreated, Target: target(id), Facts: map[string]any{
 		"name": in.Name, "default_branch": in.DefaultBranch, "definition_path": in.DefinitionPath,
 	}})
-	return fromRow(row), err
 }
 
 // checkNew holds the values of a new pipeline to their rules, and its link to a hosted repository to the repository.
@@ -382,40 +398,7 @@ func (r *Records) checkNew(ctx context.Context, u *work.Unit, in NewPipeline) er
 	if err := r.checkLink(ctx, u, in.RepositoryID, in.RepositoryURL, in.DefaultBranch); err != nil {
 		return err
 	}
-	return r.checkAdminCreate(ctx, u, in)
-}
-
-// PermissionAdmin is the permission to change pipelines; the one who makes a pipeline that would take what grants gave must hold it.
-const PermissionAdmin = "pipelines.admin"
-
-// ErrNeedsAdmin means what was asked takes pipelines.admin: a pipeline linked to a repository that has grants would take them, and one
-// linked to no repository that names a credential would reach a store with no grant to judge it.
-var ErrNeedsAdmin = errors.New("pipelines: this needs a member who holds pipelines.admin")
-
-// checkAdminCreate holds the making of a pipeline to pipelines.admin when it is linked to a repository that has grants (a grant to the
-// repository must not be picked up by a pipeline a developer links later), or names a credential while linked to none.
-func (r *Records) checkAdminCreate(ctx context.Context, u *work.Unit, in NewPipeline) error {
-	needs := false
-	if in.RepositoryID != uuid.Nil {
-		held, err := pipelinesdb.New(u.Tx()).CountGrantsOfRepository(ctx, pipelinesdb.CountGrantsOfRepositoryParams{OrgID: u.Organization(), RepositoryID: in.RepositoryID})
-		if err != nil {
-			return err
-		}
-		needs = held > 0
-	} else if in.Credential != (keys.SecretRef{}) {
-		needs = true
-	}
-	if !needs {
-		return nil
-	}
-	held, err := r.authorized(ctx, u, PermissionAdmin)
-	if err != nil {
-		return err
-	}
-	if !held {
-		return ErrNeedsAdmin
-	}
-	return nil
+	return r.checkSecrets(ctx, u, Pipeline{}, Pipeline{Credential: in.Credential, RepositoryID: in.RepositoryID, DefinitionPath: in.DefinitionPath}, in.Proof)
 }
 
 // Find finds a live pipeline of the unit's Organization by its name, in any case.
@@ -463,7 +446,8 @@ func lockLive(ctx context.Context, q *pipelinesdb.Queries, org, id uuid.UUID, ve
 }
 
 // Update changes a live pipeline of the unit's Organization, made against version, and records each change as an entry of its own.
-// A change to the values a pipeline has changes nothing and records nothing. A credential is recorded as a field name only.
+// A change to the values a pipeline has changes nothing and records nothing. A credential is recorded as a field name only. A change of
+// where the pipeline reads from takes the credential off (credentialCleared).
 func (r *Records) Update(ctx context.Context, u *work.Unit, id uuid.UUID, version int64, c Change) (Pipeline, error) {
 	q, org := pipelinesdb.New(u.Tx()), u.Organization()
 	row, err := lockLive(ctx, q, org, id, version)
@@ -479,6 +463,9 @@ func (r *Records) Update(ctx context.Context, u *work.Unit, id uuid.UUID, versio
 			return Pipeline{}, err
 		}
 	}
+	if err = r.checkSecrets(ctx, u, fromRow(row), next, c.Proof); err != nil {
+		return Pipeline{}, err
+	}
 	updated, err := q.UpdatePipeline(ctx, pipelinesdb.UpdatePipelineParams{
 		OrgID: org, ID: id, Version: version, RepositoryUrl: next.RepositoryURL,
 		CredentialStore: nullable(next.Credential.Store), CredentialKey: nullable(next.Credential.Key),
@@ -487,6 +474,11 @@ func (r *Records) Update(ctx context.Context, u *work.Unit, id uuid.UUID, versio
 	})
 	if err != nil {
 		return Pipeline{}, err
+	}
+	if next.RepositoryID != fromRow(row).RepositoryID {
+		if err = r.follow(ctx, u, id, next.RepositoryID); err != nil {
+			return Pipeline{}, err
+		}
 	}
 	for _, e := range entries {
 		e.Target = target(id)
@@ -499,6 +491,7 @@ func (r *Records) Update(ctx context.Context, u *work.Unit, id uuid.UUID, versio
 
 // apply checks a change against a pipeline and returns the pipeline as it would be and the entries the change makes.
 func apply(p Pipeline, c Change) (Pipeline, []entry.Entry, error) {
+	was := p
 	var out []entry.Entry
 	for _, step := range []func(*Pipeline, Change) (string, bool, error){
 		setRepositoryURL, setCredential, setDefaultBranch, setDefinitionPath, setSettings, setPool, setRepository, setSecretRefs,
@@ -511,6 +504,10 @@ func apply(p Pipeline, c Change) (Pipeline, []entry.Entry, error) {
 			out = append(out, entry.Entry{Kind: KindChanged, Facts: map[string]any{"field": field}})
 		}
 	}
+	if by := credentialCleared(was, p, c); by != "" {
+		p.Credential = keys.SecretRef{}
+		out = append(out, entry.Entry{Kind: KindChanged, Facts: map[string]any{"field": "credential", "cleared_by": by}})
+	}
 	if c.Archived != nil && *c.Archived != p.Archived {
 		p.Archived = *c.Archived
 		kind := KindUnarchived
@@ -520,6 +517,22 @@ func apply(p Pipeline, c Change) (Pipeline, []entry.Entry, error) {
 		out = append(out, entry.Entry{Kind: kind})
 	}
 	return p, out, nil
+}
+
+// credentialCleared names the field whose change takes the credential off a pipeline that names one, or nothing. The one who named the
+// credential named it for the place the pipeline read from then, and a grant covers the pipeline, not a place: kept, it would be sent to
+// wherever a later change points. So any other address, or another link or none, takes it off, and it is named again as a decision
+// (pipelinesSetCredential). A change that names the credential itself says where it is to go.
+func credentialCleared(was, is Pipeline, c Change) string {
+	switch {
+	case is.Credential == (keys.SecretRef{}) || c.Credential != nil:
+		return ""
+	case is.RepositoryURL != was.RepositoryURL:
+		return "repository_url"
+	case is.RepositoryID != was.RepositoryID && was.RepositoryID != uuid.Nil:
+		return "repository"
+	}
+	return ""
 }
 
 // The steps of a change: each sets its field when the change gives a new value for it, and says the field's name and whether it
@@ -660,7 +673,7 @@ func canonicalJSON(raw json.RawMessage) ([]byte, error) {
 
 // Trash moves a live pipeline of the unit's Organization to the trash, made against version, and records it. Its name is free from
 // then on.
-func (*Records) Trash(ctx context.Context, u *work.Unit, id uuid.UUID, version int64) (Pipeline, error) {
+func (r *Records) Trash(ctx context.Context, u *work.Unit, id uuid.UUID, version int64) (Pipeline, error) {
 	q, org := pipelinesdb.New(u.Tx()), u.Organization()
 	row, err := lockLive(ctx, q, org, id, version)
 	if err != nil {
@@ -668,6 +681,9 @@ func (*Records) Trash(ctx context.Context, u *work.Unit, id uuid.UUID, version i
 	}
 	trashed, err := q.TrashPipeline(ctx, pipelinesdb.TrashPipelineParams{OrgID: org, ID: id, Version: version})
 	if err != nil {
+		return Pipeline{}, err
+	}
+	if err = r.keep(ctx, u, id, true); err != nil {
 		return Pipeline{}, err
 	}
 	return fromRow(trashed), u.Record(ctx, entry.Entry{Kind: KindTrashed, Target: target(id), Facts: map[string]any{"name": row.Name}})
@@ -689,7 +705,7 @@ func lockTrashed(ctx context.Context, q *pipelinesdb.Queries, org, id uuid.UUID,
 
 // Restore makes a pipeline of the trash live again under the name it had, and records it. A name another live pipeline holds is
 // refused.
-func (*Records) Restore(ctx context.Context, u *work.Unit, id uuid.UUID, version int64) (Pipeline, error) {
+func (r *Records) Restore(ctx context.Context, u *work.Unit, id uuid.UUID, version int64) (Pipeline, error) {
 	q, org := pipelinesdb.New(u.Tx()), u.Organization()
 	row, err := lockTrashed(ctx, q, org, id, version)
 	if err != nil {
@@ -705,6 +721,9 @@ func (*Records) Restore(ctx context.Context, u *work.Unit, id uuid.UUID, version
 	}
 	restored, err := q.RestorePipeline(ctx, pipelinesdb.RestorePipelineParams{OrgID: org, ID: id})
 	if err != nil {
+		return Pipeline{}, err
+	}
+	if err = r.keep(ctx, u, id, false); err != nil {
 		return Pipeline{}, err
 	}
 	return fromRow(restored), u.Record(ctx, entry.Entry{Kind: KindRestored, Target: target(id), Facts: map[string]any{"name": row.Name}})

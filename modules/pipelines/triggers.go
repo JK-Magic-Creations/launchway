@@ -35,6 +35,7 @@ type refUpdated struct {
 	Changed      []string  `json:"changed"`
 	ChangedKnown bool      `json:"changed_known"`
 	Order        int64     `json:"order"`
+	RecordedAt   time.Time `json:"recorded_at"`
 	Push         uuid.UUID `json:"push"`
 	PusherKind   string    `json:"pusher_kind"`
 	Pusher       uuid.UUID `json:"pusher"`
@@ -56,6 +57,8 @@ type PushTrigger struct {
 	// another has a larger one, which orders it against another push to the same ref.
 	Push  uuid.UUID
 	Order int64
+	// At is when the push was recorded, by the clock of the database; zero when it is not known.
+	At time.Time
 }
 
 // column is the value of the changed-paths column: no value when the paths are unknown.
@@ -132,6 +135,12 @@ func secretRefPatterns(pr pipelinesdb.PipelinesPipeline, gitDefault string) []st
 	return append([]string{"refs/heads/" + gitDefault}, pr.SecretRefs...)
 }
 
+// mayUseSecretsOn says whether a pipeline linked to a repository with that default branch may use its secrets on a full ref. It is the one
+// rule of it, for the steps that are given secrets and for whoever asks beforehand (SecretsReach).
+func mayUseSecretsOn(pr pipelinesdb.PipelinesPipeline, gitDefault, full string) bool {
+	return anyMatch(secretRefPatterns(pr, gitDefault), full)
+}
+
 // secretsWithheldFor says why a Flight may not be given its pipeline's secrets, or nothing when it may: the pipeline is linked to a
 // repository the Git module knows, the Flight's full ref is known, is not a commit, and matches a pattern. The patterns are matched on the
 // whole name, so a tag named main never matches the rule for the branch main.
@@ -142,7 +151,7 @@ func secretsWithheldFor(pr pipelinesdb.PipelinesPipeline, fl pipelinesdb.Pipelin
 		return *fl.SecretsWithheld // decided when the Flight was started as a repeat of another
 	case pr.RepositoryID == nil || gitDefault == "":
 		return WithheldUnlinked
-	case full == "" || refKindOf(fl) == RefCommit || !anyMatch(secretRefPatterns(pr, gitDefault), full):
+	case full == "" || refKindOf(fl) == RefCommit || !mayUseSecretsOn(pr, gitDefault, full):
 		return WithheldRef
 	}
 	return ""
@@ -187,7 +196,8 @@ type removed struct {
 // KindUnlinked is the entry of a pipeline whose link to a hosted repository was taken off, and why.
 const KindUnlinked entry.Kind = "pipelines.pipeline_unlinked"
 
-// Unlink is the job of a repository removed for good: every pipeline linked to it is unlinked, and each says why in the ledger. A
+// Unlink is the job of a repository removed for good: every pipeline linked to it is unlinked and loses the credential it named, since
+// another repository may take the address, and each says why in the ledger. A
 // pipeline linked to nothing starts no Flight for a push, and shows no link.
 func Unlink(ctx context.Context, u *work.Unit, raw []byte) error {
 	var body module.SignalBody
@@ -198,7 +208,17 @@ func Unlink(ctx context.Context, u *work.Unit, raw []byte) error {
 	if body.Version != 1 || body.Signal != SignalRemoved || json.Unmarshal(body.Payload, &gone) != nil || gone.Repository == uuid.Nil {
 		return fmt.Errorf("the payload of a removed repository is not one this module reads")
 	}
-	ids, err := pipelinesdb.New(u.Tx()).UnlinkRepository(ctx, pipelinesdb.UnlinkRepositoryParams{OrgID: u.Organization(), RepositoryID: &gone.Repository})
+	q := pipelinesdb.New(u.Tx())
+	cleared, err := q.ClearAccessOfRepository(ctx, pipelinesdb.ClearAccessOfRepositoryParams{OrgID: u.Organization(), RepositoryID: &gone.Repository})
+	if err != nil {
+		return err
+	}
+	for _, id := range cleared {
+		if err = u.Record(ctx, entry.Entry{Kind: KindChanged, Target: target(id), Facts: map[string]any{"field": "credential", "cleared_by": "repository"}}); err != nil {
+			return err
+		}
+	}
+	ids, err := q.UnlinkRepository(ctx, pipelinesdb.UnlinkRepositoryParams{OrgID: u.Organization(), RepositoryID: &gone.Repository})
 	if err != nil {
 		return err
 	}
@@ -242,6 +262,8 @@ type pushStart struct {
 	Push  uuid.UUID `json:"push"`
 	Order int64     `json:"order"`
 	Until time.Time `json:"until"`
+	// PushedAt is when the push was recorded, by the clock of the database; zero in a job queued by a server that did not say it.
+	PushedAt time.Time `json:"pushed_at"`
 }
 
 // jobEnqueuer is the module's way to queue its own jobs (module.Jobs).
@@ -289,7 +311,7 @@ func (f *Flights) OnPush(ctx context.Context, u *work.Unit, raw []byte) error {
 	}
 	start := pushStart{Version: 1, Event: body.ID, Name: name, Kind: kind, Commit: ev.New, Changed: ev.Changed, ChangedKnown: ev.ChangedKnown,
 		PusherKind: ev.PusherKind, Pusher: ev.Pusher, MayRun: slices.Contains(ev.Holds, PermissionRun), RightsUnknown: ev.HoldsUnknown,
-		Push: ev.Push, Order: ev.Order, Until: u.Now().Add(time.Duration(hours) * time.Hour)}
+		Push: ev.Push, Order: ev.Order, PushedAt: ev.RecordedAt, Until: u.Now().Add(time.Duration(hours) * time.Hour)}
 	for _, row := range rows {
 		start.Pipeline = row.ID
 		if _, err = f.queue.EnqueueFor(ctx, u, JobPushStart, start, jobs.DedupKey(body.ID.String()+":"+row.ID.String()), jobs.MaxAttempts(pushStartAttempts)); err != nil {
@@ -321,7 +343,7 @@ func (f *Flights) StartPush(ctx context.Context, u *work.Unit, raw []byte) error
 	if in.Version != 1 {
 		return fmt.Errorf("the payload of the start of a push is version %d, not one this module reads", in.Version)
 	}
-	t := PushTrigger{Event: in.Event, Commit: in.Commit, RefKind: in.Kind, Changed: in.Changed, ChangedKnown: in.ChangedKnown, Push: in.Push, Order: in.Order}
+	t := PushTrigger{Event: in.Event, Commit: in.Commit, RefKind: in.Kind, Changed: in.Changed, ChangedKnown: in.ChangedKnown, Push: in.Push, Order: in.Order, At: in.PushedAt}
 	if f.units == nil {
 		return ErrNoQueue
 	}

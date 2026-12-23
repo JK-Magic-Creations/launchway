@@ -10,6 +10,7 @@ import (
 	"github.com/jk-magic-creations/launchway-kernel/kernel/blob"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/jobs"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/module"
+	"github.com/jk-magic-creations/launchway-kernel/kernel/projects"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/tenancy"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/work"
 	"github.com/jk-magic-creations/launchway-kernel/modules/pipelines/pipelinesdb"
@@ -40,21 +41,31 @@ type Module struct {
 // deletion of an Organization.
 func (Module) Manifest() module.Manifest {
 	return module.Manifest{
-		Name:          Name,
-		Explain:       "Keeps the records of an Organization's pipelines: the repository each one reads its definition from, the credential reference it uses and the branch and file it names.",
-		Migrations:    &module.Migrations{FS: migrations},
-		Contract:      contractYAML,
-		Records:       append(append(append(append(kinds(), flightKinds()...), triggerKinds()...), grantKinds()...), cloneKinds()...),
-		Needs:         []string{"git"},
+		Name:       Name,
+		Explain:    "Keeps the records of an Organization's pipelines: the repository each one reads its definition from, the credential reference it uses and the branch and file it names.",
+		Migrations: &module.Migrations{FS: migrations},
+		Contract:   contractYAML,
+		Decisions:  []string{PermissionCredentials},
+		Asks:       []string{PermissionCredentials, PermissionGitRead, permissionPlace},
+		Records:    append(append(append(append(kinds(), flightKinds()...), triggerKinds()...), grantKinds()...), cloneKinds()...),
+		Needs:      []string{"git"},
+		Resources:  []projects.KindDecl{{Name: resourcePipeline, Explain: "A pipeline of the Organization.", Read: "pipelines.read"}},
+		Graph: module.GraphDecl{Nodes: []module.GraphNodeKind{{Name: TargetPipeline, Explain: "A pipeline of the Organization, by its id.",
+			Props: []module.GraphProp{{Name: "name", Type: module.GraphString, Max: nameBound}}}}},
+		PlaceJob:      KindPlace,
 		Subscriptions: []module.Subscription{{Signal: SignalRefUpdated, Job: JobPush}, {Signal: SignalRemoved, Job: JobUnlink}},
 		Jobs: []module.JobKind{
+			{Kind: KindPlace, Explain: "Gives a page of the pipelines that have no place in a Project one, beside their repositories, and queues itself while there are more."},
 			{Kind: JobUnlink, Explain: "Takes the link to a hosted repository off the pipelines linked to it, once the repository is removed for good, and records why."},
 			{Kind: JobPushStart, Explain: "Starts the Flight of one pipeline for one push, as the pusher, once; it records why when it starts none, and is retried when the pipeline or its repository is at a limit."},
 			{Kind: JobPush, Explain: "Queues the start of a Flight for each pipeline linked to a repository, for a push to one of its branches or tags, once for each pipeline however often the push is delivered."},
 			{Kind: JobPlanLost, Explain: "Fails a Flight as lost, once the queue has lost the item that read its definition: the Flight ends failed with the cause station_lost."},
 			{Kind: JobDeadline, Explain: "Cancels a Flight that has not ended at its deadline, with every step that has not ended: the Flight ends canceled with the cause deadline."},
 			{Kind: JobReplace, Explain: "Cancels the Flights that older pushes to a branch started, once a newer push has one and the pipeline's file says that it replaces them."},
-			{Kind: JobSilent, Explain: "Ends the steps of a canceled Flight whose Stations did not say within two minutes that they stopped them: each ends canceled with the cause station_silent, and the Flight with them."},
+			{Kind: JobStartWaiting, Explain: "Starts the steps of a Flight that waits for the older ones it replaces, once nothing of them can run any more: they have ended, and the lease of a Station that did not answer is over."},
+			{Kind: JobRetry, Explain: "Queues an attempt that waits for its time: once the pause its definition asks for between the attempts is over, or once no Station can still run an earlier one."},
+			{Kind: JobSilent, Explain: "Ends the steps of a canceled Flight whose Stations did not say that they stopped them, after two minutes when the Station answers and when its lease ends when it does not: each ends canceled with the cause station_silent, and the Flight with them."},
+			{Kind: JobSilentBefore, Explain: "The same work under the name that earlier servers queue it with."},
 			{Kind: JobPurge, Explain: "Removes a pipeline that is being purged a page at a time: lets go of the stored logs and artifacts of a page of its attempts, removes them and then their Flight, and queues itself until nothing is left."},
 			{Kind: JobStepLost, Explain: "Fails a step attempt as lost, once the queue has lost the item that ran it: the attempt ends failed with the cause station_lost and the Flight goes on from there."},
 		},
@@ -92,6 +103,11 @@ func (m Module) Start(_ context.Context, kit *module.Kit) error {
 		return fmt.Errorf("pipelines: a server with bytes and no queue of jobs cannot remove a pipeline for good a page at a time")
 	}
 	records.WithBytes(flights.blobs, queue)
+	if g := kit.Graph(); g != nil {
+		records.WithRegister(kit.Projects(), g)
+	} else {
+		records.WithRegister(kit.Projects(), nil)
+	}
 	h := &handlers{Records: records, Flights: flights, check: m.check}
 	if h.check == nil {
 		h.check = Check
@@ -101,16 +117,21 @@ func (m Module) Start(_ context.Context, kit *module.Kit) error {
 		kit.Job(JobPush, h.OnPush, jobs.KindOptions{}),
 		kit.Job(JobPushStart, h.StartPush, jobs.KindOptions{}),
 		kit.Job(JobUnlink, Unlink, jobs.KindOptions{}),
+		kit.Job(KindPlace, records.PlaceJob, jobs.KindOptions{}),
 		kit.Job(JobPlanLost, PlanLost, jobs.KindOptions{}),
 		kit.Job(JobStepLost, h.StepLost, jobs.KindOptions{}),
 		kit.Job(JobDeadline, h.Deadline, jobs.KindOptions{}),
 		kit.Job(JobReplace, h.Replace, jobs.KindOptions{}),
+		kit.Job(JobRetry, h.Retry, jobs.KindOptions{}),
+		kit.Job(JobStartWaiting, h.StartWaiting, jobs.KindOptions{}),
 		kit.Job(JobSilent, h.Silent, jobs.KindOptions{}),
+		kit.Job(JobSilentBefore, h.Silent, jobs.KindOptions{}),
 		kit.Job(JobPurge, records.PurgeJob, jobs.KindOptions{}),
 		api.HandleOrg(r, "pipelinesHeldPlan", h.heldPlan),
 		api.HandleOrg(r, "pipelinesFinishPlan", h.finishPlan),
 		api.HandleOrg(r, "pipelinesHeldStep", h.heldStep),
 		api.HandleOrg(r, "pipelinesFinishStep", h.finishStep),
+		api.HandleOrgFile(r, "pipelinesReadInput", h.readInput),
 		api.HandleOrg(r, "pipelinesListPipelines", h.listPipelines),
 		api.HandleOrg(r, "pipelinesCreatePipeline", h.createPipeline),
 		api.HandleOrg(r, "pipelinesGetPipeline", h.getPipeline),

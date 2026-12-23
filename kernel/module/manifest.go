@@ -56,6 +56,10 @@ type Manifest struct {
 	// Resources are the kinds of resource the module places in Projects (a repository, a pipeline): each lives in one Project,
 	// and is placed, moved and removed with Kit.Projects in the module's unit of work.
 	Resources []projects.KindDecl
+	// PlaceJob, when set, is the job of the module (one of Jobs) that gives a place to the resources it holds that have none: what
+	// was made before the module placed them, or by a build from before. The server queues it for each Organization after a change
+	// of build. It must change nothing when there is nothing to place.
+	PlaceJob string
 	// Graph are the kinds of node and of edge the module owns in the software graph (Kit.Graph): each named with the module's name and
 	// a dot. Every kind of resource the module declares is also a kind of node of the same name. An edge kind may join the module's
 	// kinds and those of the modules it needs, and a kernel part's; GraphAnyResource as an end stands for every kind of resource of
@@ -82,6 +86,14 @@ type Manifest struct {
 	// Participant is the module's part in the deletion of an Organization. Required when the module has migrations or kinds of
 	// stored object: what it keeps of an Organization must go when the Organization does.
 	Participant work.Participant
+	// Decisions are the permissions of the module's own contract whose use is a decision whichever operation comes to it. A module that asks
+	// for one inside other work (Kit.Authorize, Kit.AuthorizeFor) is told no for a caller driven by an agent, as the door refuses an agent
+	// the operations that are decisions. Every operation that names one is marked decision, or the modules do not load.
+	Decisions []string
+	// Asks are the permissions the module asks for inside its work (Kit.Authorize, Kit.AuthorizeFor), its own and other modules': it is
+	// answered about no other. One that guards an operation marked decision must be in Decisions, or the modules do not load: else a tool
+	// would come to the decision by way of the question. A permission that guards both, and is asked for what is no decision, is two.
+	Asks []string
 	// Health names the module's health checks, each bound with Kit.Health.
 	Health []string
 }

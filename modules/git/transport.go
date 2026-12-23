@@ -9,6 +9,7 @@ import (
 	"maps"
 	"slices"
 	"strings"
+	"time"
 	"unicode/utf8"
 
 	"github.com/google/uuid"
@@ -38,7 +39,12 @@ func (h *Hosting) decideTransport(ctx context.Context, u *work.Unit, name, opera
 	} else if operation != "fetch" {
 		return uuid.Nil, 0, false, fmt.Errorf("git: unknown transport operation %q", operation)
 	}
-	if operation == "fetch" && r.Visibility == Public {
+	// Whether anyone may read it: its own row, and the Organization's say over public resources.
+	open, err := h.readableByAnyone(ctx, u, r)
+	if err != nil {
+		return uuid.Nil, 0, false, err
+	}
+	if operation == "fetch" && open {
 		return r.ID, r.Version, true, nil
 	}
 	if err = authorize(ctx, permission); err != nil {
@@ -47,7 +53,7 @@ func (h *Hosting) decideTransport(ctx context.Context, u *work.Unit, name, opera
 		}
 		if operation == "receive" {
 			// A reader may be told that writing was refused; anyone else gets the missing-repository answer.
-			if r.Visibility == Public {
+			if open {
 				return r.ID, r.Version, false, nil
 			}
 			readErr := authorize(ctx, "git.read")
@@ -172,6 +178,8 @@ type RefUpdatedSignal struct {
 	// Order is the number the push was given in its Organization, in the unit that recorded it: a push that follows another has a larger
 	// one, whatever the clocks say, and a reader orders the pushes of a ref by it.
 	Order int64 `json:"order"`
+	// RecordedAt is when the push was recorded, by the clock of the database.
+	RecordedAt time.Time `json:"recorded_at"`
 	// Push is the id of the push the ref moved in, the same for every ref of it and different for every push, even of the same move.
 	Push uuid.UUID `json:"push"`
 	// PusherKind and Pusher name who pushed, and Holds lists the permissions the door asked after that the pusher holds.
@@ -191,12 +199,12 @@ func (h *Hosting) sendRefUpdated(ctx context.Context, u *work.Unit, repository u
 	if h.signals == nil || !utf8.ValidString(name) {
 		return nil
 	}
-	order, err := gitdb.New(u.Tx()).NextPushOrder(ctx, gitdb.NextPushOrderParams{OrgID: u.Organization(), ID: uuid.New()})
+	next, err := gitdb.New(u.Tx()).NextPushOrder(ctx, gitdb.NextPushOrderParams{OrgID: u.Organization(), ID: uuid.New()})
 	if err != nil {
 		return err
 	}
 	body := RefUpdatedSignal{Repository: repository, Ref: name, Old: ids.Old, New: ids.New, Changed: []string{}, ChangedKnown: ids.ChangedKnown,
-		Order: order, Push: by.push, PusherKind: by.kind, Pusher: by.id, Holds: append([]string{}, ids.Held...), HoldsUnknown: ids.HeldUnknown}
+		Order: next.LastOrder, RecordedAt: next.RecordedAt, Push: by.push, PusherKind: by.kind, Pusher: by.id, Holds: append([]string{}, ids.Held...), HoldsUnknown: ids.HeldUnknown}
 	if ids.ChangedKnown {
 		body.Changed = ids.Changed
 		if raw, err := json.Marshal(body); err != nil || len(raw) > module.MaxSignalPayload-1024 {

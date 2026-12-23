@@ -464,13 +464,26 @@ export type EditorProps = {
   readonly save?: SaveTarget | undefined;
   /** Why this file cannot be saved from the page, where a person would expect to. */
   readonly noSave?: string | undefined;
+  /** Hears whether there are changes that are not saved. */
+  readonly onUnsaved?: ((unsaved: boolean) => void) | undefined;
 };
 
 /** Editor is the definition of one pipeline, as a runway, as the file, or as both at once. The file's text is the one thing edited: the
  * runway, a chip, the panel and the file itself each change its lines in place, so comments and order stay as written, and every other
  * view reads it again. A file the runway cannot show keeps the last runway it could, and is edited as text, with the line and why.
  * The server checks each text. One history serves them all: Ctrl Z undoes the last change wherever it was made. */
-export function Editor({ name, at, initial, fallback, validate, number, save, noSave, onText }: EditorProps) {
+export function Editor({
+  name,
+  at,
+  initial,
+  fallback,
+  validate,
+  number,
+  save,
+  noSave,
+  onText,
+  onUnsaved,
+}: EditorProps) {
   const asked = useQuery().get("view");
   const [view, setView] = useView(asked);
   const history = useHistory(initial);
@@ -492,6 +505,10 @@ export function Editor({ name, at, initial, fallback, validate, number, save, no
   const dirty = text !== saved;
   useLeaveWarning(dirty);
   useEffect(() => onText?.(text), [onText, text]);
+  useEffect(() => {
+    onUnsaved?.(dirty);
+    return () => onUnsaved?.(false);
+  }, [onUnsaved, dirty]);
 
   const checked = useChecked(validate, text);
   const drawn = useDrawn(text, fallback);

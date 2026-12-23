@@ -32,11 +32,12 @@ func TestPushesAreNumberedInTheOrderTheirUnitsCommit(t *testing.T) {
 	next := func(t *testing.T) int64 {
 		t.Helper()
 		var order int64
-		if err := units.Do(t.Context(), scope, false, func(ctx context.Context, u *work.Unit) (err error) {
-			order, err = gitdb.New(u.Tx()).NextPushOrder(ctx, gitdb.NextPushOrderParams{OrgID: u.Organization(), ID: uuid.New()})
+		if err := units.Do(t.Context(), scope, false, func(ctx context.Context, u *work.Unit) error {
+			row, err := gitdb.New(u.Tx()).NextPushOrder(ctx, gitdb.NextPushOrderParams{OrgID: u.Organization(), ID: uuid.New()})
 			if err != nil {
 				return err
 			}
+			order = row.LastOrder
 			// A push records its entries in the unit that numbers it.
 			return h.recordTransport(ctx, u, uuid.New(), map[string]api.RefUpdate{"refs/heads/a": upd(ids)})
 		}); err != nil {

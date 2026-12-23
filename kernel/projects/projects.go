@@ -92,6 +92,9 @@ type KindDecl struct {
 	Name string
 	// Explain is one sentence that says what a resource of the kind is.
 	Explain string
+	// Read is the permission that reading a resource of the kind takes, besides reading Projects. A caller without it is shown none
+	// of them in a Project, as if there were none. Empty means reading Projects is enough.
+	Read string
 }
 
 // kindName is the grammar of KindDecl.Name; the migration holds the full kind to the same (resources_kind_check).
@@ -171,6 +174,8 @@ type Service struct {
 	rec   entry.Recorder
 	clock clock.Clock
 	kinds map[string]map[string]bool
+	// reads is the permission that reading each kind takes, for those that take one.
+	reads map[string]string
 	lim   Config
 	hooks []NamedHooks
 	graph *graph.Graph
@@ -203,7 +208,7 @@ func New(cfg Config) (*Service, error) {
 	if lim.DepthCeiling > HardDepth || lim.Depth > lim.DepthCeiling {
 		return nil, fmt.Errorf("%w: the depth is above its ceiling", ErrConfig)
 	}
-	kinds := map[string]map[string]bool{}
+	kinds, reads := map[string]map[string]bool{}, map[string]string{}
 	for module, decls := range cfg.Kinds {
 		if err := CheckKinds(decls); err != nil {
 			return nil, fmt.Errorf("%w: module %s: %w", ErrConfig, module, err)
@@ -211,9 +216,12 @@ func New(cfg Config) (*Service, error) {
 		kinds[module] = map[string]bool{}
 		for _, d := range decls {
 			kinds[module][FullKind(module, d.Name)] = true
+			if d.Read != "" {
+				reads[FullKind(module, d.Name)] = d.Read
+			}
 		}
 	}
-	return &Service{rec: cfg.Recorder, clock: cfg.Clock, kinds: kinds, lim: lim, hooks: ordered(cfg.Hooks), graph: cfg.Graph}, nil
+	return &Service{rec: cfg.Recorder, clock: cfg.Clock, kinds: kinds, reads: reads, lim: lim, hooks: ordered(cfg.Hooks), graph: cfg.Graph}, nil
 }
 
 // timesAndHooks gives the times of the configuration their defaults and refuses what cannot be: a time below zero, and hooks under the

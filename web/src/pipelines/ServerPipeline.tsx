@@ -4,6 +4,7 @@ import { useParam, useQuery } from "../app/router.ts";
 import { useAction } from "../app/useAction.ts";
 import { useKeyset } from "../app/useKeyset.ts";
 import { useRead } from "../app/useRead.ts";
+import { useMayChange } from "../app/viewer.ts";
 import { Button } from "../kit/Button.tsx";
 import { EmptyState } from "../kit/EmptyState.tsx";
 import { Link, navigate, warnBeforeLeaving } from "../kit/Link.tsx";
@@ -16,19 +17,19 @@ import { RefPicker } from "../repositories/RefPicker.tsx";
 import type { CodeSource } from "../repositories/source.ts";
 import { pipelineAddress, pipelinesAddress, runAddress } from "./addresses.ts";
 import type { Committed } from "./CommitForm.tsx";
-import { DefinitionTab, Elsewhere, type FileRead, textOf } from "./DefinitionTab.tsx";
 import { sentenceOf } from "./definition.ts";
+import { Elsewhere, type FileRead, textOf } from "./definitionFile.tsx";
+import { LaterDefinitionTab, LaterRunStarted } from "./later.tsx";
 import { type PageReads, pageReads } from "./pageReads.ts";
 import { keepShown, listEvery, type Next, usePoller } from "./poll.ts";
 import { Refused } from "./Refused.tsx";
-import { RunStarted } from "./RunStarted.tsx";
 import { Running, RunsTab, runsPage } from "./RunsTab.tsx";
 import { type Flight, namePattern, type Pipeline, type PipelineSource, refPattern, repositoryToRead } from "./reads.ts";
 import { fallbackName, readRunway } from "./runway.ts";
 import { Saved } from "./Saved.tsx";
 import { StartFailed } from "./StartFailed.tsx";
 import { useStartRun } from "./useStartRun.ts";
-import { flightWords } from "./words.ts";
+import { stateWords } from "./words.ts";
 import "./pipelines.css";
 
 /** useNewest reads the newest runs again now and then while the page is open, so that a run a push started shows, and one that ran
@@ -116,12 +117,15 @@ function Start({
   code,
   at,
   action,
+  unsaved,
 }: {
   readonly source: PipelineSource;
   readonly pipeline: Pipeline;
   readonly code: CodeSource | null;
   readonly at: StartAt;
   readonly action: ReturnType<typeof useAction>;
+  /** The editor holds changes a run would not take: saving them is what the page is for then. */
+  readonly unsaved: boolean;
 }) {
   const { ref } = at;
   const startRun = useStartRun(source);
@@ -143,7 +147,7 @@ function Start({
       {ref === null ? (
         <Loading what="the ref" />
       ) : (
-        <Button kind="primary" onClick={start} busy={action.busy}>
+        <Button kind={unsaved ? "secondary" : "primary"} onClick={start} busy={action.busy}>
           <span>
             Start a run at <Name>{ref}</Name>
           </span>
@@ -166,7 +170,7 @@ function summaryOf(pipeline: Pipeline, repository: string | null, branch: string
 function badgeOf(pipeline: Pipeline, latest: Flight | undefined) {
   return (
     <>
-      {latest === undefined ? null : <Pill>Last run: {flightWords[latest.status].toLowerCase()}</Pill>}
+      {latest === undefined ? null : <Pill>Last run: {stateWords(latest).toLowerCase()}</Pill>}
       {pipeline.archived ? <Pill>Archived</Pill> : null}
     </>
   );
@@ -241,13 +245,15 @@ function useSave(
     warnBeforeLeaving(null);
     setRound((r) => r + 1);
   };
-  const can = saving !== null && at.ref !== null && at.tag !== true;
+  // A Viewer is offered no way to save (WD-62): the server would refuse it.
+  const may = useMayChange();
+  const can = may && saving !== null && at.ref !== null && at.tag !== true;
   return {
     round,
     done,
     save: can ? { saving, target: pipeline.default_branch, onSaved, onTheirs } : undefined,
     noSave:
-      at.tag === true
+      may && at.tag === true
         ? `${branch} is a tag, and nothing can be committed to a tag. Choose a branch to save a change.`
         : undefined,
   };
@@ -274,7 +280,7 @@ function After({
       {pipeline.archived ? (
         <p>No run starts: this pipeline is archived.</p>
       ) : (
-        <RunStarted
+        <LaterRunStarted
           organization={reads.organization}
           pipeline={pipeline.name}
           pipelineId={pipeline.id}
@@ -364,6 +370,7 @@ function Opened({
 }) {
   const { source } = reads;
   const action = useAction();
+  const [unsaved, setUnsaved] = useState(false);
   const repository = pipeline.repository_id === undefined ? null : repositoryToRead(pipeline.repository_url);
   const code = useMemo(() => (repository === null ? null : reads.code(repository)), [reads, repository]);
   const at = useStartAt(code, pipeline);
@@ -389,7 +396,7 @@ function Opened({
         ? {
             actions: (
               <StartBox branch={branch}>
-                <Start source={source} pipeline={pipeline} code={code} at={at} action={action} />
+                <Start source={source} pipeline={pipeline} code={code} at={at} action={action} unsaved={unsaved} />
               </StartBox>
             ),
           }
@@ -411,7 +418,7 @@ function Opened({
         <Sections pipeline={pipeline} tab={tab} branch={branch} latest={latest?.number} />
         {tab === "runs" ? <RunsTab name={pipeline.name} list={list} runs={runs} onAgain={onAgain} /> : null}
         {tab === "definition" && repository !== null ? (
-          <DefinitionTab
+          <LaterDefinitionTab
             pipeline={pipeline}
             repository={repository}
             branch={branch}
@@ -420,6 +427,7 @@ function Opened({
             number={latest?.number}
             save={saved.save}
             noSave={saved.noSave}
+            onUnsaved={setUnsaved}
           />
         ) : null}
         {tab === "definition" && repository === null ? (

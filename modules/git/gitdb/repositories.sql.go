@@ -129,6 +129,18 @@ func (q *Queries) CommitIntentOf(ctx context.Context, arg CommitIntentOfParams) 
 	return id, err
 }
 
+const countPublicRepositories = `-- name: CountPublicRepositories :one
+SELECT count(*) FROM git.repositories WHERE org_id = $1 AND visibility = 'public' AND state = 'live'
+`
+
+// How many live repositories of the Organization anyone may read.
+func (q *Queries) CountPublicRepositories(ctx context.Context, orgID uuid.UUID) (int64, error) {
+	row := q.db.QueryRow(ctx, countPublicRepositories, orgID)
+	var count int64
+	err := row.Scan(&count)
+	return count, err
+}
+
 const createRepository = `-- name: CreateRepository :one
 INSERT INTO git.repositories (org_id, id, name, name_key, visibility, default_branch, git_server_id, created_at, updated_at)
 SELECT s.org_id, $1, $2, $3, $4, $5, s.id, now(), now()
@@ -710,7 +722,7 @@ func (q *Queries) MarkCommitRecorded(ctx context.Context, arg MarkCommitRecorded
 const nextPushOrder = `-- name: NextPushOrder :one
 INSERT INTO git.push_counters (org_id, id, last_order) VALUES ($1, $2, 1)
 ON CONFLICT (org_id) DO UPDATE SET last_order = git.push_counters.last_order + 1
-RETURNING last_order
+RETURNING last_order, now()::timestamptz AS recorded_at
 `
 
 type NextPushOrderParams struct {
@@ -718,12 +730,18 @@ type NextPushOrderParams struct {
 	ID    uuid.UUID
 }
 
-// The number of the next push of the Organization, taken on its one row, which the push's transaction holds until it ends.
-func (q *Queries) NextPushOrder(ctx context.Context, arg NextPushOrderParams) (int64, error) {
+type NextPushOrderRow struct {
+	LastOrder  int64
+	RecordedAt time.Time
+}
+
+// The number of the next push of the Organization, taken on its one row, which the push's transaction holds until it ends, and when that
+// transaction began, by the clock of the database.
+func (q *Queries) NextPushOrder(ctx context.Context, arg NextPushOrderParams) (NextPushOrderRow, error) {
 	row := q.db.QueryRow(ctx, nextPushOrder, arg.OrgID, arg.ID)
-	var last_order int64
-	err := row.Scan(&last_order)
-	return last_order, err
+	var i NextPushOrderRow
+	err := row.Scan(&i.LastOrder, &i.RecordedAt)
+	return i, err
 }
 
 const platformRepositoriesBefore = `-- name: PlatformRepositoriesBefore :many
@@ -844,6 +862,50 @@ func (q *Queries) ReleaseAlias(ctx context.Context, arg ReleaseAliasParams) (int
 		return 0, err
 	}
 	return result.RowsAffected(), nil
+}
+
+const repositoriesToPlace = `-- name: RepositoriesToPlace :many
+SELECT id, name, visibility, state FROM git.repositories WHERE org_id = $1 AND id > $2 ORDER BY id LIMIT $3 FOR UPDATE
+`
+
+type RepositoriesToPlaceParams struct {
+	OrgID    uuid.UUID
+	After    uuid.UUID
+	RowLimit int32
+}
+
+type RepositoriesToPlaceRow struct {
+	ID         uuid.UUID
+	Name       string
+	Visibility string
+	State      string
+}
+
+// The repositories after an id, those in the trash included, locked so that none is removed while it is given a place, at most
+// row_limit.
+func (q *Queries) RepositoriesToPlace(ctx context.Context, arg RepositoriesToPlaceParams) ([]RepositoriesToPlaceRow, error) {
+	rows, err := q.db.Query(ctx, repositoriesToPlace, arg.OrgID, arg.After, arg.RowLimit)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []RepositoriesToPlaceRow{}
+	for rows.Next() {
+		var i RepositoriesToPlaceRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.Name,
+			&i.Visibility,
+			&i.State,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const repositoryExists = `-- name: RepositoryExists :one
@@ -1012,6 +1074,148 @@ func (q *Queries) SearchLive(ctx context.Context, arg SearchLiveParams) ([]GitRe
 		return nil, err
 	}
 	return items, nil
+}
+
+const storageFailed = `-- name: StorageFailed :exec
+UPDATE git.repository_storage SET state = 'failed', reason = $1, changed_at = $2
+WHERE org_id = $3 AND id = $4::uuid
+`
+
+type StorageFailedParams struct {
+	Reason       string
+	At           time.Time
+	OrgID        uuid.UUID
+	RepositoryID uuid.UUID
+}
+
+func (q *Queries) StorageFailed(ctx context.Context, arg StorageFailedParams) error {
+	_, err := q.db.Exec(ctx, storageFailed,
+		arg.Reason,
+		arg.At,
+		arg.OrgID,
+		arg.RepositoryID,
+	)
+	return err
+}
+
+const storageMade = `-- name: StorageMade :exec
+DELETE FROM git.repository_storage WHERE org_id = $1 AND id = $2::uuid
+`
+
+type StorageMadeParams struct {
+	OrgID        uuid.UUID
+	RepositoryID uuid.UUID
+}
+
+func (q *Queries) StorageMade(ctx context.Context, arg StorageMadeParams) error {
+	_, err := q.db.Exec(ctx, storageMade, arg.OrgID, arg.RepositoryID)
+	return err
+}
+
+const storageMadeOf = `-- name: StorageMadeOf :exec
+DELETE FROM git.repository_storage WHERE org_id = $1 AND id = ANY($2::uuid[])
+`
+
+type StorageMadeOfParams struct {
+	OrgID uuid.UUID
+	Ids   []uuid.UUID
+}
+
+// The rows of the repositories named that are on disk after all.
+func (q *Queries) StorageMadeOf(ctx context.Context, arg StorageMadeOfParams) error {
+	_, err := q.db.Exec(ctx, storageMadeOf, arg.OrgID, arg.Ids)
+	return err
+}
+
+const storageOf = `-- name: StorageOf :many
+SELECT id AS repository_id, state, reason, changed_at FROM git.repository_storage WHERE org_id = $1 AND id = ANY($2::uuid[])
+`
+
+type StorageOfParams struct {
+	OrgID uuid.UUID
+	Ids   []uuid.UUID
+}
+
+type StorageOfRow struct {
+	RepositoryID uuid.UUID
+	State        string
+	Reason       string
+	ChangedAt    time.Time
+}
+
+// The rows of the repositories named: one with no row is made.
+func (q *Queries) StorageOf(ctx context.Context, arg StorageOfParams) ([]StorageOfRow, error) {
+	rows, err := q.db.Query(ctx, storageOf, arg.OrgID, arg.Ids)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []StorageOfRow{}
+	for rows.Next() {
+		var i StorageOfRow
+		if err := rows.Scan(
+			&i.RepositoryID,
+			&i.State,
+			&i.Reason,
+			&i.ChangedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const storageWaiting = `-- name: StorageWaiting :many
+SELECT id FROM git.repository_storage WHERE org_id = $1 AND id > $2::uuid ORDER BY id LIMIT $3
+`
+
+type StorageWaitingParams struct {
+	OrgID    uuid.UUID
+	After    uuid.UUID
+	PageSize int32
+}
+
+// A page of the repositories that are waited for, by id.
+func (q *Queries) StorageWaiting(ctx context.Context, arg StorageWaitingParams) ([]uuid.UUID, error) {
+	rows, err := q.db.Query(ctx, storageWaiting, arg.OrgID, arg.After, arg.PageSize)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []uuid.UUID{}
+	for rows.Next() {
+		var id uuid.UUID
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		items = append(items, id)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const storageWanted = `-- name: StorageWanted :exec
+INSERT INTO git.repository_storage (org_id, id, state, reason, changed_at)
+VALUES ($1, $2::uuid, 'preparing', '', $3)
+ON CONFLICT (org_id, id) DO UPDATE SET state = 'preparing', reason = '', changed_at = EXCLUDED.changed_at
+`
+
+type StorageWantedParams struct {
+	OrgID        uuid.UUID
+	RepositoryID uuid.UUID
+	At           time.Time
+}
+
+// The repository is asked to be made: preparing from now, whatever it was.
+func (q *Queries) StorageWanted(ctx context.Context, arg StorageWantedParams) error {
+	_, err := q.db.Exec(ctx, storageWanted, arg.OrgID, arg.RepositoryID, arg.At)
+	return err
 }
 
 const trashRepository = `-- name: TrashRepository :one

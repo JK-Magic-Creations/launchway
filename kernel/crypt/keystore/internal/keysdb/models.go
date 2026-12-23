@@ -1431,6 +1431,8 @@ type KernelJob struct {
 	FirstHeldAt *time.Time
 	// class=operational; note=why a job is held back, one of the kernel words
 	HoldReason pgtype.Text
+	// class=operational; note=what the job needs of the server that runs it, as the number of its name
+	Needs pgtype.Int4
 }
 
 // class=operational; about=how many jobs each Organization has in each state, folded from the changes
@@ -1487,6 +1489,8 @@ type KernelJobOrg struct {
 	DueAt time.Time
 	// class=operational
 	Weight int32
+	// class=operational; note=what the ready jobs of the Organization need that not every server has
+	Needs []int32
 }
 
 // class=operational; about=the schedules of the whole cell and when each last fired
@@ -1527,6 +1531,8 @@ type KernelJobServer struct {
 	SeenAt time.Time
 	// class=operational
 	IsSaturated bool
+	// class=operational; note=what the server has that a job may need, unset for a server that does not say
+	Has []int32
 }
 
 // class=operational; about=the work that exactly one server of the cell does, and who holds it
@@ -1555,6 +1561,8 @@ type KernelJobWake struct {
 	IsFullClear bool
 	// class=operational
 	DueAt time.Time
+	// class=operational; note=what the ready job the wake is about needs of the server that runs it
+	Needs pgtype.Int4
 }
 
 // class=operational; about=the members of an Organization, each known to it by its own random id and role only
@@ -1789,6 +1797,24 @@ type KernelOrganizationProfile struct {
 	NameSealed crypt.Sealed
 	// class=operational
 	UpdatedAt time.Time
+}
+
+// class=secret; about=the wrapped keys by which the servers of one cell know one another
+type KernelPeerKey struct {
+	// class=operational
+	ID uuid.UUID
+	// class=operational
+	Version uint32
+	// class=operational
+	State string
+	// class=operational; note=the name of a key-encryption key at the key service, which holds the key itself
+	KekRef string
+	// class=secret; enc=wrapped
+	KeyWrapped crypt.Wrapped
+	// class=operational
+	CreatedAt time.Time
+	// class=operational
+	RetiredAt *time.Time
 }
 
 // class=personal; about=the people who sign in to the Organizations of the installation
@@ -3519,6 +3545,12 @@ type KernelResource struct {
 	CreatedAt time.Time
 	// class=operational
 	UpdatedAt time.Time
+	// class=operational; note=the id of the resource this one follows, none when it follows nothing
+	FollowsID pgtype.UUID
+	// class=operational; note=when a person moved it elsewhere than the one it follows, none while it goes where that one is moved
+	FollowStoppedAt *time.Time
+	// class=operational; note=when the module left it out of its own lists, and so a Project list does, none while it is in them
+	HiddenAt *time.Time
 }
 
 // class=secret; about=join code verifiers for replicas of one server
@@ -3777,6 +3809,12 @@ type KernelStationItem struct {
 	BegunAt *time.Time
 	// class=operational; note=when the Station that works on the item was asked to stop it
 	StoppedAt *time.Time
+	// class=operational; note=the length of the lease from the first renewal after the item was begun, when it is not the length every item has
+	HoldMs pgtype.Int8
+	// class=operational; note=when the lease was given last, which is when the Station was last heard of about the item
+	RenewedAt *time.Time
+	// class=operational; note=the id of the run of the Station program that claimed the item, null in a row an earlier build wrote, so that the word that an earlier run ended does not reach what a later one works on
+	ClaimedStart pgtype.UUID
 }
 
 // class=secret; about=the one-time codes a Station joins a pool with

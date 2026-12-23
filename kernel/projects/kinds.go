@@ -18,8 +18,10 @@ const (
 	KindResourceMoved     entry.Kind = "projects.resource.moved"
 	KindResourceRemoved   entry.Kind = "projects.resource.removed"
 	KindVisibilityChanged entry.Kind = "projects.resource.visibility_changed"
-	KindGraphBackfilled   entry.Kind = "projects.graph.backfilled"
-	KindHooksCaughtUp     entry.Kind = "projects.hooks.caught_up"
+	// KindPublicCarried is the upgrade turning public resources on for an Organization that had public repositories already.
+	KindPublicCarried   entry.Kind = "projects.settings.public_carried"
+	KindGraphBackfilled entry.Kind = "projects.graph.backfilled"
+	KindHooksCaughtUp   entry.Kind = "projects.hooks.caught_up"
 )
 
 // fields are the facts the part's entries may carry.
@@ -61,6 +63,7 @@ func Kinds() []entry.Spec {
 		{KindResourceMoved, "A resource was moved to another Project, and takes what is granted there from then on."},
 		{KindResourceRemoved, "A module removed one of its resources from the register."},
 		{KindVisibilityChanged, "Who may read a resource beyond its grants was changed."},
+		{KindPublicCarried, "The upgrade allowed public resources for an Organization that had public repositories already."},
 		{KindGraphBackfilled, "A page of the Projects that were there before the software graph, or changed while an older build served, was written into it, or the nodes of Projects deleted meanwhile were ended."},
 		{KindHooksCaughtUp, "A module whose hooks on Projects are new to the server was told of a page of the Projects that were already there, or made while it was being told."},
 	}
@@ -70,6 +73,8 @@ func Kinds() []entry.Spec {
 		switch e.kind {
 		case KindGraphBackfilled:
 			fs = []entry.Field{{Name: "projects", Type: entry.FieldInt}, {Name: "removed", Type: entry.FieldInt}}
+		case KindPublicCarried:
+			fs = []entry.Field{{Name: "public_resources", Type: entry.FieldInt}}
 		case KindHooksCaughtUp:
 			fs = []entry.Field{{Name: "module", Type: entry.FieldString, Max: 40}, {Name: "projects", Type: entry.FieldInt}}
 		}

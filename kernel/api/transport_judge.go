@@ -49,16 +49,53 @@ func (e *RefusedPush) Error() string { return e.Message }
 // *RefusedPush refuses the push with its message; any other error refuses it without one, because the rules could not be read.
 type TransportJudge func(ctx context.Context, u *work.Unit, repository uuid.UUID, changes []RefChange) (RefPlan, error)
 
-// judgement keeps what the judge said of a request until the push is recorded.
+// judgement keeps what the judge said of a request until the push is recorded, and what it was asked about.
 type judgement struct {
-	mu   sync.Mutex
-	plan RefPlan
+	mu      sync.Mutex
+	plan    RefPlan
+	changes []RefChange
+	ticks   int
 }
 
-func (j *judgement) keep(p RefPlan) {
+func (j *judgement) keep(p RefPlan, changes []RefChange) {
 	j.mu.Lock()
-	j.plan = p
+	j.plan, j.changes = p, append([]RefChange(nil), changes...)
 	j.mu.Unlock()
+}
+
+// judgeAgainEvery is how many times a running transfer asks after its caller before it has the push judged again (Still is asked
+// twice a second).
+const judgeAgainEvery = 4
+
+// again is what a running push was judged on, when it is time to judge it once more.
+func (j *judgement) again() ([]RefChange, bool) {
+	j.mu.Lock()
+	defer j.mu.Unlock()
+	if j.changes == nil {
+		return nil, false
+	}
+	j.ticks++
+	return j.changes, j.ticks%judgeAgainEvery == 0
+}
+
+// stillTakes is still, and for a push that was judged also asks the judge again from time to time: a repository that was archived, or
+// given a rule, while its objects came in refuses the push before the refs move. A judge that cannot be read the second time does
+// not end what the first allowed.
+func stillTakes(still func(context.Context) error, judged *judgement, judge func(context.Context, []RefChange) (RefPlan, error)) func(context.Context) error {
+	return func(ctx context.Context) error {
+		if err := still(ctx); err != nil {
+			return err
+		}
+		changes, due := judged.again()
+		if !due {
+			return nil
+		}
+		var refused *RefusedPush
+		if _, err := judge(ctx, changes); errors.As(err, &refused) {
+			return refused
+		}
+		return nil
+	}
 }
 
 func (j *judgement) bypassedOf(ref string) []RefBypass {
@@ -87,7 +124,7 @@ func (d *transportDoor) judgeFunc(org tenancy.Organization, repository uuid.UUID
 			}
 			return RefPlan{}, err
 		}
-		judged.keep(plan)
+		judged.keep(plan, changes)
 		return plan, nil
 	}
 }

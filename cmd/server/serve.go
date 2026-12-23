@@ -99,16 +99,16 @@ var (
 	// errNoKeyParticipant: the parts that take part in the deletion of an Organization do not start with the one that destroys
 	// its keys. The cell accepts a list without it; this server does not, because its key service keeps every Organization's keys.
 	errNoKeyParticipant = errors.New("server: the deletion of an Organization must begin with the destruction of its keys")
-	errUsage            = errors.New("usage: server [-listen addr] [-cell name] [-trusted-proxies cidr,...] [-check] [-probe-listen addr] [-drain duration] -database-url-file file " +
+	errUsage            = errors.New("usage: server [-listen addr] [-cell name] [-trusted-proxies cidr,...]... [-check] [-probe-listen addr] [-drain duration] -database-url-file file " +
 		"-erase-database-url-file file -erase-login name -cursor-key-file file -keyring-file file -key-ref ref -public-origin url -web-dir dir " +
 		"-web-headers-file file (-blob-dir dir | -blob-s3-endpoint url -blob-s3-bucket name -blob-s3-credentials-file file) | server migrate ... | " +
-		"server database-script ... | server backup-mac -key-file file -file file | server git-restore -git-root dir -git-bundle-dir dir [-git-binary path] | server contract | server setup-code [host flags] | server recovery-code -operator id -reason text [host flags] | server owner-token [host flags] | server create-organization [host flags]")
+		"server database-script ... | server backup-mac -key-file file -file file | server git-restore -git-root dir -git-bundle-dir dir [-git-binary path] | server contract | server setup-code [host flags] | server rotate-peer-key [host flags] | server recovery-code -operator id -reason text [host flags] | server owner-token [host flags] | server create-organization [host flags]")
 )
 
 // wiring is what a test puts in place of the defaults: the identity part authenticates and authorizes unless it says otherwise.
 type wiring struct {
 	authenticator api.Authenticator
-	authorizer    api.Authorizer
+	authorizer    api.UnitAuthorizer
 	// ready, when set, receives the address the server listens on, once it does.
 	ready chan<- string
 	// clock, when set, replaces the real clock.
@@ -135,7 +135,7 @@ type wiring struct {
 	pacer wait.Pacer
 	// hooksOf, when set, gives the authenticator and the authorizer from the identity part the server made, which a test composes
 	// with its own: it replaces authenticator and authorizer.
-	hooksOf func(*access.Service) (api.Authenticator, api.Authorizer)
+	hooksOf func(*access.Service) (api.Authenticator, api.UnitAuthorizer)
 	// composed, when set, is given the parts the server made, once they are made (a test's way to queue station items).
 	composed func(*parts)
 	// extraModules, when set, are served besides the server's own (a test's: a module that declares what the test needs of the part
@@ -144,6 +144,9 @@ type wiring struct {
 	// providerOptions, when set, are more options of the HTTP clients that reach the identity providers: a test's certificate authority,
 	// and this machine's addresses, which no flag opens.
 	providerOptions []httpclient.Option
+	// memoryOff, when set, has the identity part answer every question from the database (access.Config.MemoryOff), as it does while its
+	// feed is stale: a test's.
+	memoryOff bool
 	// gitRunner runs Git for the Git transport; main supplies it (gitRunner), a test a fake one.
 	gitRunner role.Runner
 }
@@ -205,12 +208,12 @@ func (w wiring) step(name string) {
 }
 
 // hooks are the authenticator and the authorizer: the identity part's, unless the wiring gives others.
-func (w wiring) hooks(ids *access.Service) (api.Authenticator, api.Authorizer) {
+func (w wiring) hooks(ids *access.Service) (api.Authenticator, api.UnitAuthorizer) {
 	if w.hooksOf != nil {
 		authn, authz := w.hooksOf(ids)
 		return authn, api.RefuseAgentDecisions(authz)
 	}
-	authn, authz := api.Authenticator(ids), api.Authorizer(ids)
+	authn, authz := api.Authenticator(ids), api.UnitAuthorizer(ids)
 	if w.authenticator != nil {
 		authn = w.authenticator
 	}
@@ -227,7 +230,7 @@ func (w wiring) hooks(ids *access.Service) (api.Authenticator, api.Authorizer) {
 // serves; nil for every other use of the set, which keeps no repositories on disk. cloneBase and sshAddress are where people reach the
 // server's Git over HTTPS and over SSH, empty when the server was not told.
 func modules(disk *git.DiskLink, cloneBase, sshAddress string) []module.Module {
-	return []module.Module{delivery.Module{}, devices.Module{}, git.Module{Disk: disk, Config: git.Config{CloneBase: cloneBase, MirrorSourceURL: cloneBase, SSHAddress: sshAddress}}, inventory.Module{}, ping.Module{}, pipelines.Module{}, toggles.Module{}, vault.Module{}}
+	return []module.Module{delivery.Module{}, devices.Module{}, git.Module{Disk: disk, SecretsReach: pipelines.SecretsReach, Config: git.Config{CloneBase: cloneBase, MirrorSourceURL: cloneBase, SSHAddress: sshAddress}}, inventory.Module{}, ping.Module{}, pipelines.Module{}, toggles.Module{}, vault.Module{}}
 }
 
 // sourcesOf are the modules' migrations as the data layer's runner takes them: one source for each module that has tables, named
@@ -289,6 +292,8 @@ func hostCommand(ctx context.Context, args []string, out, errOut io.Writer, w wi
 		return backupMac(args[1:], out, errOut), true
 	case "storage-adopt":
 		return storageAdopt(ctx, args[1:], out, errOut, w), true
+	case "rotate-peer-key":
+		return rotatePeerKey(ctx, args[1:], out, errOut, w), true
 	case "setup-code", "recovery-code":
 		return hostCode(ctx, args[0], args[1:], out, errOut, w), true
 	case "owner-token":
@@ -299,15 +304,56 @@ func hostCommand(ctx context.Context, args []string, out, errOut io.Writer, w wi
 	return 0, false
 }
 
+// The bounds of the pool's size: Git's writes hold two connections each and leave one.
+const (
+	minDBConns = 2*role.WritesAtOnce + 2
+	maxDBConns = 1000
+)
+
+func (a serveArgs) checkPool() error {
+	if a.dbConns != 0 && (a.dbConns < minDBConns || a.dbConns > maxDBConns) {
+		return fmt.Errorf("%w: -database-max-connections is %d to %d", errUsage, minDBConns, maxDBConns)
+	}
+	return nil
+}
+
+// poolSize is the size asked of the pool; zero leaves it at the default.
+func (a serveArgs) poolSize() int32 {
+	if a.dbConns > 0 && a.dbConns <= maxDBConns {
+		return int32(a.dbConns)
+	}
+	return 0
+}
+
+// anonymousAtOnce is how many requests that need no credential are served at once: below the pool, which they would else fill.
+func (a serveArgs) anonymousAtOnce() int { return max(4, a.connections()*6/10) }
+
+// readPlaces is how many reads of one kind of credential run at once: three tenths of the pool, so that sessions, tokens and
+// Stations together leave a connection free.
+func (a serveArgs) readPlaces() int { return max(2, a.connections()*3/10) }
+
+// connections is the size of the pool of the application login.
+func (a serveArgs) connections() int {
+	if a.dbConns == 0 {
+		return int(data.DefaultMaxConns)
+	}
+	return a.dbConns
+}
+
 // serveArgs are what the command line says.
 type serveArgs struct {
 	listen, cell                  string
 	dbFile, eraseFile, eraseLogin string
 	keyFile, keyringFile, keyRef  string
 	origin                        string
-	trusted                       []netip.Prefix
-	providers                     []access.PrivateProvider
-	more                          moreArgs
+	// trusted are the proxies in front of the server, in order, the one that connects to it first.
+	trusted [][]netip.Prefix
+	// marks are the headers the furthest of them writes about who connected to it.
+	marks forwarded.Marks
+	// dbConns is the most connections the server's own pool opens; zero is the default.
+	dbConns   int
+	providers []access.PrivateProvider
+	more      moreArgs
 }
 
 // configure reads the command line, and refuses one that leaves out what the server cannot run without, naming it.
@@ -324,8 +370,15 @@ func configure(args []string) (serveArgs, error) {
 	fs.StringVar(&a.keyringFile, "keyring-file", "", "a keyring file (readable by its owner only) that holds the key-encryption keys")
 	fs.StringVar(&a.keyRef, "key-ref", "", "the reference of the key-encryption key that wraps new keys")
 	fs.StringVar(&a.origin, "public-origin", "", "the installation's public origin, https://host[:port], as browsers reach it")
-	proxies := fs.String("trusted-proxies", "", "networks (CIDR, separated by commas) whose X-Forwarded-For header is believed; empty believes none")
+	var proxies []string
+	fs.Func("trusted-proxies", "the networks (CIDR, separated by commas) of one proxy whose X-Forwarded-For is believed; give it once for each proxy a request passes, the one that connects to this server first; none believes none", func(v string) error {
+		proxies = append(proxies, v)
+		return nil
+	})
+	fs.StringVar(&a.marks.Client, "proxy-client-header", "", "a header in which the public proxy, the furthest one named with -trusted-proxies, writes the address of who connected to it; a request where it differs from the address read is counted under one shared address")
+	fs.StringVar(&a.marks.Relayed, "proxy-relayed-header", "", "a header the public proxy puts on a request made by a program on its own platform; a request that carries it is counted under one shared address")
 	providers := fs.String("identity-provider-networks", "", "hosts inside your network that an Organization's OpenID Connect provider may be on, each with its port and the network its address is in, host:port=cidr, separated by commas; @ and the ids of Organizations joined by + after one lets only those use it; empty allows public addresses only")
+	fs.IntVar(&a.dbConns, "database-max-connections", 0, fmt.Sprintf("the most connections the server opens to the database as the application login, at least %d; 0 is %d", minDBConns, data.DefaultMaxConns))
 	a.more.register(fs)
 	if err := fs.Parse(args); err != nil || fs.NArg() != 0 {
 		return serveArgs{}, errUsage
@@ -345,11 +398,13 @@ func configure(args []string) (serveArgs, error) {
 	if err := a.more.validate(); err != nil {
 		return serveArgs{}, err
 	}
-	trusted, err := parseProxies(*proxies)
-	if err != nil {
+	if err := a.checkPool(); err != nil {
+		return serveArgs{}, err
+	}
+	var err error
+	if a.trusted, err = parseProxyChain(proxies); err != nil {
 		return serveArgs{}, fmt.Errorf("the trusted proxies: %w", err)
 	}
-	a.trusted = trusted
 	if a.providers, err = parseProviderNetworks(*providers); err != nil {
 		return serveArgs{}, err
 	}
@@ -369,6 +424,15 @@ func fragments(set *module.Set) []contract.Fragment {
 // servedContract is the contract the server serves: the core and the fragments.
 func servedContract(set *module.Set) (*contract.Document, error) {
 	return contract.Merge(api.CoreContract(), fragments(set)...)
+}
+
+// permissionsServed are the permissions of the contract with the roles that hold each, the tools endpoint's own included.
+func permissionsServed(set *module.Set) ([]contract.Permission, error) {
+	doc, err := contract.Merge(api.CoreContract(), append(fragments(set), api.MCPContract())...)
+	if err != nil {
+		return nil, err
+	}
+	return doc.Permissions(), nil
 }
 
 func printContract(out, errOut io.Writer) int {
@@ -403,6 +467,21 @@ func readSecret(path string) ([]byte, error) {
 		return nil, fmt.Errorf("read %s: %w", path, err)
 	}
 	return []byte(strings.TrimSpace(string(text))), nil
+}
+
+// parseProxyChain reads each proxy's networks, in the order they were given.
+func parseProxyChain(lists []string) ([][]netip.Prefix, error) {
+	var out [][]netip.Prefix
+	for _, list := range lists {
+		networks, err := parseProxies(list)
+		if err != nil {
+			return nil, err
+		}
+		if len(networks) > 0 {
+			out = append(out, networks)
+		}
+	}
+	return out, nil
 }
 
 // parseProxies reads the list of networks whose forwarded-for header is believed.
@@ -536,7 +615,7 @@ func compose(ctx, base context.Context, log *slog.Logger, clk clock.Clock, a ser
 	if err != nil {
 		return nil, err
 	}
-	places, softwareGraph, err := registerParts(base, a, log, rec, api.RecordApart(cell, rec), clk, set, jobReg, cell)
+	places, softwareGraph, err := registerParts(base, a, log, rec, api.RecordApart(cell, rec), clk, set, jobReg, cell, fwd)
 	if err != nil {
 		return nil, err
 	}
@@ -545,7 +624,8 @@ func compose(ctx, base context.Context, log *slog.Logger, clk clock.Clock, a ser
 	if err != nil {
 		return nil, err
 	}
-	queue, err := operate.NewQueue(operate.Config{Cell: cell, Registry: jobReg, Crypt: keys, Clock: clk, Observer: jobsLog{log: log, round: w.round}, Recorder: rec, Units: units})
+	queue, err := operate.NewQueue(operate.Config{Cell: cell, Registry: jobReg, Crypt: keys, Clock: clk, Observer: jobsLog{log: log, round: w.round, missing: &missingNeeds{clock: clk}}, Recorder: rec, Units: units,
+		Has: map[string]func() bool{git.NeedsRepositories: a.more.git.disk.Serves}})
 	if err != nil {
 		return nil, fmt.Errorf("the job queue: %w", err)
 	}
@@ -553,7 +633,7 @@ func compose(ctx, base context.Context, log *slog.Logger, clk clock.Clock, a ser
 	if err = queueUp(ctx, log, fwd, late, jobs.QueueOf(queue), svc); err != nil {
 		return nil, err
 	}
-	ids, ops, err := people(ctx, log, clk, a, set, cell, keys, rec, sp, jobs.QueueOf(queue), w.providerOptions)
+	ids, ops, err := people(ctx, log, clk, a, set, cell, keys, rec, sp, jobs.QueueOf(queue), w)
 	if err != nil {
 		return nil, err
 	}
@@ -584,12 +664,12 @@ func projectsPart(a serveArgs, rec *records.Recorder, clk clock.Clock, set *modu
 
 // people builds the identity part, which serves the operators and the people of the Organizations, with the contract's catalogue
 // of permissions, and the operators' part on Organizations on it.
-func people(ctx context.Context, log *slog.Logger, clk clock.Clock, a serveArgs, set *module.Set, cell *admin.Cell, keys *crypt.Service, rec *records.Recorder, sp stationParts, sweeps access.SweepSubscriber, providerOptions []httpclient.Option) (*access.Service, *orgs.Service, error) {
-	doc, err := servedContract(set)
+func people(ctx context.Context, log *slog.Logger, clk clock.Clock, a serveArgs, set *module.Set, cell *admin.Cell, keys *crypt.Service, rec *records.Recorder, sp stationParts, sweeps access.SweepSubscriber, w wiring) (*access.Service, *orgs.Service, error) {
+	held, err := permissionsServed(set)
 	if err != nil {
 		return nil, nil, fmt.Errorf("the contract: %w", err)
 	}
-	ids, err := startIdentity(ctx, log, clk, a, cell, keys, identityParts{rec: rec, orgs: api.CellOrganizations(cell), permissions: doc.Permissions(), queue: sp.queue, objects: sp.objects, waiters: sp.waiters, jobs: sweeps, roleEntries: a.more.roleEntries, repositories: gitRepositories{}, providerOptions: providerOptions})
+	ids, err := startIdentity(ctx, log, clk, a, cell, keys, identityParts{rec: rec, orgs: api.CellOrganizations(cell), permissions: held, queue: sp.queue, objects: sp.objects, waiters: sp.waiters, jobs: sweeps, roleEntries: a.more.roleEntries, repositories: gitRepositories{}, providerOptions: w.providerOptions, memoryOff: w.memoryOff})
 	if err != nil {
 		return nil, nil, err
 	}
@@ -623,6 +703,10 @@ func registerJobs(reg *operate.Registry, cell *admin.Cell, every time.Duration, 
 	if err := operate.SweepDeletions(reg, cell, every); err != nil {
 		return fmt.Errorf("the sweep of deleted Organizations: %w", err)
 	}
+	// The repositories of a deleted Organization are on the disk of the Git role, which alone can remove them.
+	if err := reg.Prefer(operate.SweepName, git.NeedsRepositories); err != nil {
+		return fmt.Errorf("the sweep of deleted Organizations: %w", err)
+	}
 	if err := operate.ReviveParked(reg, operate.DefaultReviveEvery); err != nil {
 		return fmt.Errorf("the revival of parked jobs: %w", err)
 	}
@@ -642,7 +726,7 @@ func openPools(ctx context.Context, a serveArgs) (*data.Pool, *data.Pool, error)
 	if err != nil {
 		return nil, nil, err
 	}
-	pool, err := data.Open(ctx, data.Config{URL: string(url), Name: "launchway-server"})
+	pool, err := data.Open(ctx, data.Config{URL: string(url), Name: "launchway-server", MaxConns: a.poolSize()})
 	if err != nil {
 		return nil, nil, fmt.Errorf("open the database: %w", err)
 	}
@@ -651,6 +735,7 @@ func openPools(ctx context.Context, a serveArgs) (*data.Pool, *data.Pool, error)
 		pool.Close()
 		return nil, nil, fmt.Errorf("open the database as the erase login: %w", err)
 	}
+	a.more.git.roots.pool.Store(pool)
 	return pool, erase, nil
 }
 
@@ -674,8 +759,18 @@ func checkedSchema(ctx context.Context, log *slog.Logger, pool *data.Pool, set *
 // configuredModules loads the modules the server serves and gives them the cell's values of their settings, from the command
 // line (-setting module.name=value): a module or a setting the server does not have, or a value its declaration does not take,
 // refuses the start before anything is opened.
-func configuredModules(values map[string]string, disk *git.DiskLink, cloneBase, sshAddress string, extra []module.Module) (*module.Set, error) {
-	set, err := module.Load(append(modules(disk, cloneBase, sshAddress), extra...)...)
+func configuredModules(values map[string]string, g gitArgs, extra []module.Module) (*module.Set, error) {
+	mods := append(modules(g.disk, g.publicURL, g.ssh.offered(g)), extra...)
+	for i := range mods {
+		if hosting, ok := mods[i].(git.Module); ok {
+			hosting.Elsewhere = g.roots.inUse
+			if g.peer != nil {
+				hosting.Peer = g.peer
+			}
+			mods[i] = hosting
+		}
+	}
+	set, err := module.Load(mods...)
 	if err != nil {
 		return nil, fmt.Errorf("the modules: %w", err)
 	}
@@ -687,11 +782,14 @@ func configuredModules(values map[string]string, disk *git.DiskLink, cloneBase, 
 
 // loadInputs reads what the server is made from before it opens a connection: the modules with the cell's values of their
 // settings, the web application and the blob stores.
-func loadInputs(a serveArgs, log *slog.Logger, clk clock.Clock) (*module.Set, *site, *blob.Stores, error) {
+func loadInputs(a *serveArgs, log *slog.Logger, clk clock.Clock) (*module.Set, *site, *blob.Stores, error) {
+	if err := a.more.git.makeLinks(log); err != nil {
+		return nil, nil, nil, err
+	}
 	if err := checkNeededFiles(a.neededFiles()); err != nil {
 		return nil, nil, nil, err
 	}
-	set, err := configuredModules(a.more.settings, a.more.git.disk, a.more.git.publicURL, a.more.git.ssh.offered(a.more.git), a.more.extra)
+	set, err := configuredModules(a.more.settings, a.more.git, a.more.extra)
 	if err != nil {
 		return nil, nil, nil, err
 	}
@@ -707,12 +805,11 @@ func loadInputs(a serveArgs, log *slog.Logger, clk clock.Clock) (*module.Set, *s
 }
 
 func serve(ctx, base context.Context, log *slog.Logger, a serveArgs, w wiring, out io.Writer) error {
-	a.more.git.makeLinks()
 	clk := w.clock
 	if clk == nil {
 		clk = clock.Real()
 	}
-	set, web, stores, err := loadInputs(a, log, clk)
+	set, web, stores, err := loadInputs(&a, log, clk)
 	if err != nil {
 		return err
 	}
@@ -750,8 +847,8 @@ func serve(ctx, base context.Context, log *slog.Logger, a serveArgs, w wiring, o
 	}
 	srv, err := api.NewServer(base, api.Config{
 		Modules: append(p.started.API(), trailModule, p.orgs, p.places), Units: p.units, Identity: p.access, Organizations: api.CellOrganizations(p.cell), Platform: api.CellPlatform(p.cell), Authenticator: authn, Authorizer: authz,
-		Recorder: p.rec, Crypt: p.keys, Jobs: jobs.QueueOf(p.queue), Web: web, MCP: mcp.New(a.more.mcp.options(mcp.Options{Clock: clk, Origins: []string{a.origin}})),
-		Ready: ready, ReadyCacheFor: readyCacheFor, Logger: log, Clock: clk, CursorKeys: [][]byte{key}, TrustedProxies: a.trusted,
+		Recorder: p.rec, Crypt: p.keys, Jobs: jobs.QueueOf(p.queue), Web: web, MCP: a.more.mcp.endpoint(mcp.Options{Clock: clk, Origins: []string{a.origin}}),
+		Ready: ready, ReadyCacheFor: readyCacheFor, Logger: log, Clock: clk, CursorKeys: [][]byte{key}, TrustedProxies: a.trusted, ProxyMarks: a.marks, MaxAnonymousInFlight: a.anonymousAtOnce(),
 	})
 	if err != nil {
 		return fmt.Errorf("build the server: %w", err)
@@ -788,12 +885,15 @@ func startAuxiliary(ctx, base context.Context, log *slog.Logger, clk clock.Clock
 	ready []api.ReadyCheck, schema *schemaWatch, watch *records.SearchWatch, w wiring,
 ) (auxiliary, error) {
 	gitLaunch := a.more.git
-	gitLaunch.trusted = a.trusted
+	gitLaunch.trusted, gitLaunch.marks = a.trusted, a.marks
 	gitLaunch.ssh.access = p.access
 	gitLaunch.pool = p.pool
 	gitLaunch.census = &gitCensus{cell: p.cell, clock: clk, log: log}
-	stopGit, err := startGit(base, log, clk, gitLaunch, w.gitRunner, bindBrowser(a.more.git.disk, gitDoorFactory(p, authz, clk, log, a.more.git.addressPrefixes(), a.trusted)))
+	stopGit, err := startGit(base, log, clk, gitLaunch, w.gitRunner, bindBrowser(a.more.git.disk, gitDoorFactory(p, authz, clk, log, a.more.git.addressPrefixes(), a.trusted, a.marks, a.anonymousAtOnce())))
 	if err != nil {
+		return auxiliary{}, err
+	}
+	if stopGit, err = startPeers(ctx, base, log, a.more.git, p.access, stopGit); err != nil {
 		return auxiliary{}, err
 	}
 	stopProbe, err := startProbe(ctx, log, a.more.probeListen, probePort{checks: ready, bundles: a.more.git.bundles.link, schema: schema, rec: p.rec, watch: watch, log: log}, w.probe)
@@ -829,6 +929,9 @@ func gitDrain(base context.Context, stopGit func(context.Context) error) (begin 
 // reportCheck answers -check: it reports what the server would need to start, the listen addresses included, and opens nothing.
 func reportCheck(ctx context.Context, out io.Writer, a serveArgs, w wiring, state data.SchemaState, p *parts, ready []api.ReadyCheck) error {
 	checks := []api.ReadyCheck{{Name: "listen", Check: canListen(a.listen)}}
+	if a.more.git.peerListen != "" {
+		checks = append(checks, api.ReadyCheck{Name: "git-peer-listen", Check: canListen(a.more.git.peerListen)})
+	}
 	if a.more.probeListen != "" {
 		checks = append(checks, api.ReadyCheck{Name: "probe-listen", Check: canListen(a.more.probeListen)})
 	}

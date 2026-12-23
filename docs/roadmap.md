@@ -12,7 +12,7 @@ question: What exists, and what is scheduled for the next four weeks?
 The status of a part is one of **Built** (on the main branch, covered by the checks), **Building** (partly on the main branch or being written) and **Planned** (not built, or built only in part as stated).
 
 <!-- status:counts -->
-Of 34 parts of the platform, 17 are built, 13 are being built and 4 are planned. Updated 2026-12-21.
+Of 34 parts of the platform, 16 are built, 14 are being built and 4 are planned. Updated 2026-12-21.
 <!-- /status:counts -->
 
 <!-- status:window -->
@@ -78,7 +78,7 @@ It is set again every Friday: what was finished moves to **Now**, and the scope 
 | [Data layer](concepts/data-layer.md) | Built | Bounded connections and transactions, four logins, checked migrations, generated queries. |
 | [Expression language](concepts/expressions.md) | Built | One expression language, checked on save and metered when run. |
 | [Job queue](concepts/job-queue.md) | Built | Background work in the database, fair between Organizations. |
-| [Encryption at rest](concepts/encryption-at-rest.md) | Built | Secrets and customer content sealed under a key of each Organization. |
+| [Encryption at rest](concepts/encryption-at-rest.md) | Building | Secrets and customer content sealed under a key of each Organization. |
 | [Data classification](concepts/data-classification.md) | Built | Every column declares its class; the build refuses a protected value in the clear. |
 | [API](concepts/api.md) | Built | One contract, one error shape, idempotency and the ledger entry in the effect's transaction. |
 | [Web application](concepts/web-app.md) | Built | The frame, the generated client, the home page, the repository and pipeline lists, a repository's code, branches and commits, a pipeline's runway and runs, a run's steps, logs and artifacts, key pages, lessons, and design rules the build enforces; the Project pages wait for server operations. |
