@@ -218,7 +218,7 @@ Readiness (`/v1/ready`) passes when the application login and the erase login an
 | `server git-restore -git-root DIR -git-bundle-dir DIR [-git-binary P]` | Makes a Git disk from the bundles and manifest of another one, into a directory that holds no repository, and compares every ref with the manifest. The server must not be running on it. |
 | `server contract` | Prints the merged contract and exits. |
 | `server setup-code` and `server recovery-code` | Print a one-time code for an operator's passkey and exit; their flags are in [Operator access reference](operator-access.md#host-commands). |
-| `server rotate-peer-key` | Make a new version of the key the servers of a cell prove themselves to one another with, and exit. Takes `-cell`, `-database-url-file`, `-keyring-file`, `-key-ref` and `-public-origin` as the server does. See [Cell peers](../architecture/server-roles.md#cell-peers-are-not-role-servers). |
+| `server rotate-peer-key` | Make a new version of the key the servers of a cell prove themselves to one another with, and exit. Takes `-cell`, `-database-url-file`, `-keyring-file`, `-key-ref` and `-public-origin` as the server does. A key that was rotated before is rotated again only with `-servers-restarted`. See [Cell peers](../architecture/server-roles.md#cell-peers-are-not-role-servers). |
 
 ## Behind a public proxy
 
