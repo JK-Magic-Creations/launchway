@@ -383,7 +383,9 @@ func (s *Server) runGit(ctx context.Context, c *call, l *lease, protocol string,
 		}
 		prepareAnswer(out.w, out, c.req, protocol)
 		// The push is held whole before Git starts, so this may go out ahead of Git's answer.
-		note(s.log, "tell which refs are taken", tellRefused(out, c.sideband, updates))
+		if terr := tellRefused(out, c.sideband, updates); terr != nil {
+			return "", false, nil
+		}
 		err := s.storage.git.runner.Run(ctx, proc)
 		return stderr.String(), true, err
 	}
@@ -498,10 +500,6 @@ func (s *Server) openBody(ctx context.Context, w *respWriter, r *http.Request, c
 func (s *Server) allowPush(ctx context.Context, w http.ResponseWriter, r *http.Request, c *call, req pushRequest) bool {
 	if !req.reportStatus {
 		s.refuse(w, c, OutcomeBadRequest, http.StatusBadRequest, "This push did not ask the server for the status of each ref, which the server needs to report how Git answered each command. Update your Git client.")
-		return false
-	}
-	if why := atomicRefused(req); why != "" {
-		s.refuse(w, c, OutcomeRefused, http.StatusForbidden, why)
 		return false
 	}
 	if s.gate == nil && c.judge == nil {

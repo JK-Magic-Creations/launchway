@@ -123,8 +123,6 @@ type pushRequest struct {
 	// wrapped in sideband packets, which Git does only for side-band-64k.
 	reportStatus bool
 	sideband     bool
-	// atomic says the client asked that the refs move all together or not at all.
-	atomic bool
 	// capabilities are the ones the server passes on, in the order it passes them: the rest are not given to Git.
 	capabilities []string
 }
@@ -248,7 +246,7 @@ func (req *pushRequest) readCapabilities(caps string) error {
 		}
 	}
 	req.reportStatus = asked["report-status"] || asked["report-status-v2"]
-	req.sideband, req.atomic = asked["side-band-64k"], asked["atomic"]
+	req.sideband = asked["side-band-64k"]
 	req.capabilities = nil
 	for _, c := range []string{"report-status", "report-status-v2", "side-band-64k", "atomic", "quiet", "object-format=" + string(req.format)} {
 		if asked[c] {

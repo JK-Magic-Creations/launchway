@@ -98,12 +98,6 @@ func refuseArchived(ctx context.Context, u *work.Unit, repo uuid.UUID) error {
 // kindSecretRef is what a refusal says was forbidden when an agent would write where secrets are given.
 const kindSecretRef = "secret_ref"
 
-// canReachSecrets says whether a change writes a ref whose runs could be given a secret: nothing is written by a deletion, and nothing
-// runs for a note.
-func canReachSecrets(c api.RefChange) bool {
-	return !isZeroObject(c.New) && !strings.HasPrefix(c.Ref, "refs/notes/")
-}
-
 // writtenByAgent is what an agent is told then: what to do instead.
 const writtenByAgent = "runs of it are given secrets and no rule of this repository that a person set covers it (the one a repository is made with counts once a person has changed it, and one of the Organization when it forbids direct pushes), so an agent does not write to it: push another branch and open a pull request, or ask a person to set the rule of this ref"
 
@@ -130,7 +124,8 @@ func (h *Hosting) secretRefsForAgent(ctx context.Context, u *work.Unit, repo uui
 		if err != nil {
 			return nil, err
 		}
-		if len(covering) == 0 && canReachSecrets(c) {
+		// Nothing runs for a note, so no secret is in its reach.
+		if len(covering) == 0 && !isZeroObject(c.New) && !strings.HasPrefix(c.Ref, "refs/notes/") {
 			refs = append(refs, c.Ref)
 		}
 	}

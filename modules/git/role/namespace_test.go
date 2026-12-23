@@ -15,7 +15,7 @@ func TestAPushWritesBranchesTagsAndNotesAndNothingElse(t *testing.T) {
 	work := alice.workdir(h.url(org, repo))
 	alice.commit(work, "a", "a", "a")
 	others := []string{"main:refs/pull/1/head", "main:refs/imported/x", "main:refs/foo"}
-	if out, err := alice.run(work, append([]string{"push", "--atomic", "origin", "main"}, others...)...); err == nil || !strings.Contains(out, "all or nothing") {
+	if out, err := alice.run(work, append([]string{"push", "--atomic", "origin", "main"}, others...)...); err == nil {
 		t.Fatalf("an atomic push with other names was taken:\n%s", out)
 	}
 	if refs := alice.must(work, "ls-remote", "origin"); strings.Contains(refs, "refs/") {
