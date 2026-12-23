@@ -574,7 +574,7 @@ func (p pullComparer) read(ctx context.Context, it readItem) readResult {
 		case out.cut(ctx, merr):
 			return out
 		case merr == nil:
-			out.forced = moved.Behind > 0
+			out.forced = moved.MergeBase != moved.Base // the count may be missing
 		case commitMissing(merr):
 			out.forced = true
 		default:

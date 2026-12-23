@@ -40,7 +40,10 @@ type cmpBrowser struct {
 	// slow makes every comparison wait until the time it was given ends, as one of a storage too slow to answer does.
 	slow  bool
 	calls atomic.Int32
-	last  atomic.Pointer[gitview.CompareQuery]
+	// targets are the commits of the target, hex("2") when none are named: with these a head has got.MergeBase in common. With any other, which is
+	// a head from before, it has that very commit, unless got.Behind says that it lacks some of it.
+	targets []string
+	last    atomic.Pointer[gitview.CompareQuery]
 	// bases are the starting points of the comparisons, in order.
 	mu    sync.Mutex
 	bases []string
@@ -81,7 +84,16 @@ func (c *cmpBrowser) Compare(ctx context.Context, _ gitview.Caller, q gitview.Co
 	if c.failFrom != "" && q.Base == c.failFrom {
 		return gitview.Compare{}, gitview.ErrNotReady
 	}
-	return c.got, c.err
+	out := c.got
+	out.Base, out.Head = q.Base, q.Head
+	targets := c.targets
+	if targets == nil {
+		targets = []string{hex("2")}
+	}
+	if out.Behind == 0 && !slices.Contains(targets, q.Base) {
+		out.MergeBase = q.Base
+	}
+	return out, c.err
 }
 
 func hex(c string) string { return strings.Repeat(c, 40) }
@@ -233,7 +245,7 @@ func (w *mirrorWorld) pending(t *testing.T, id uuid.UUID) []int32 {
 // branch, a closed pull request, a branch made or deleted) gains nothing (GIT-28).
 func TestAPushGivesTheOpenPullRequestsItTouchesARevision(t *testing.T) {
 	w := newMirrorWorld(t)
-	fb := &cmpBrowser{got: gitview.Compare{MergeBase: hex("9")}}
+	fb := &cmpBrowser{got: gitview.Compare{MergeBase: hex("9")}, targets: []string{hex("2"), hex("5")}}
 	w.h.SetBrowserForTest(fb)
 	closed := w.pull(t, 2, "topic", "main", "closed")
 	open := w.pull(t, 1, "topic", "main", "open")
@@ -405,7 +417,7 @@ func (w *mirrorWorld) reopened(t *testing.T, number int32, head, base string) {
 // request holds, and a comparison with it would call an ordinary push a rewrite or fail to find it.
 func TestARevisionIsComparedWithTheHeadOfTheRevisionBeforeIt(t *testing.T) {
 	w := newMirrorWorld(t)
-	fb := &cmpBrowser{got: gitview.Compare{MergeBase: hex("9"), Behind: 3}}
+	fb := &cmpBrowser{got: gitview.Compare{MergeBase: hex("9"), Behind: 3}, targets: []string{hex("2"), hex("8")}}
 	w.h.SetBrowserForTest(fb)
 	id := w.pull(t, 1, "topic", "main", "open")
 	// The branch was deleted and made again at another commit while the pull request was closed: reopening records the move.
@@ -591,6 +603,34 @@ func TestAGitThatIsKilledCostsNoAttemptAndTheRevisionIsSettledWhenGitAnswers(t *
 			}
 		})
 	}
+}
+
+// Whether a push rewrote history is read from the commit the two heads have in common. How many commits they are apart is counted for the pages, to
+// a bound: a count that was not made says nothing of the push, and does not make a rewrite an ordinary push.
+func TestAPushIsMarkedAsARewriteAlsoWhenTheCommitsCannotBeCounted(t *testing.T) {
+	w, runner := newMirrorWorld(t), &killedGit{}
+	srv, r := realGit(t, w.scope.Organization().ID(), w.repo.ID, runner)
+	w.h.SetBrowserForTest(srv)
+	trunk := r.commit(t, "trunk")
+	before := r.commit(t, "before", trunk)
+	after := r.commit(t, "after", before)
+	over := r.commit(t, "instead", trunk)
+	r.run(t, "update-ref", "refs/heads/main", trunk)
+	r.run(t, "update-ref", "refs/heads/topic", over)
+	r.run(t, "update-ref", "refs/heads/kept", after) // the head before is still there to compare with
+	id := w.pull(t, 1, "topic", "main", "open")
+	w.moved(t, "refs/heads/main", hex("2"), trunk)
+	w.moved(t, "refs/heads/topic", hex("1"), before)
+	w.moved(t, "refs/heads/topic", before, after)
+	w.moved(t, "refs/heads/topic", after, over)
+	command := "rev-list"
+	runner.command.Store(&command)
+	w.settle(t)
+	if left := w.pending(t, id); len(left) != 0 {
+		t.Fatalf("the revisions %v are not read", left)
+	}
+	w.wantsRevision(t, "a push that adds a commit", id, 3, 4, after, false)
+	w.wantsRevision(t, "a push over it", id, 4, 5, over, true)
 }
 
 // One run spends at most its time on Git, however many revisions it took: the one it was reading when the time was over and the ones it did
