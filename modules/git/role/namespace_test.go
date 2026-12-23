@@ -31,15 +31,7 @@ func TestAPushWritesEveryNameButTheServersOwn(t *testing.T) {
 	if err == nil || strings.Count(out, "[remote rejected]") != len(own) || !strings.Contains(out, "is the server's own") {
 		t.Errorf("the push: %v\n%s", err, out)
 	}
-	refs := alice.must(work, "ls-remote", "origin")
-	for _, want := range theirs {
-		if !strings.Contains(refs, want) {
-			t.Errorf("%s was not written:\n%s", want, refs)
-		}
-	}
-	if strings.Contains(refs, "refs/launchway") {
-		t.Errorf("a ref of the server's was written:\n%s", refs)
-	}
+	wantRefs(t, alice.must(work, "ls-remote", "origin"), theirs)
 	got := h.rec.received()
 	if len(got) != 1 || len(got[0].Updates) != len(theirs) {
 		t.Errorf("the pushes told of: %+v", got)
@@ -53,7 +45,20 @@ func TestAPushWritesEveryNameButTheServersOwn(t *testing.T) {
 	if out, err = alice.run(work, "push", "origin", ":refs/launchway/pulls/1/merge"); err == nil {
 		t.Errorf("a ref of the server's was deleted:\n%s", out)
 	}
-	if refs = alice.must(work, "ls-remote", "origin"); !strings.Contains(refs, "refs/launchway/pulls/1/merge") {
+	if refs := alice.must(work, "ls-remote", "origin"); !strings.Contains(refs, "refs/launchway/pulls/1/merge") {
 		t.Errorf("the server's ref is gone:\n%s", refs)
+	}
+}
+
+// wantRefs holds a listing to every name a pusher wrote and none of the server's.
+func wantRefs(t *testing.T, refs string, want []string) {
+	t.Helper()
+	for _, ref := range want {
+		if !strings.Contains(refs, ref) {
+			t.Errorf("%s was not written:\n%s", ref, refs)
+		}
+	}
+	if strings.Contains(refs, "refs/launchway") {
+		t.Errorf("a ref of the server's was written:\n%s", refs)
 	}
 }

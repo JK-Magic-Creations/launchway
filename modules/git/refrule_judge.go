@@ -21,6 +21,9 @@ func (h *Hosting) judgePush(ctx context.Context, u *work.Unit, repo uuid.UUID, c
 	if err := refuseArchived(ctx, u, repo); err != nil {
 		return api.RefPlan{}, err
 	}
+	if err := agentNames(u, repo, changes); err != nil {
+		return api.RefPlan{}, err
+	}
 	return h.judgeRules(ctx, u, repo, changes)
 }
 
@@ -46,9 +49,6 @@ func (h *Hosting) judgeRules(ctx context.Context, u *work.Unit, repo uuid.UUID, 
 		return api.RefPlan{}, err
 	}
 	who := ruleActor(u.Actor())
-	if err = agentNames(u, repo, changes); err != nil {
-		return api.RefPlan{}, err
-	}
 	var plan api.RefPlan
 	var lines []string
 	var first *refusedRef
