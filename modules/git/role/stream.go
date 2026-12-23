@@ -244,6 +244,10 @@ func watchAccess(ctx context.Context, cancel context.CancelCauseFunc, log *slog.
 				}
 				log.Error("a transfer is ended: whether its caller may go on could not be read", "error", err)
 			}
+			if errors.Is(err, ErrAccessEnded) {
+				cancel(err) // it may say why
+				return
+			}
 			cancel(ErrAccessEnded)
 		})
 	})

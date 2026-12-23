@@ -1,0 +1,12 @@
+# schema: -
+# template: edgeProxy.from is required
+edgeProxy:
+  enabled: true
+  image: registry.internal.example/launchway/envoy:v1.40.2@sha256:7777777777777777777777777777777777777777777777777777777777777777
+  serverCertificate: {name: edge-tls}
+  clientAuthority: {name: "edge-ca"}
+  from: []
+server:
+  trustedProxies: [["10.244.0.0/16"]]
+ingress:
+  enabled: false

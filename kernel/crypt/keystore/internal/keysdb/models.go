@@ -1795,6 +1795,24 @@ type KernelOrganizationProfile struct {
 	UpdatedAt time.Time
 }
 
+// class=secret; about=the wrapped keys by which the servers of one cell know one another
+type KernelPeerKey struct {
+	// class=operational
+	ID uuid.UUID
+	// class=operational
+	Version uint32
+	// class=operational
+	State string
+	// class=operational; note=the name of a key-encryption key at the key service, which holds the key itself
+	KekRef string
+	// class=secret; enc=wrapped
+	KeyWrapped crypt.Wrapped
+	// class=operational
+	CreatedAt time.Time
+	// class=operational
+	RetiredAt *time.Time
+}
+
 // class=personal; about=the people who sign in to the Organizations of the installation
 type KernelPerson struct {
 	// class=operational; note=a pseudonymous reference to a person: a random id the identity part gives the person, never a name or an address, and never shown to an Organization: a key, so the classification keeps it operational, and no column joins it to a name or an address
@@ -3781,6 +3799,12 @@ type KernelStationItem struct {
 	BegunAt *time.Time
 	// class=operational; note=when the Station that works on the item was asked to stop it
 	StoppedAt *time.Time
+	// class=operational; note=the length of the lease from the first renewal after the item was begun, when it is not the length every item has
+	HoldMs pgtype.Int8
+	// class=operational; note=when the lease was given last, which is when the Station was last heard of about the item
+	RenewedAt *time.Time
+	// class=operational; note=the id of the run of the Station program that claimed the item, null in a row an earlier build wrote, so that the word that an earlier run ended does not reach what a later one works on
+	ClaimedStart pgtype.UUID
 }
 
 // class=secret; about=the one-time codes a Station joins a pool with

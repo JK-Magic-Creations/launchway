@@ -51,7 +51,7 @@ type MirrorSettingsBody struct {
 	IntervalSecs int64          `json:"interval_seconds,omitempty"`
 	Refs         []string       `json:"refs,omitempty"`
 	Enabled      *bool          `json:"enabled,omitempty"`
-	// AllowInternal is the choice to push to a name or private address inside a network; it needs a passkey asserted in the last 5 minutes.
+	// AllowInternal is the choice to push to a name or private address inside a network.
 	AllowInternal bool `json:"allow_internal,omitempty"`
 }
 
@@ -177,7 +177,10 @@ func (h *Hosting) createMirror(ctx context.Context, call *api.OrgCall, in Mirror
 	if err != nil {
 		return MirrorBody{}, problem(err)
 	}
-	if err = freshPasskey(call, s.AllowInternal); err != nil {
+	if s, err = h.validSettings(s); err != nil {
+		return MirrorBody{}, mirrorProblem(err)
+	}
+	if err = api.FreshPasskey(call.Call, stepUpWithin); err != nil {
 		return MirrorBody{}, err
 	}
 	m, err := h.CreateMirror(ctx, call.Unit, r.ID, s)
@@ -187,21 +190,20 @@ func (h *Hosting) createMirror(ctx context.Context, call *api.OrgCall, in Mirror
 	return mirrorBodyOf(m), nil
 }
 
-// stepUpSeconds is how recent the caller's last passkey assertion must be for a choice that widens what a mirror may reach.
-const stepUpSeconds = 300
-
-// freshPasskey refuses a widening choice (needed true) from a caller whose last passkey assertion is older than five minutes, or that has
-// none, as the contract's step-up does for a whole operation: here only the request that makes the choice needs it.
-func freshPasskey(call *api.OrgCall, needed bool) error {
-	if !needed {
-		return nil
+// sendsElsewhere says whether a change of a mirror sends the repository, or a credential of a store, where nobody with a fresh passkey
+// sent it before: another address, another credential, another pool (whose Stations are given the credential), or the choice of an address
+// inside a network, taken or taken up again. The request names the credential whenever it names an address, so there is none that stays
+// named for a place it was not named for. Stopping a mirror asks for no passkey, nor does a change of anything else.
+func sendsElsewhere(old gitdb.GitPushMirror, in MirrorSettings) bool {
+	if old.TargetUrl != in.URL || old.CredentialStore != in.Credential.Store || old.CredentialKey != in.Credential.Key || old.PoolID != in.Pool {
+		return true
 	}
-	age := call.Now().Sub(call.Principal.AuthTime)
-	if call.Principal.AuthTime.IsZero() || age < 0 || age > stepUpSeconds*time.Second {
-		return api.NewError("step_up_required", "Use your passkey again, then repeat the request.")
-	}
-	return nil
+	return in.AllowInternal && (!old.AllowInternal || in.Enabled && !old.IsEnabled)
 }
+
+// stepUpWithin is how recent the caller's last passkey assertion must be for a change that sends a mirror
+// elsewhere; gitCreateMirror asks for the same in its contract.
+const stepUpWithin = 5 * time.Minute
 
 func (h *Hosting) getMirror(ctx context.Context, call *api.OrgCall, _ api.None) (MirrorBody, error) {
 	r, err := h.repositoryOf(ctx, call, false)
@@ -232,8 +234,21 @@ func (h *Hosting) updateMirror(ctx context.Context, call *api.OrgCall, in Mirror
 	if err != nil {
 		return MirrorBody{}, problem(err)
 	}
-	if err = freshPasskey(call, s.AllowInternal); err != nil {
-		return MirrorBody{}, err
+	// What cannot be made is refused before a passkey is asked for.
+	if s, err = h.validSettings(s); err == nil {
+		err = h.poolMustExist(ctx, call.Unit, s.Pool)
+	}
+	if err != nil {
+		return MirrorBody{}, mirrorProblem(err)
+	}
+	was, err := lockMirror(ctx, call.Unit, r.ID, id)
+	if err != nil {
+		return MirrorBody{}, mirrorProblem(err)
+	}
+	if sendsElsewhere(was.set, s) {
+		if err = api.FreshPasskey(call.Call, stepUpWithin); err != nil {
+			return MirrorBody{}, err
+		}
 	}
 	m, err := h.UpdateMirror(ctx, call.Unit, r.ID, id, s)
 	if err != nil {
@@ -319,7 +334,7 @@ func (h *Hosting) held(ctx context.Context, u *work.Unit, item uuid.UUID, fence 
 	// The Station has read what to push, so the push may have effects from here: the item is begun, which is never handed back to
 	// another Station when its lease ends (it is failed as lost and the mirror is pushed again after the backoff). A second read of the
 	// same Station under the same fence finds it begun already, which is no reason to refuse it.
-	if err = h.stations.BeginIn(ctx, u, u.Actor().Ref, item, fence); err != nil && !errors.Is(err, stations.ErrBegun) {
+	if err = h.stations.BeginIn(ctx, u, u.Actor().Ref, item, fence, 0); err != nil && !errors.Is(err, stations.ErrBegun) {
 		return MirrorPushHeld{}, stationItemError(err)
 	}
 	return out, nil

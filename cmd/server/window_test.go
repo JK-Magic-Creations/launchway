@@ -75,11 +75,76 @@ func TestTheBuildStartsWhileTheLastRemovingMigrationsOfEverySourceAreHeld(t *tes
 		t.Fatal(err)
 	}
 	url := testlib.DatabaseURLBetweenBuilds(t, sources...)
-	if res := heldBack(t, url, files); len(res.Done) != 0 || len(res.Held) == 0 {
-		t.Errorf("the run before the rollout applied %d files and held back %d", len(res.Done), len(res.Held))
+	// None is held when an expanding file is the last of every source, as in a release that only adds.
+	want := 0
+	for i, m := range files {
+		if m.Removing() && !followedByExpanding(files[i:]) {
+			want++
+		}
+	}
+	if res := heldBack(t, url, files); len(res.Done) != 0 || len(res.Held) != want {
+		t.Errorf("the run before the rollout applied %d files and held back %d, want none and %d", len(res.Done), len(res.Held), want)
 	}
 	if out, err := startWith(t, setupOn(t, url), "-check"); err != nil {
 		t.Errorf("the check of a build whose last removing migrations are all held: %v\n%s", err, out)
+	}
+}
+
+// lastRemovingFollowed is, for each source, the first file of its last group of removing ones that an expanding one follows.
+func lastRemovingFollowed(files []data.Migration) map[string]data.Migration {
+	first := map[string]data.Migration{}
+	for i, m := range files {
+		starts := i == 0 || files[i-1].Source != m.Source || !files[i-1].Removing()
+		if m.Removing() && starts && followedByExpanding(files[i:]) {
+			first[m.Source] = m
+		}
+	}
+	return first
+}
+
+// This build adds what trying a step again needs behind the removing migrations of the release that brought running a Flight again. On a
+// database where that release was not finished it does not start, and names both.
+func TestTheServerRefusesToStartBeforeTheReleaseThatRepeatsFlightsIsFinished(t *testing.T) {
+	s := setupOn(t, testlib.DatabaseURLBeforeNamed(t, "pipelines", "contract_reruns", moduleSources(t)...))
+	out, err := startWith(t, s, "-check")
+	var unfinished *data.UnfinishedReleaseError
+	if !errors.As(err, &unfinished) || !errors.Is(err, data.ErrBehind) {
+		t.Fatalf("a start on the release before, whose removing migrations have not run: %v\n%s", err, out)
+	}
+	if unfinished.Migration != "pipelines/0026_retry" || !slices.Equal(unfinished.Held, []string{"pipelines/0024_contract_reruns", "pipelines/0025_contract_validate_reruns"}) {
+		t.Errorf("the refusal names %+v", unfinished)
+	}
+}
+
+// An upgrade that skips a release meets, in one source, the removing files of the release left out with expanding ones of the new build
+// behind them. The run before the rollout applies neither, so the older build serves on; the new one refuses to start and says what to do;
+// and the one removing run it names, with every older server stopped, applies all that is left and lets it start. It is tried for each
+// source from before the last removing files that anything follows.
+func TestAnUpgradeThatSkipsAReleaseNeedsOneRemovingRun(t *testing.T) {
+	sources := moduleSources(t)
+	files, err := data.Load(append([]data.Source{data.KernelSource()}, sources...)...)
+	if err != nil {
+		t.Fatal(err)
+	}
+	first := lastRemovingFollowed(files)
+	if len(first) == 0 {
+		t.Fatal("no source has an expanding migration behind a removing one: the rule is not tried")
+	}
+	for source, m := range first {
+		t.Run(source+"/"+m.File(), func(t *testing.T) {
+			url := testlib.DatabaseURLBefore(t, m.Source, m.Version, sources...)
+			held := heldBack(t, url, files).Held
+			if out, err := startWith(t, setupOn(t, url), "-check"); !errors.Is(err, data.ErrBehind) {
+				t.Errorf("the new build before the removing run: %v, want that it is behind\n%s", err, out)
+			}
+			res, err := data.ApplyFiles(t.Context(), data.MigrateConfig{URL: testlib.OwnerURL(t, url), Logins: testlib.Logins(), Clock: clock.NewFake(time.Unix(0, 0))}, files)
+			if err != nil || len(res.Done) != len(held) || len(res.Held) != 0 {
+				t.Fatalf("the removing run applied %d files of the %d held and left %d: %v", len(res.Done), len(held), len(res.Held), err)
+			}
+			if out, err := startWith(t, setupOn(t, url), "-check"); err != nil {
+				t.Errorf("the new build after the removing run: %v\n%s", err, out)
+			}
+		})
 	}
 }
 

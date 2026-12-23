@@ -17,6 +17,7 @@ const (
 	recordsKey       = "x-launchway-records"
 	recordsReasonKey = "x-launchway-records-reason"
 	unitKey          = "x-launchway-unit"
+	waitKey          = "x-launchway-wait"
 	minReason        = 20
 )
 
@@ -62,6 +63,9 @@ func readMarks(op *Operation, raw node) {
 	}
 	op.RecordsReason = getString(raw, recordsReasonKey)
 	op.NoUnit = getString(raw, unitKey) == "none"
+	if w := getNode(raw, waitKey); w != nil {
+		op.Wait = &WaitSpec{Field: getString(w, "field"), While: getString(w, "while")}
+	}
 }
 
 // kindGrammar is the grammar of a kind of the ledger: words in lower case joined by dots, each with letters, digits and underscores.
@@ -74,6 +78,20 @@ func (l *linter) marks(id string, op Operation) {
 	l.mcpMark(id, raw)
 	l.recordsMark(id, op, raw)
 	l.unitMark(id, op, raw)
+	l.waitMark(id, op, raw)
+}
+
+// waitMark holds x-launchway-wait to what a caller can act on: a POST that answers 201 with the field and the value to wait out.
+func (l *linter) waitMark(id string, op Operation, raw node) {
+	if _, declared := raw[waitKey]; !declared {
+		return
+	}
+	if op.Wait == nil || op.Wait.Field == "" || op.Wait.While == "" {
+		l.add(id, "wait", "%s names a field and the value of it to wait out", waitKey)
+	}
+	if op.Method != "POST" || op.Success() != 201 {
+		l.add(id, "wait", "%s is for a POST that answers 201 with the Location of what it made", waitKey)
+	}
 }
 
 // safety requires x-launchway-safety, and holds it to the method: a safe method is a read and nothing else is; a deletion or a purge

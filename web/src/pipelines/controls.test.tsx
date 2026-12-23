@@ -240,3 +240,53 @@ describe("what a run says of its history", () => {
     expect(about().textContent).toContain("A cancel was asked for.");
   });
 });
+
+describe("a Station that does not answer", () => {
+  const stopping = { ...running, cancel_requested: true, stopping: true, canceled_by: { kind: "person", id: id(60) } };
+  const silent = step("scan", "running", {
+    station_silent_since: "2026-03-01T10:01:00Z",
+    may_run_until: "2999-03-01T11:00:00Z",
+  });
+  const cancel = `POST ${org}/flights/${fid}/cancel`;
+
+  it("says since when and until when, and ends the run by force after the warning", async () => {
+    const sent = await open(stopping, { [cancel]: [problem(409, "conflict"), ok(flight({ status: "canceled" }))] }, [
+      silent,
+    ]);
+    const note = await screen.findByText(/may still run this step until/);
+    expect(note.textContent).toContain("scan: the Station has not answered since");
+    await press("End it without the Station…");
+    const dialog = await screen.findByRole("dialog", { name: "End run 7 without its Station?" });
+    expect(dialog.textContent).toContain("a machine nobody can reach");
+    await press("End the run now");
+    await waitFor(() => expect(within(dialog).getByRole("alert")).toBeTruthy());
+    await press("Keep waiting");
+    await press("End it without the Station…");
+    await press("End the run now");
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    expect(sent.find((s) => s.route === cancel)?.body).toEqual({ force: true });
+  });
+
+  it("offers no force to one who may not stop, and says only what is still so", async () => {
+    await open(
+      stopping,
+      {},
+      [
+        step("test", "running", { station_silent_since: "2026-03-01T10:01:00Z" }),
+        step("scan", "canceled", { may_run_until: "2999-03-01T11:00:00Z" }),
+        step("lint", "canceled", { may_run_until: "2000-03-01T11:00:00Z" }),
+      ],
+      false,
+    );
+    const notes = (await screen.findAllByRole("note")).map((n) => n.textContent ?? "");
+    expect(notes.some((n) => n.startsWith("scan: its Station may still run this step until"))).toBe(true);
+    expect(notes.some((n) => /^test: the Station has not answered since [^.]*.*\.$/.test(n))).toBe(true);
+    expect(notes.some((n) => n.startsWith("lint"))).toBe(false);
+    expect(screen.queryByRole("button", { name: "End it without the Station…" })).toBeNull();
+  });
+
+  it("says that a run waits for an older one to stop", async () => {
+    await open({ status: "queued", finished_at: undefined, wait_reason: "older_stopping" }, {}, []);
+    expect(screen.getByRole("heading", { name: "Waiting for an older run to stop" })).toBeTruthy();
+  });
+});

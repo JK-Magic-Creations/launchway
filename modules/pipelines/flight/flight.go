@@ -137,8 +137,8 @@ type StepResult struct {
 }
 
 // Outcome is what a Flight's steps say about the Flight: the status it ends in, and whether it ends at all. The latest attempt of
-// each step is given. A step still open leaves the Flight open. Once every step has ended the Flight is failed if any step failed
-// whose failure is not allowed, else canceled if any was canceled, else succeeded. A skipped step, and a failed step whose failure is
+// each step is given. A step still open leaves the Flight open. Once every step has ended the Flight is canceled if a cancel
+// ended any of them, else failed if any step failed whose failure is not allowed, else succeeded. A skipped step, and a failed step whose failure is
 // allowed, count as done. A Flight with no step has no outcome.
 func Outcome(steps []StepResult) (Status, bool) {
 	if len(steps) == 0 {
@@ -157,10 +157,10 @@ func Outcome(steps []StepResult) (Status, bool) {
 		}
 	}
 	switch {
-	case failed:
-		return Failed, true
 	case canceled:
 		return Canceled, true
+	case failed:
+		return Failed, true
 	}
 	return Succeeded, true
 }
@@ -171,6 +171,8 @@ const (
 	WaitDefinitionPending = "definition_pending"
 	// WaitNoStation: the steps are planned and no Station of the pool has claimed one.
 	WaitNoStation = "no_station"
+	// WaitOlderStopping: the steps are planned, and the Flight of an older push that this one replaces has not ended.
+	WaitOlderStopping = "older_stopping"
 )
 
 // WaitSentence says in words why a Flight waits, for a person who reads the API. An unknown code is returned as it is.
@@ -180,6 +182,8 @@ func WaitSentence(reason string) string {
 		return "Waiting for a Station of the pool to read the definition at the ref."
 	case WaitNoStation:
 		return "The steps are planned and wait for a Station of the pool to claim one."
+	case WaitOlderStopping:
+		return "Waiting for the Flights of older pushes to this branch to end: this one replaces them, and does not run beside them."
 	}
 	return reason
 }

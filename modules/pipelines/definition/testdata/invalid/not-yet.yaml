@@ -3,6 +3,6 @@ steps:
   build:
     image: registry.example/t:1
     run: make
-    retry: 2
+    resources: { cpu: 1 }
     matrix: { os: [a, b] }
     if: flight.branch == 'main'

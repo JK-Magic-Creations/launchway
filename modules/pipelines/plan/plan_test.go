@@ -157,7 +157,7 @@ func TestManualInvalidInput(t *testing.T) {
 		}
 	}
 	d := parse(t, fanIn)
-	d.Schema++
+	d.Schema = definition.SchemaVersion + 1
 	if got, err := plan.Manual(d); !errors.Is(err, definition.ErrNewerSchema) || !sameJSON(t, got, plan.Plan{}) {
 		t.Fatalf("want no plan and ErrNewerSchema, got %+v, %v", got, err)
 	}

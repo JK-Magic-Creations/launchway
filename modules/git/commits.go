@@ -309,7 +309,7 @@ func (m *madeCommit) decide(ctx context.Context, call *api.OrgCall) (CommitMadeB
 	plan, err := m.h.judgePush(ctx, u, m.repo.ID, []api.RefChange{m.move()})
 	var refused *api.RefusedPush
 	if errors.As(err, &refused) {
-		return CommitMadeBody{}, refusedCommit(ctx, call, refused)
+		return CommitMadeBody{}, refused // the door answers it, with its entry
 	}
 	if err != nil {
 		return CommitMadeBody{}, err
@@ -340,19 +340,6 @@ func (m *madeCommit) stillThere(ctx context.Context, u *work.Unit) error {
 
 func archivedCommit() error {
 	return api.NewError("conflict", "This repository is archived, so nothing can be committed to it. Take the repository out of the archive first.")
-}
-
-// refusedCommit keeps the entry of a refusal, which the unit of the request must commit, and answers the refusal once it has.
-func refusedCommit(ctx context.Context, call *api.OrgCall, refused *api.RefusedPush) error {
-	answer := api.NewError("unprocessable", refused.Message)
-	if refused.Record == nil {
-		return answer
-	}
-	if err := call.Unit.Record(ctx, *refused.Record); err != nil {
-		return err
-	}
-	api.KeepAndRefuse(call, answer)
-	return nil
 }
 
 // intend writes the intent of the commit and queues the job that settles it.
@@ -588,6 +575,8 @@ func commitProblem(err error, in CommitFilesBody) error {
 		return conflictAnswer(c, in)
 	case errors.Is(err, gitview.ErrUnknown):
 		return api.NewError("unavailable", "Git ended before it said whether the branch moved, so it is not known whether the commit was made. Send the same request again: it answers with the commit if it was, and makes it if it was not.").WithRetryAfter(5)
+	case errors.Is(err, gitview.ErrTooLarge):
+		return api.NewError("unprocessable", "The files of this commit are more than the server takes at once. Nothing was written. Commit them in several parts.")
 	case errors.Is(err, gitview.ErrBusy):
 		return api.NewError("unavailable", "The server is making as many commits as it may, or this one took too long. Nothing was written. Try again in a moment.").WithRetryAfter(5)
 	}

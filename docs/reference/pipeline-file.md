@@ -37,7 +37,7 @@ Source for every table in this section: `buildGrammar` in `modules/pipelines/def
 | `on` | mapping | manual start only | What starts a Flight. Absent means manual start only. |
 | `checkout` | `false` or mapping | shallow clone of the Flight's commit | false, or the options of the clone step. The clone is shallow unless depth says otherwise. |
 | `supersede` | `true`, `false` or mapping | `false` | true: the Flight of a newer push to a branch cancels the Flights that older pushes to the branch started and that have not ended. The default branch and tags are left alone; a mapping can add the default branch. |
-| `defaults` | mapping | none | What every step takes unless it sets its own: image, env and timeout. |
+| `defaults` | mapping | none | What every step takes unless it sets its own: image, env, timeout and retry. |
 | `steps` | list of steps, or mapping of step name to step | required, at least one | The steps: a list that runs top to bottom, with `- parallel:` blocks, or a mapping where steps without `needs` start together. See [steps as a list](#steps-as-a-list). |
 
 ### `on`
@@ -86,6 +86,7 @@ Source for every table in this section: `buildGrammar` in `modules/pipelines/def
 | `image` | image reference | `defaults.image`; required if that is not set | The image of a step that names none. |
 | `env` | mapping of name to text | none | Variables every step gets; a step's own value wins. |
 | `timeout` | duration | `defaults.timeout`, then 1 hour | The timeout of a step that sets none. |
+| `retry` | whole number or mapping | none | The retry of a step that sets none, written as for a step. |
 
 ### A step (`steps.<name>`)
 
@@ -101,6 +102,49 @@ Source for every table in this section: `buildGrammar` in `modules/pipelines/def
 | `env` | mapping of name to text | none | Variables of the step. Names starting LAUNCHWAY_ are reserved. |
 | `secrets` | mapping of name to secret reference | none | Variable name to a reference (store, key, field) resolved on the Station. Never a value. |
 | `artifacts` | list of artifacts | none | Files to keep from the workspace, by name. |
+| `outputs` | mapping of name to output | none | Files and directories handed to the steps that need this one, by name: each finds them at the same path, on whichever Station it runs. A step that did not write one has failed. [More below](#an-output-outputsname). |
+| `retry` | whole number or mapping | none | Extra attempts after a failure, 0 to 10, or { times, wait, backoff, on } to pause between them and say which causes are retried. |
+| `on_failure` | `stop` or `continue` | `stop` | stop (default): a failure that is not retried fails the Flight. continue: the step ends failed (allowed), what needs it runs, and the Flight can still succeed. |
+| `if_disconnected` | `continue` or `stop` | `continue` | What the step does while its Station cannot reach the server. [More below](#if_disconnected). |
+
+### `retry`
+
+A whole number is the same as `{ times: N }`. A step without `retry` runs once.
+
+| Key | Value | Default | Meaning |
+|---|---|---|---|
+| `times` | whole number | required | Extra attempts after a failure, 0 to 10. |
+| `wait` | duration | none | The pause before the first retry, 1s to 1h. |
+| `backoff` | whole number | 1 | What the pause is multiplied by for each retry after the first, 1 to 10. Goes with wait. |
+| `on` | list of causes | every cause, but for what is said below | The causes that are retried: exit, timeout, infrastructure. |
+
+| Cause | What it covers |
+|---|---|
+| `exit` | The commands ended with a status other than 0, or were killed for using more memory than their limit, or an output was not written or is over a limit. |
+| `timeout` | The attempt ran longer than `timeout`. |
+| `infrastructure` | Nothing the commands did: the image or the repository could not be read, a secret could not be read, the files of a step before could not be fetched, or the Station that ran the attempt was lost. |
+
+**What is repeated only when you name its cause.** Leaving out `on`, as `retry: 2` does, repeats a step that is known to have ended or not to have begun. It does not repeat one of these, because the step may have done part of its work, or would fail the same way:
+
+| Name in `on` | To repeat also |
+|---|---|
+| `infrastructure` | a step whose Station was lost or revoked while it ran, a step the Station refused, a repository that refused the credential, and a step that ended with 0 and whose output did not reach the server |
+| `exit` | a step that was killed for memory, and one whose commands had begun and whose end the Station did not see |
+
+Name them for a step that may run twice without harm, such as a build or a test: `retry: { times: 2, on: [exit, timeout, infrastructure] }`.
+
+### `on_failure`
+
+With `continue`, a step that failed after its last attempt does not stop the Flight, whose `status` can be `succeeded` with `allowed_failures` 1 or more. **Do not write it on a security scan**, or on any other check that must hold: the pipeline would then pass with the check failed, and only the count says so. Use it for a step whose failure changes nothing for the change under test, such as a report.
+
+### `if_disconnected`
+
+A server that restarts, or a line that is cut, does not end your build. While a Station cannot reach the server, a step that nothing repeats by itself keeps running, keeps its log and its files on the Station, and reports when the server answers again. The Flight shows since when the Station is silent. After 30 minutes without the Station (the setting `pipelines.silent_station_minutes` of the Organization, 2 minutes to a day) the step has failed.
+
+Two kinds of step are ended by their Station about 70 seconds after it last reached the server:
+
+- one whose `retry` names `infrastructure` and that has an attempt left, because the next attempt must not run beside this one;
+- one that says `if_disconnected: stop`. Write it on a step that must not go on unseen, such as one that changes a production system.
 
 ### `when`
 
@@ -122,6 +166,34 @@ Source for every table in this section: `buildGrammar` in `modules/pipelines/def
 |---|---|---|---|
 | `name` | text | required | The name later steps and people fetch the files by. Unique in the step. |
 | `paths` | text or list of patterns | required | Files and directories of the workspace, relative to its root. At least one. |
+
+### An output (`outputs.<name>`)
+
+Every step starts with a workspace of its own, and two steps of one Flight can run on different Stations. An output hands a file or a directory from one step to the steps that need it:
+
+```yaml
+steps:
+  build:
+    run: make dist
+    outputs:
+      dist: { type: directory, path: dist }
+  deploy:
+    needs: build
+    run: ./deploy.sh dist
+```
+
+| Key | Value | Default | Meaning |
+|---|---|---|---|
+| `type` | `file` or `directory` | required | What is at the path. A value, such as `string`, is not supported yet: write it to a file. |
+| `path` | path | required | One place in the workspace, relative to its root, with no pattern. Not the whole workspace and nothing in `.git`. |
+
+- **Who gets it.** A step that names the other in `needs`, in the same Flight, and no other step. A step further down names it in its own `needs` too. In a list, `needs` is the step above.
+- **Where it is.** At the same path. What the checkout has at that path is replaced. For that reason two outputs of one file cannot have the same path, nor one inside the other. The modes of files, their times, and links that stay inside the output are kept. No directory above the path may be a link, in the step that writes it and in the checkout it arrives in.
+- **All or nothing.** A step that ends with 0 and did not write its output has failed (`output_missing`), and so has one whose output is over a [limit](limits.md#bytes-of-a-step-logs-and-artifacts) (`output_too_large`), or that holds a link that leads out of it, a socket or a device, or a file that could not be read or changed while it was read (`output_unusable`). The last line of the step's log names the file. A step that failed hands nothing on, so with `on_failure: continue` the steps after it start without the files.
+- **Checked on arrival.** The Station that needs the files compares them with the SHA-256 kept by the server before it starts the step. When they cannot be fetched the step does not run (`input_unavailable`).
+- **Kept for 7 days**, for a [repeat](../architecture/pipelines/index.md#running-a-flight-again) of the steps that failed. After that the repeat is refused and names the step to run again as well. An output is not listed or offered for download: files for people are `artifacts`.
+- **Secrets.** The log is masked and the files are not: a step that writes a secret into its output hands the secret to the steps that need it, and it stays in the store, encrypted, for the 7 days. Do not write one there. Give the later step its own `secrets`.
+- **Trust.** Files made on a less trusted pool of Stations can reach a step that has secrets: such a step should treat them as data. An earlier step can replace a script a later step runs, so do not run a script out of an output in a step that has secrets.
 
 ## Steps as a list
 
@@ -157,12 +229,9 @@ The keys and kinds of step below are written into the parser ahead of the parts 
 | top level | `workspace` | mapping | What travels between steps: exclude lists paths left out of the workspace that is carried from step to step. |
 | top level | `services` | mapping of service name to service | Service containers defined once by name (a database for the tests, say). A step names the ones it needs with services: [name]. |
 | top level | `station` | mapping | Which Stations may run the pipeline: a pool, labels a Station must all have, or both. |
-| `defaults` | `retry` | whole number or mapping | The retry of a step that sets none, written as for a step. |
 | `defaults` | `cache` | list of caches | The caches of a step that sets none, written as for a step. |
 | step | `cache` | list of caches | Directories kept between Flights: restored before the commands and saved after them. At most 10. |
 | step | `reports` | mapping | Files the step writes that the platform reads once it ends, passed or failed: tests, findings, sbom, coverage, html. |
-| step | `retry` | whole number or mapping | Extra attempts after a failure, 0 to 10, or { times, wait, backoff, on } to pause between them and say which causes are retried. |
-| step | `on_failure` | `stop` or `continue` | stop (default): a final failure fails the Flight. continue: the step ends failed (allowed) and the Flight's outcome ignores it. |
 | step | `resources` | mapping | CPU and memory the step is promised (cpu, memory) and the most it may use (cpu_limit, memory_limit). |
 | step | `services` | list of service names | The services this step starts, by the names under the top-level services. Absent: every service. []: none. |
 | step | `station` | mapping | Which Stations may run this step: a pool, labels a Station must all have, or both. The step then has a workspace of its own. |
@@ -203,17 +272,6 @@ A name is lower-case letters, digits and hyphens, at most 40 characters; `worksp
 |---|---|---|---|
 | `path` | text | `/` | Starts with /, with no spaces or shell characters. |
 | `port` | port | required | The port on localhost. |
-
-### `retry`
-
-A whole number is the same as `{ times: N }`.
-
-| Key | Value | Default | Meaning |
-|---|---|---|---|
-| `times` | whole number | required | Extra attempts after a failure, 0 to 10. |
-| `wait` | duration | none | The pause before the first retry, 1s to 1h. |
-| `backoff` | whole number | 1 | What the pause is multiplied by for each retry after the first, 1 to 10. Goes with wait. |
-| `on` | list of causes | every cause | The causes that are retried: exit, timeout, infrastructure. |
 
 ### `resources`
 
@@ -346,7 +404,7 @@ A step is a script step unless `kind` says otherwise. The kinds are `approval`, 
 | `when` | mapping (when) | none | The condition under which the step runs, written when: { if: "flight.branch == 'main'" }. |
 | `timeout` | text | none | The longest one attempt may run: a duration such as 10m, from 1s to 24h. |
 | `retry` | whole number or mapping (retry) | none | Extra attempts after a failure, 0 to 10, or { times, wait, backoff, on } to pause between them and say which causes are retried. |
-| `on_failure` | `stop`, `continue` | none | stop (default): a final failure fails the Flight. continue: the step ends failed (allowed) and the Flight's outcome ignores it. |
+| `on_failure` | `stop`, `continue` | none | stop (default): a failure that is not retried fails the Flight. continue: the step ends failed (allowed), what needs it runs, and the Flight can still succeed. |
 | `kind` | `image` | `step` | What the step is: step (the default, runs commands), approval, image, deploy, verify or rollback. |
 | `context` | text | `.` | The build context: a directory of the workspace. Default: the workspace. |
 | `file` | text | none | The Dockerfile, relative to the workspace. Default: Dockerfile in the context. |
@@ -585,7 +643,6 @@ These keys are recognized so that a file that uses one fails when it is read. Th
 | `checkout` | `ref` | Cloning a ref other than the Flight's commit is not supported yet; the clone is always the Flight's commit |
 | `defaults` | `container` | Named containers are not supported yet |
 | step | `container` | Named containers are not supported yet; write the image with image: |
-| step | `outputs` | Outputs are not supported yet: neither typed values nor files or directories handed to later steps, as outputs: { dist: { type: directory, path: dist } } |
 | step | `interpreter` | Choosing the interpreter of the commands, as interpreter: python3, is not supported yet; the commands run with sh -e, and another language is started from run, for example python3 script.py |
 | step | `split` | Splitting the tests of a step across members by their recorded durations, as split: { into: 8, tests: "tests/**/test_*.py" }, is not supported yet |
 | step | `uses` | Using a template or a custom step is not supported yet; write run: and image: here |
@@ -621,10 +678,7 @@ These keys are recognized so that a file that uses one fails when it is read. Th
 | top level | `station` | Choosing the Stations that run the pipeline is not supported yet; every step runs on a Station of the Project's pools |
 | top level | `workspace` | Choosing what travels between steps is not supported yet |
 | top level | `services` | Service containers are not supported yet |
-| `defaults` | `retry` | Retrying a step is not supported yet |
 | `defaults` | `cache` | Caches are not supported yet |
-| step | `retry` | Retrying a step is not supported yet |
-| step | `on_failure` | Letting a failed step pass is not supported yet |
 | step | `cache` | Caches are not supported yet |
 | step | `reports` | Test, coverage and finding reports are not supported yet |
 | step | `resources` | Setting CPU and memory is not supported yet |
@@ -677,7 +731,7 @@ Source: the constants of `modules/pipelines/definition/keys.go`.
 |---|---|
 | Pipeline name | `^[a-z0-9][a-z0-9-]{0,62}$` |
 | Step name | `^[a-z0-9][a-z0-9_-]{0,62}$`; `gate` is reserved |
-| Artifact name | `^[a-z0-9][a-z0-9._-]{0,62}$` |
+| Artifact name, output name | `^[a-z0-9][a-z0-9._-]{0,62}$` |
 | Variable name | `^[A-Za-z_][A-Za-z0-9_]*$`; names starting `LAUNCHWAY_` are reserved |
 | Secret store name | `^[a-z][a-z0-9_-]{0,62}$` |
 | Pattern (branches, tags, paths) | Valid for `path.Match`; no backslash; no leading `!`. A path pattern of an artifact or of `checkout.sparse` stays inside the workspace: no `..`, no leading `/`. |
@@ -705,6 +759,7 @@ Source: `DefaultLimits` in `modules/pipelines/definition/limits.go`. Each is a f
 | `problems` | `Problems` | 100 problems listed; the rest are counted |
 | none (a suggestion is left out) | `SuggestionSearches` | 50 "did you mean" searches in a file |
 | `artifacts` | `Artifacts` | 10 |
+| `outputs` | the constant `maxOutputs` of `outputs.go` | 10 |
 | none (a warning, `inline_code_long`) | `InlineLines` | 10 lines of commands in a step |
 | `patterns` | `Patterns` | 100 |
 | `pattern_bytes` | `PatternBytes` | 256 |
@@ -760,7 +815,7 @@ Source: the types of `modules/pipelines/definition/model.go`. The JSON form is t
 
 | Field | Meaning |
 |---|---|
-| `schema` | The lowest version of the format that can read the definition. `Decode` refuses a higher one than `SchemaVersion`, which is 1. A definition that holds a setting [written ahead](#checked-ahead-and-refused) would need 2; the parser gives no such definition. |
+| `schema` | The lowest version of the format that can read the definition. `Decode` refuses a higher one than `SchemaVersion`, which is 2. A definition needs 2 when a step has `retry`, `on_failure` or `if_disconnected`, and 1 without. One that holds a setting [written ahead](#checked-ahead-and-refused) would need 3; the parser gives no such definition. |
 | `name` | The pipeline name. |
 | `on` | An object, always present. `push` and `pull_request` are members only when the file writes them. A `push` has `all_branches` (true when the file lists no branch and no tag: every branch, and no tag), `branches`, `tags`, `paths` and `paths_ignore`, each list present and empty when not written. A `pull_request` has `into`, `paths` and `paths_ignore`. |
 | `checkout` | `enabled`, `depth`, `sparse`, `submodules` (`off`, `on` or `recursive`), `large_files`. |
@@ -768,13 +823,14 @@ Source: the types of `modules/pipelines/definition/model.go`. The JSON form is t
 | `workspace` | Present only when the file writes it: `exclude`, sorted. |
 | `services` | Present only when the file defines services: by name, each with `image`, `env`, and when written `command`, `ready` (`kind`, `run` or `port`, `path`, `every_seconds`, `within_seconds`), `cpu_millis`, `memory_bytes`. |
 | `station` | Present only when the file writes it: `pool` and `labels`. |
-| `steps` | The steps in the order written (a list is flattened with every `needs` written out). Each has `name`, `kind` when it is not a script, `body` for the keys of a kind, `description`, `image`, `run`, `needs`, `when`, `timeout_seconds`, `env`, `secrets`, `artifacts`, and when written or defaulted `services` (the names the step starts, every service when the step names none), `resources` (`cpu_millis`, `cpu_limit_millis`, `memory_bytes`, `memory_limit_bytes`; a limit that is not written equals what is promised), `retry` (`times`, `wait_seconds`, `backoff`, `on`), `cache` (sorted by name; `name`, `paths`, `key`, `fallback`, `save`, `sensitive`, `share`, `max_age_seconds`), `reports` (`tests`, `findings`, `sbom`, `coverage`, `html`; each only when written), `on_failure` (`continue` only) and `station`. |
+| `steps` | The steps in the order written (a list is flattened with every `needs` written out). Each has `name`, `kind` when it is not a script, `body` for the keys of a kind, `description`, `image`, `run`, `needs`, `when`, `timeout_seconds`, `env`, `secrets`, `artifacts`, and when written or defaulted `services` (the names the step starts, every service when the step names none), `resources` (`cpu_millis`, `cpu_limit_millis`, `memory_bytes`, `memory_limit_bytes`; a limit that is not written equals what is promised), `retry` (`times`, `wait_seconds`, `backoff`, `on`), `cache` (sorted by name; `name`, `paths`, `key`, `fallback`, `save`, `sensitive`, `share`, `max_age_seconds`), `reports` (`tests`, `findings`, `sbom`, `coverage`, `html`; each only when written), `on_failure` (`continue` only), `if_disconnected` (`stop` only) and `station`. |
 | `steps[].image` | `ref`, `registry`, `repository`, `tag`, `digest`, `pinned`. |
 | `steps[].needs` | Step names, sorted. |
 | `steps[].env` | `defaults.env` with the step's own variables over it. |
 | `steps[].secrets` | Variable name to `store`, `key` and `field`: where to find the value, never the value. |
 | `steps[].when` | `if` and `language`, the version of the expression language it was checked under. |
 | `steps[].artifacts` | `name` and `paths`, sorted by name. |
+| `steps[].outputs` | `name`, `type` and `path`, sorted by name. |
 
 ## JSON Schema
 

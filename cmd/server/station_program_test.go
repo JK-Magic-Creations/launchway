@@ -12,6 +12,7 @@ import (
 
 	"github.com/google/uuid"
 
+	"github.com/jk-magic-creations/launchway-kernel/kernel/clock"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/wait"
 	"github.com/jk-magic-creations/launchway-kernel/station/agent"
 	"github.com/jk-magic-creations/launchway-kernel/station/client"
@@ -65,7 +66,7 @@ func joinProgram(t *testing.T, w *stationWorld, r *running, slug string, code st
 	if err != nil {
 		t.Fatal(err)
 	}
-	c, err := client.New(client.Config{Server: r.base, Organization: slug, Clock: w.clk})
+	c, err := client.New(client.Config{Server: r.base, Organization: slug, Clock: w.programClock()})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -76,11 +77,19 @@ func joinProgram(t *testing.T, w *stationWorld, r *running, slug string, code st
 	return withIdentity(t, w, r, slug, key, j.Station, j.OrganizationID, j.Pool, j.KeyVersion)
 }
 
+// programClock is the clock of the programs of the world.
+func (w *stationWorld) programClock() clock.Clock {
+	if w.real != nil {
+		return w.real
+	}
+	return w.clk
+}
+
 // withIdentity is the client of a Station with the identity it joined with.
 func withIdentity(t *testing.T, w *stationWorld, r *running, slug string, key ed25519.PrivateKey, station, org, pool uuid.UUID, ver int) *stationProgram {
 	t.Helper()
 	cl, err := client.New(client.Config{
-		Server: r.base, Organization: slug, Clock: w.clk, Key: key, OrganizationID: org, Station: station, KeyVersion: ver,
+		Server: r.base, Organization: slug, Clock: w.programClock(), Key: key, OrganizationID: org, Station: station, KeyVersion: ver,
 	})
 	if err != nil {
 		t.Fatal(err)

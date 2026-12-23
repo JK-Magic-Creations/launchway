@@ -285,17 +285,15 @@ func TestAnAccountNobodyLinkedIsRefusedAndMakesNobody(t *testing.T) {
 	}
 }
 
-func TestRefusedReturnsSlowTheirAddress(t *testing.T) {
+func TestRefusedReturnsShutNobodyElseOut(t *testing.T) {
 	w, s := newProviderWorld(t)
 	_, _, c, _, _ := w.linked(s)
 	b := newBrowser("192.0.2.28")
 	in := w.signInTrip(s, b, c)
-	for range access.CodeTriesFree {
+	for range 4 * access.CodeTriesFree {
 		must(t, s.finish(newBrowser(b.address), in), 401)
 	}
-	must(t, s.finish(b, in), 401)
-	w.clk.Advance(access.CodeAddressEvery)
-	must(t, s.finish(b, in), 200) // the one beyond the limit was not looked at, so the trip is not used
+	must(t, s.finish(b, in), 200)
 }
 
 func TestAProviderThatIsDownStopsNoPasskey(t *testing.T) {

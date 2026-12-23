@@ -3,6 +3,7 @@ package client_test
 import (
 	"net/http"
 	"net/url"
+	"strings"
 	"testing"
 
 	"github.com/google/uuid"
@@ -72,5 +73,36 @@ func TestAnAnswerOfAnObjectCallThatIsNotJSONIsAnError(t *testing.T) {
 	}
 	if _, err := s.client.CommitObject(t.Context(), item, "log", 1, 1, ""); err == nil {
 		t.Error("an answer of a commit that is not JSON was taken")
+	}
+}
+
+// A part of a file a module's route gives is asked for with the fence in the query and the bytes in Range, signed as the server verifies, and
+// may be larger than an ordinary answer. A path or a length that is not one a Station may ask for is never sent.
+func TestAPartOfAModulesFileIsAskedForByRange(t *testing.T) {
+	want := strings.Repeat("x", 3<<20)
+	s := newStation(t, func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get("Range") != "bytes=5-3145732" {
+			t.Errorf("the range is %q", r.Header.Get("Range"))
+		}
+		w.WriteHeader(http.StatusPartialContent)
+		reply(t, w, want)
+	})
+	got, err := s.client.ModulePart(t.Context(), "/flight-work/one/inputs/two", 4, 5, 3<<20)
+	if err != nil || string(got) != want {
+		t.Fatalf("a part of %d bytes: %d, %v", len(want), len(got), err)
+	}
+	asked := s.handler.last(t)
+	if asked.method != http.MethodGet || asked.path != "/v1/organizations/acme/flight-work/one/inputs/two" || asked.rawQuery != "fence=4" {
+		t.Errorf("the request was %+v", asked)
+	}
+	s.verify(t, asked)
+	for name, bad := range map[string]func() ([]byte, error){
+		"a path out of the Organization": func() ([]byte, error) { return s.client.ModulePart(t.Context(), "/../other", 4, 0, 1) },
+		"no length":                      func() ([]byte, error) { return s.client.ModulePart(t.Context(), "/a", 4, 0, 0) },
+		"more than one answer holds":     func() ([]byte, error) { return s.client.ModulePart(t.Context(), "/a", 4, 0, 1<<30) },
+	} {
+		if _, err := bad(); err == nil {
+			t.Errorf("%s was asked for", name)
+		}
 	}
 }

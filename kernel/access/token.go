@@ -92,78 +92,44 @@ func codeEncoding() *base32.Encoding {
 	return base32.NewEncoding("abcdefghijklmnopqrstuvwxyz234567").WithPadding(base32.NoPadding)
 }
 
-// newCode makes a host code: its secret and the text the host prints.
-func newCode() ([]byte, string, error) {
-	secret, err := newSecret(codeBytes)
-	if err != nil {
-		return nil, "", err
-	}
-	plain := codeEncoding().EncodeToString(secret)
-	var groups []string
-	for i := 0; i < len(plain); i += 4 {
-		groups = append(groups, plain[i:min(i+4, len(plain))])
-	}
-	return secret, codePrefix + strings.Join(groups, "-"), nil
-}
-
-// parseCode reads a code as a person typed it: the prefix, then the groups, with the dashes and spaces they may or may not have
-// typed, in either case. Only the code's own alphabet is read: a character that folds to one of its letters (the Kelvin sign
-// to k) or space that is not ASCII is no code.
-func parseCode(text string) ([]byte, bool) {
-	for i := range len(text) {
-		if !inCodeAlphabet(text[i]) {
-			return nil, false
-		}
-	}
-	body, ok := strings.CutPrefix(strings.ToLower(strings.Trim(text, " \t")), codePrefix)
-	if !ok {
-		return nil, false
-	}
-	body = strings.NewReplacer("-", "", " ", "").Replace(body)
-	secret, err := codeEncoding().DecodeString(body)
-	if err != nil || len(secret) != codeBytes || codeEncoding().EncodeToString(secret) != body {
-		return nil, false
-	}
-	return secret, true
-}
-
 // inCodeAlphabet says whether a byte can be in a typed host code: an ASCII letter, a digit, the underscore of the prefix, a
 // dash, a space or a tab. The decoding then refuses what is not in the code's own alphabet.
 func inCodeAlphabet(c byte) bool {
 	return 'a' <= c && c <= 'z' || 'A' <= c && c <= 'Z' || '0' <= c && c <= '9' || c == '_' || c == '-' || c == ' ' || c == '\t'
 }
 
-// personCodePrefix starts a person's recovery code, which carries the code's id: a code is found by its id, so the tries of one
-// person's code never touch another's.
-const personCodePrefix = "lwc_"
+// A typed code (a host code, a person's recovery code) carries the id of its row, so that only tries naming the live code are
+// counted against it: whoever does not know the id cannot use up its tries, and the tries of one code never touch another's.
 
-// newPersonCode makes a person's recovery code for the row id: its secret and the text the host prints.
-func newPersonCode(id uuid.UUID) ([]byte, string, error) {
+// newTypedCode makes a code for the row id: its secret and the text the host prints.
+func newTypedCode(id uuid.UUID) ([]byte, string, error) {
 	secret, err := newSecret(codeBytes)
 	if err != nil {
 		return nil, "", err
 	}
-	return secret, personCodeText(id, secret), nil
+	return secret, typedCodeText(id, secret), nil
 }
 
-// personCodeText is the text of a person's recovery code: its prefix, then the id and the secret in groups of four.
-func personCodeText(id uuid.UUID, secret []byte) string {
+// typedCodeText is the text of a typed code: its prefix, then the id and the secret in groups of four.
+func typedCodeText(id uuid.UUID, secret []byte) string {
 	plain := codeEncoding().EncodeToString(append(append([]byte{}, id[:]...), secret...))
 	var groups []string
 	for i := 0; i < len(plain); i += 4 {
 		groups = append(groups, plain[i:min(i+4, len(plain))])
 	}
-	return personCodePrefix + strings.Join(groups, "-")
+	return codePrefix + strings.Join(groups, "-")
 }
 
-// parsePersonCode reads a person's recovery code in its one spelling: the id and the secret.
-func parsePersonCode(text string) (uuid.UUID, []byte, bool) {
+// parseTypedCode reads a code as a person typed it: the prefix, then the groups, with the dashes and spaces they may or may not
+// have typed, in either case. Only the code's own alphabet is read: a character that folds to one of its letters (the Kelvin
+// sign to k) or space that is not ASCII is no code.
+func parseTypedCode(text string) (uuid.UUID, []byte, bool) {
 	for i := range len(text) {
 		if !inCodeAlphabet(text[i]) {
 			return uuid.Nil, nil, false
 		}
 	}
-	body, ok := strings.CutPrefix(strings.ToLower(strings.Trim(text, " \t")), personCodePrefix)
+	body, ok := strings.CutPrefix(strings.ToLower(strings.Trim(text, " \t")), codePrefix)
 	if !ok {
 		return uuid.Nil, nil, false
 	}

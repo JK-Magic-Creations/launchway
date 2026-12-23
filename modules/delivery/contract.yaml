@@ -1231,7 +1231,7 @@ paths:
     delete:
       operationId: deliveryDeleteTier
       summary: Remove a tier
-      description: Removes a tier the Organization defined, when If-Match holds the ETag of the version that was read and no environment is in it.
+      description: Removes a tier the Organization defined, when If-Match holds the ETag of the version that was read and no environment is in it. A tier may stand over a built-in one of its key and be stricter; without it the built-in meaning is back, and an environment made in it later is held to less, so a person decides it.
       tags:
       - delivery
       x-launchway-class: default
@@ -1241,7 +1241,7 @@ paths:
       x-launchway-permission: delivery.protect
       x-launchway-idempotency: none
       x-launchway-concurrency: etag
-      x-launchway-safety: destructive
+      x-launchway-safety: decision
       x-launchway-records:
       - delivery.tier_deleted
       x-launchway-error-codes:

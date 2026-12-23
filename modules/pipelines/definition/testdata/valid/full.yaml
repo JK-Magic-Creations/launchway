@@ -26,6 +26,8 @@ steps:
       go test ./...
     env:
       GOFLAGS: -mod=readonly
+    retry: { times: 2, wait: 10s, backoff: 2, on: [exit, timeout] }
+    on_failure: continue
   publish:
     description: Push the image
     needs: [test]

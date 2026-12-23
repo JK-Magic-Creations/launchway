@@ -272,7 +272,7 @@ func (h *Hosting) CreateMirror(ctx context.Context, u *work.Unit, repo uuid.UUID
 		return Mirror{}, err
 	}
 	if err = u.Record(ctx, entry.Entry{Kind: KindMirrorCreated, Target: mirrorTarget(id), Facts: map[string]any{
-		"repository": repo, "url": in.URL, "store": in.Credential.Store, "pool": in.Pool, "prune": in.Prune, "allow_internal": in.AllowInternal,
+		"repository": repo, "url": in.URL, "store": in.Credential.Store, "key": in.Credential.Key, "pool": in.Pool, "prune": in.Prune, "allow_internal": in.AllowInternal,
 	}}); err != nil {
 		return Mirror{}, err
 	}
@@ -370,9 +370,7 @@ func (h *Hosting) UpdateMirror(ctx context.Context, u *work.Unit, repo, id uuid.
 	if err != nil {
 		return Mirror{}, err
 	}
-	if err = u.Record(ctx, entry.Entry{Kind: KindMirrorChanged, Target: mirrorTarget(id), Facts: map[string]any{
-		"url": in.URL, "store": in.Credential.Store, "pool": in.Pool, "enabled": in.Enabled, "prune": in.Prune, "allow_internal": in.AllowInternal,
-	}}); err != nil {
+	if err = recordMirrorChange(ctx, u, old.set, in); err != nil {
 		return Mirror{}, err
 	}
 	row := mirrorRow{set: set, st: old.st}
@@ -401,6 +399,14 @@ func (h *Hosting) UpdateMirror(ctx context.Context, u *work.Unit, repo, id uuid.
 		err = h.scheduleResync(ctx, u, set)
 	}
 	return row.mirror(), err
+}
+
+// recordMirrorChange writes the entry of a change, with where the mirror pushed before it. The credential is named and never held.
+func recordMirrorChange(ctx context.Context, u *work.Unit, old gitdb.GitPushMirror, in MirrorSettings) error {
+	return u.Record(ctx, entry.Entry{Kind: KindMirrorChanged, Target: mirrorTarget(old.ID), Facts: map[string]any{
+		"url": in.URL, "store": in.Credential.Store, "key": in.Credential.Key, "pool": in.Pool, "enabled": in.Enabled, "prune": in.Prune, "allow_internal": in.AllowInternal,
+		"old_url": old.TargetUrl, "old_pool": old.PoolID, "credential_changed": old.CredentialStore != in.Credential.Store || old.CredentialKey != in.Credential.Key,
+	}})
 }
 
 // movesTarget says whether a change of settings makes the target out of date: where, how, by whom or what to push, or enabling it.

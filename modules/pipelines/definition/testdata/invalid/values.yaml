@@ -4,6 +4,7 @@ steps:
     image: registry.example/t:1
     run: x
     timeout: 25h
+    if_disconnected: retry
     description: "one
       two"
     artifacts:

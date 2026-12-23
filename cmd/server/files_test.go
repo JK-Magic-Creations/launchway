@@ -125,7 +125,7 @@ func TestTheStartRefusesAnUnreadableHeadersFileBeforeAnythingIsOpened(t *testing
 	}
 	var a serveArgs
 	a.more.headersFile, a.more.webDir = headers, dir
-	_, _, _, err := loadInputs(a, nil, nil)
+	_, _, _, err := loadInputs(&a, nil, nil)
 	var refused *neededFileError
 	if !errors.As(err, &refused) || refused.Path != headers {
 		t.Errorf("the start with an unreadable headers file: %v", err)

@@ -92,7 +92,7 @@ func mintedCredential(t *testing.T) (f *apiWorld, st *station, item uuid.UUID, c
 		return err
 	})
 	write(t, f.scope, func(ctx context.Context, tx tenancy.Tx) error {
-		got, err := f.s.queue.Claim(ctx, tx, f.scope, st.joined.Station, 1)
+		got, err := f.s.queue.Claim(ctx, tx, f.scope, stations.Claimer{Station: st.joined.Station}, 1)
 		if err == nil && len(got) == 1 {
 			claim = got[0]
 		}

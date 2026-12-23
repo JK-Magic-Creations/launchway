@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"log/slog"
 	"net/http"
@@ -47,6 +48,9 @@ type fakeModule struct {
 	failure map[string]error // the route part that fails, by its last segment
 	// sequence is the answers of a route part, one for each request in turn (nil is an answer that works); after it the part works.
 	sequence map[string][]error
+	// files are the outputs of other steps the module keeps, by id, and partFails how many reads of one are not answered first.
+	files     map[string][]byte
+	partFails int
 }
 
 func (f *fakeModule) Module(_ context.Context, method, tail string, body []byte) ([]byte, error) {
@@ -70,6 +74,22 @@ func (f *fakeModule) Module(_ context.Context, method, tail string, body []byte)
 		return []byte(f.step), nil
 	}
 	return []byte(`{"replayed":false}`), nil
+}
+
+// ModulePart gives a part of the files the test keeps under the last segment of the path.
+func (f *fakeModule) ModulePart(_ context.Context, tail string, fence, first, length int64) ([]byte, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.calls = append(f.calls, callRecord{http.MethodGet, tail, fmt.Sprintf("fence %d, %d from %d", fence, length, first)})
+	if f.partFails > 0 {
+		f.partFails--
+		return nil, errors.New("the server did not answer")
+	}
+	data, ok := f.files[tail[strings.LastIndex(tail, "/")+1:]]
+	if !ok {
+		return nil, &client.Error{Status: http.StatusNotFound, Code: "not_found"}
+	}
+	return data[first:min(first+length, int64(len(data)))], nil
 }
 
 func (f *fakeModule) parts() []string {
@@ -269,6 +289,7 @@ func (e *fakeExec) Run(_ context.Context, stdout, _ io.Writer, s agent.Step) (ag
 func (*fakeExec) Cancel(string)                                  {}
 func (*fakeExec) Cleanup(context.Context, agent.Step) error      { return nil }
 func (*fakeExec) ForceCleanup(context.Context, agent.Step) error { return nil }
+func (*fakeExec) EndLeft(context.Context, string) error          { return nil }
 
 func stepJSON(t *testing.T, mutate func(*stepWork)) string {
 	t.Helper()
@@ -303,7 +324,7 @@ func newRig(t *testing.T, mutate func(*stepWork), run func(io.Writer, agent.Step
 	if run == nil {
 		r.e.run = func(io.Writer, agent.Step) (agent.Outcome, error) { return agent.Outcome{}, nil }
 	}
-	r.dirs.ws, r.dirs.logs = t.TempDir(), t.TempDir()
+	r.dirs.ws, r.dirs.logs = t.TempDir(), filepath.Join(t.TempDir(), "logs") // which a new Station does not have yet
 	r.h = NewStepHandler(r.e, r.g, callerOfModule(r.m), r.dirs.ws, r.dirs.logs)
 	return r
 }
@@ -478,6 +499,57 @@ func TestASuccessWithNoDigestIsNotReportedAsOne(t *testing.T) {
 	_, sent, err := r.handle(work(t, 1))
 	if err != nil || sent.Outcome != "failed" || sent.Code != "other" || sent.ImageDigest != "" {
 		t.Fatalf("%+v, %v", sent, err)
+	}
+}
+
+// A step whose commands had begun and whose end nobody saw is not said to be one that could not run, which would be repeated by itself.
+func TestAStepWhoseEndIsUnknownIsNotSaidNotToHaveRun(t *testing.T) {
+	for name, c := range map[string]struct {
+		err  error
+		code string
+	}{
+		"it had begun": {fmt.Errorf("%w: the runtime is gone", agent.ErrBegun), "other"},
+		"it had not":   {errors.New("no such image"), "could_not_run"},
+	} {
+		r := newRig(t, nil, func(io.Writer, agent.Step) (agent.Outcome, error) { return agent.Outcome{}, c.err })
+		_, sent, err := r.handle(work(t, 1))
+		if err != nil || sent.Outcome != "failed" || sent.Code != c.code || sent.ExitCode != nil {
+			t.Errorf("%s: %+v, %v", name, sent, err)
+		}
+	}
+}
+
+// A step that was lost while it ran, or by the time its report was due, is not reported. One that is still held is, after the agent heard
+// that nothing of it runs any more.
+func TestAStepThatWasLostIsNotReported(t *testing.T) {
+	lost := make(chan struct{})
+	for name, c := range map[string]struct {
+		during, ended bool
+		parts         int
+	}{"while it ran": {true, true, 1}, "when it ended": {false, false, 1}, "never": {false, true, 2}} {
+		w := work(t, 1)
+		held := make(chan struct{})
+		w.Lost = held
+		if c.during {
+			w.Lost = lost
+		}
+		asked := false
+		w.Ended = func() bool { asked = true; return c.ended }
+		r := newRig(t, nil, func(io.Writer, agent.Step) (agent.Outcome, error) {
+			if c.during {
+				close(lost)
+			}
+			return agent.Outcome{}, nil
+		})
+		objs := newFakeObjects()
+		r.withObjects(objs)
+		res, err := r.h.Handle(t.Context(), w)
+		if ended := len(objs.callsOf("commit")) != 0; ended == c.during {
+			t.Errorf("%s: its log was ended: %v", name, ended)
+		}
+		if got := r.m.parts(); err != nil || res.Started == res.Reported || len(got) != c.parts || asked == c.during {
+			t.Errorf("%s: %+v, %v after the calls %v; asked %v", name, res, err, got, asked)
+		}
 	}
 }
 

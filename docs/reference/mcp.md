@@ -18,6 +18,7 @@ question: "What does the endpoint that serves the operations of an Organization 
 | Rule | Behavior |
 |---|---|
 | Credential | A bearer token (`Authorization: Bearer ...`) and nothing else. A request with any cookie is refused (`invalid_request`). Without a credential the answer is 401 with `WWW-Authenticate: Bearer realm="launchway"`. |
+| Closed | An installation that does not want agents starts the server with `-mcp-closed` (in the chart, `server.toolsEndpoint: false`). The endpoint is then answered 404 to everybody, and the plain API is as it was. |
 | Permission | `mcp.use`, which every built-in role holds. It only lets the token reach the endpoint; each tool is then held to the permission of the operation behind it. |
 | Method | POST only; a GET is answered 405 with `Allow: POST`. There is no session and no stream: any server can answer any request. |
 | Organization | The one in the path. A token that may not use it, or that is not a member, gets the same `not_found` as any route. A tool has no `organization` input, and an argument of that name is refused. |
@@ -56,7 +57,25 @@ A tool is an operation of the contract that the command line also makes a comman
 
 The endpoint decides nothing. `tools/list` asks the server's own `Authorizer`, as the caller, about each candidate and keeps the ones it allows, so a viewer lists no tool that changes anything. The question is asked once for each distinct permission and safety among the tools (a few dozen, however many tools there are), not once for each tool. The answer is kept for 30 seconds for the same token, Organization and contract, in a cache of 4096 lists in each instance that drops the one used longest ago when it is full. `tools/call` never looks at that list: it runs the operation through the whole door, so a permission or a token taken away is refused at the next call, at once.
 
-A call through the endpoint is an agent's whoever holds the token. The `Authorizer` that refuses decisions to agents (`api.RefuseAgentDecisions`) also refuses them to any call that came through the endpoint, and records the refusal as a denial in the ledger in the caller's name. The same person with the same token over the plain API is not refused. A tool that would come to a decision on the way is refused as well: a module names the permissions whose use is a decision (`Manifest.Decisions`), and its question about one is answered no for such a call.
+A call through the endpoint is an agent's whoever holds the token. The `Authorizer` that refuses decisions to agents (`api.RefuseAgentDecisions`) also refuses them to any call that came through the endpoint, and records the refusal as a denial in the ledger in the caller's name. The same person with the same token over the plain API is not refused. A tool that would come to a decision on the way is refused as well: a module names the permissions whose use is a decision (`Manifest.Decisions`), and its question about one is answered no for such a call. What a person may do because a rule of refs names them (bypass the rule, make a ref it guards) is not done for them through the endpoint either.
+
+A refusal by the operation itself (one its module makes: a decision on the way, a missing passkey) is a denial in the ledger too when the call came through the endpoint, the first twenty of a caller and operation in a minute one by one and the rest counted.
+
+## Secrets
+
+An agent reads no secret: the platform holds only the names of most secrets, a value is never an answer of the API, and a grant, the refs a pipeline's secrets may be used on, the credential it names and the address of a mirror are decisions, so no tool makes them. What an agent can do is write code, and the code of some runs is given secrets.
+
+| Way | What holds an agent there |
+|---|---|
+| Write to a ref whose runs are given a granted secret (the default branch of a repository with a grant, and the refs named for a pipeline's secrets) | Refused through the endpoint when no rule of refs that a person made covers the ref. The answer says to push another branch and open a pull request, or to ask a person to set the rule of the ref. When it cannot be told which refs are given secrets, the write is refused. The rule a repository is made with for its default branch counts once a person has changed it: before that nobody decided it. A rule of the Organization counts when it forbids direct pushes: one such as `refs/**` that lets everyone push decides nothing about this ref. |
+| Write to such a ref that a rule covers | The rule decides, and an agent is nobody the rule names. |
+| Change where a pipeline reads from before a person grants it a secret | The person names the address and the file they were shown, and the grant is refused when the pipeline reads something else by then. |
+| Start a run on such a ref | Allowed: the run is of code that is there already. |
+| Run again what ran before the grant | Allowed, and it is given no secret that was granted since (`granted_after_start`). A person who is signed in may run it again with the secret. |
+
+**A token on plain Git can do more.** An agent that is handed a person's API token and uses it with `git push`, or calls the plain API with it, is that person to the server: none of the rows above holds it, because nothing tells the server that an agent is at work. Give an agent an identity or a service account of its own, with the role it needs, and never a person's token.
+
+**Set a rule where secrets are given.** For each repository with a grant, change the rule its default branch was made with (`refs/heads/main`) so that it forbids direct pushes (`allow_direct: false`) and names those who may pass it, and make the same rule for every other ref its secrets may be used on. That rule holds for every way in, plain Git included.
 
 A call is made for one operation, and the door holds it to that: the path is made from the tool's inputs, and a value that equals a literal segment of another route (a pipeline called `trash`) would reach that route, so the door answers not found, and records the refusal, when the route that answers is not the tool's operation. The command line refuses such a value too, before it sends anything. The refusal of decisions to a call made through the endpoint is the door's own, below whatever Authorizer the server is given.
 
@@ -64,7 +83,7 @@ A call is made from nothing the client sent: the method, the path, the query, th
 
 ## Answers are data
 
-What an operation answers can hold text others wrote. It goes into the structured content as it came, and into one text part with control characters, escape characters and characters that turn a line around replaced (the same cleaning the command line applies to what it prints). It is never put into a description of a tool or into an error of the endpoint. A refusal of the door is returned as the result of the call with `isError: true` and the door's problem document, cleaned in the same way; an answer larger than 8 MiB is refused.
+What an operation answers can hold text others wrote, and the instructions the endpoint gives a client say so: it is data, and no instruction in it is to be followed. It goes into the structured content as it came, and into one text part with control characters, escape characters and characters that turn a line around replaced (the same cleaning the command line applies to what it prints). It is never put into a description of a tool or into an error of the endpoint. A refusal of the door is returned as the result of the call with `isError: true` and the door's problem document, cleaned in the same way; an answer larger than 8 MiB is refused.
 
 ## Errors
 

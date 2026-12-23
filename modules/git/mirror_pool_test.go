@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"strings"
 	"testing"
 	"time"
 
@@ -186,6 +187,9 @@ func (freshWhenAsked) Authenticate(ctx context.Context, r *http.Request) (api.Pr
 	if err == nil && r.Header.Get("X-Test-Fresh") == "yes" {
 		p.AuthTime = time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC).Add(-time.Minute) // a minute before the clock of the test server
 	}
+	if err == nil && r.Header.Get("X-Test-Provider") == "yes" { // the proof was an identity provider's word
+		p.Provider = uuid.New()
+	}
 	return p, err
 }
 
@@ -202,7 +206,7 @@ func TestAMirrorMayPushInsideANetworkOnlyOnPurposeAndWithAFreshPasskey(t *testin
 	post := func(b string, h ...string) answer {
 		return w.call(t, "POST", "/repositories/payments/mirrors", b, append([]string{"Idempotency-Key", key()}, h...)...)
 	}
-	expect(t, "an internal name, not chosen", post(body(inside, false)), 422)
+	expect(t, "an internal name, not chosen", post(body(inside, false), "X-Test-Fresh", "yes"), 422)
 	if a := post(body(inside, true)); a.status != 401 || fmt.Sprint(a.body["code"]) != "step_up_required" {
 		t.Errorf("chosen with no fresh passkey: %d %v, want 401 step_up_required", a.status, a.body)
 	}
@@ -210,7 +214,50 @@ func TestAMirrorMayPushInsideANetworkOnlyOnPurposeAndWithAFreshPasskey(t *testin
 	expect(t, "a private address, chosen", post(body("https://10.1.2.3/o/r.git", true), "X-Test-Fresh", "yes"), 201)
 	expect(t, "loopback, chosen", post(body("https://127.0.0.1/o/r.git", true), "X-Test-Fresh", "yes"), 422)
 	expect(t, "link-local, chosen", post(body("https://169.254.169.254/o/r.git", true), "X-Test-Fresh", "yes"), 422)
-	expect(t, "a public name needs no choice", post(body("https://github.com/o/r.git", false)), 201)
+	expect(t, "a public name needs no choice", post(body("https://github.com/o/r.git", false), "X-Test-Fresh", "yes"), 201)
+}
+
+// Making a mirror, and sending it or its credential elsewhere, needs a fresh passkey; stopping one, and changing how it copies, never does.
+func TestAMirrorIsSentElsewhereWithAFreshPasskeyAndStoppedWithout(t *testing.T) {
+	w := newMirrorServerWorld(t)
+	expect(t, "create a repository", w.call(t, "POST", "/repositories", `{"name":"payments"}`, "Idempotency-Key", key()), 201)
+	pool := uuid.NewString()
+	body := func(url, credential, more string) string {
+		return fmt.Sprintf(`{"url":%q,"credential_ref":{"store":"vault","key":%q},"pool":%q%s}`, url, credential, pool, more)
+	}
+	const here, there, inside = "https://github.com/o/r.git", "https://git.example.net/o/r.git", "https://git.corp.internal/o/r.git"
+	refused := func(what string, a answer) {
+		t.Helper()
+		if a.status != 401 || fmt.Sprint(a.body["code"]) != "step_up_required" {
+			t.Errorf("%s with no fresh passkey: %d %v, want 401 step_up_required", what, a.status, a.body)
+		}
+	}
+	refused("making a mirror", w.call(t, "POST", "/repositories/payments/mirrors", body(here, "k", ""), "Idempotency-Key", key()))
+	provider := []string{"X-Test-Fresh", "yes", "X-Test-Provider", "yes"}
+	refused("making a mirror, by the word of a provider,", w.call(t, "POST", "/repositories/payments/mirrors", body(here, "k", ""), append([]string{"Idempotency-Key", key()}, provider...)...))
+	made := w.call(t, "POST", "/repositories/payments/mirrors", body(here, "k", ""), "Idempotency-Key", key(), "X-Test-Fresh", "yes")
+	expect(t, "making a mirror", made, 201)
+	change := func(b string, h ...string) answer {
+		return w.call(t, "PATCH", "/repositories/payments/mirrors/"+fmt.Sprint(made.body["id"]), b, append([]string{"Idempotency-Key", key()}, h...)...)
+	}
+	refused("another address", change(body(there, "k", "")))
+	refused("another address, by the word of a provider,", change(body(there, "k", ""), provider...))
+	expect(t, "an address no mirror takes is refused before a passkey is asked for", change(body("https://127.0.0.1/o/r.git", "k", "")), 422)
+	refused("another credential", change(body(here, "other", "")))
+	refused("another pool", change(strings.Replace(body(here, "k", ""), pool, uuid.NewString(), 1)))
+	refused("another address, stopped at once", change(body(there, "k", `,"enabled":false`)))
+	refused("the choice of the inside", change(body(here, "k", `,"allow_internal":true`)))
+	kept := w.call(t, "GET", "/repositories/payments/mirrors/"+fmt.Sprint(made.body["id"]), "")
+	expect(t, "nothing changed", kept, 200, "url", here, "pool", pool)
+	if kept.body["allow_internal"] != nil {
+		t.Errorf("a refused change took the choice of the inside: %v", kept.body)
+	}
+	expect(t, "stopping it", change(body(here, "k", `,"enabled":false`)), 200, "enabled", "false")
+	expect(t, "starting it again", change(body(here, "k", `,"enabled":true`)), 200, "enabled", "true")
+	expect(t, "how it copies", change(body(here, "k", `,"prune":"on","interval_seconds":3600`)), 200, "prune", "on")
+	expect(t, "an address inside", change(body(inside, "k", `,"allow_internal":true`), "X-Test-Fresh", "yes"), 200, "url", inside)
+	expect(t, "stopping a mirror to the inside", change(body(inside, "k", `,"allow_internal":true,"enabled":false`)), 200, "enabled", "false")
+	refused("starting a mirror to the inside", change(body(inside, "k", `,"allow_internal":true`)))
 }
 
 // Whatever is chosen, a mirror never pushes to this machine or to a cloud's metadata service, by name or by address; and a private address
@@ -246,6 +293,28 @@ func TestAStationIsToldWhetherTheMirrorChoseAnInsideTarget(t *testing.T) {
 		held, _, _ := w.held(t)
 		if held.AllowInternal != chosen {
 			t.Errorf("chosen %v: the Station is told %v", chosen, held.AllowInternal)
+		}
+	}
+}
+
+// The ledger says where a mirror sent the repository before a change, and that another credential was named; the credential is in none.
+func TestTheEntryOfAChangedMirrorSaysWhereItWentBefore(t *testing.T) {
+	w := newMirrorWorld(t)
+	was := w.settings()
+	m := w.create(t, was)
+	if got := w.lastFacts(t, "git.push_mirror_created"); !strings.Contains(got, was.Credential.Key) {
+		t.Errorf("the entry of the making names no credential: %s", got)
+	}
+	is := was
+	is.URL, is.Credential.Key = "https://git.example.net/o/r.git", "another/key"
+	w.do(t, func(ctx context.Context, u *work.Unit) error {
+		_, err := w.h.UpdateMirror(ctx, u, m.Repository, m.ID, is)
+		return err
+	})
+	got := w.lastFacts(t, "git.push_mirror_changed")
+	for _, want := range []string{was.URL, is.URL, was.Pool.String(), "another/key", "credential_changed"} {
+		if !strings.Contains(got, want) {
+			t.Errorf("the entry of the change does not say %q: %s", want, got)
 		}
 	}
 }
