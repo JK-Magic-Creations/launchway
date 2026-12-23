@@ -75,3 +75,11 @@ func TestTheRulesMirrorsTogglesAndRoleServersHaveCommands(t *testing.T) {
 		}
 	}
 }
+
+// The argument of voiding a join code is the code's id: the help says so, so that nobody types the code, which the shell would keep.
+func TestTheHelpOfVoidingAJoinCodeAsksForItsIDAndNeverTheCode(t *testing.T) {
+	text := command(t, "voidRoleJoinCode").Help()
+	if !strings.Contains(text, "The id of a join code") || !strings.Contains(text, "Never the code itself") {
+		t.Errorf("the help of the command:\n%s", text)
+	}
+}

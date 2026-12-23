@@ -24616,7 +24616,7 @@ components:
         format: uuid
         maxLength: 36
     RoleJoinCodeId:
-      description: The id of a join code of a role server.
+      description: 'The id of a join code of a role server, which the answer that issued it gives. Never the code itself: a code in a command stays in the history of the shell.'
       name: code
       in: path
       required: true
