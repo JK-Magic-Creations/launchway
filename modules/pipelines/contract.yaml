@@ -2505,7 +2505,7 @@ paths:
       x-launchway-idempotency: none
       x-launchway-concurrency: none
       x-launchway-safety: change
-      x-launchway-records: [pipelines.step_started, pipelines.clone_credential_issued]
+      x-launchway-records: [pipelines.step_started, pipelines.clone_credential_issued, pipelines.step_held]
       x-launchway-error-codes: [conflict, not_found, organization_suspended]
       parameters:
         - $ref: "#/components/parameters/Organization"

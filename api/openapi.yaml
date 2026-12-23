@@ -7968,6 +7968,7 @@ paths:
       x-launchway-records:
         - pipelines.step_started
         - pipelines.clone_credential_issued
+        - pipelines.step_held
       x-launchway-safety: change
       x-launchway-scope: organization
   /v1/organizations/{organization}/flight-work/{item}/step-result:
