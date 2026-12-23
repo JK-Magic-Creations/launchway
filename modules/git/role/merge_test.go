@@ -310,3 +310,66 @@ func TestAMergeOfWhatIsNoMergeIsRefused(t *testing.T) {
 		t.Error("a merge in a repository that is not there")
 	}
 }
+
+// A merge that is kept to be tested moves the server's own ref and no branch, asks no gate, and says what the source changes in the target. Made
+// again it is the same commit, and the merge of another change takes its place although it does not follow it.
+func TestAKeptMergeMovesNoBranch(t *testing.T) {
+	const kept = gitview.ServerRefs + "pull/7/merge"
+	hs := newHistory(t, func(c *Config) {
+		c.Gate = ctxGate(func(context.Context, Push) error { return &Refusal{Message: "nobody pushes here"} })
+	})
+	hs.standard()
+	branches := hs.bare("for-each-ref", "refs/heads")
+	keep := func(head string) gitview.Prepared {
+		t.Helper()
+		m := merging(head, gitview.MergeCommit)
+		m.Keep = kept
+		p, err := hs.h.srv.PrepareMerge(t.Context(), hs.caller, m)
+		if err != nil {
+			t.Fatal(err)
+		}
+		got, err := hs.h.srv.PublishWrite(t.Context(), hs.caller, p)
+		if err != nil || !got.ChangedKnown || !slices.Equal(got.Changed, []string{"src/c.go"}) {
+			t.Fatalf("the merge changes %v (known: %v), %v", got.Changed, got.ChangedKnown, err)
+		}
+		if at := hs.bare("rev-parse", kept); at != p.Commit || p.Parent != hs.bare("rev-parse", "main") || !p.Kept {
+			t.Errorf("the ref is at %s, the merge %+v", at, p)
+		}
+		return p
+	}
+	head := hs.bare("rev-parse", "feature")
+	first := keep(head)
+	if again := keep(head); again.Commit != first.Commit {
+		t.Errorf("made again it is %s, want %s", again.Commit, first.Commit)
+	}
+	if after := hs.bare("for-each-ref", "refs/heads"); after != branches {
+		t.Errorf("the branches moved:\n%s\n%s", branches, after)
+	}
+	hs.git("checkout", "--quiet", "feature")
+	next := hs.commit("feature three", map[string]string{"src/c.go": "package c\n\nfunc D() {}\n"})
+	hs.git("push", "--quiet", hs.barePath(), "HEAD:refs/heads/feature")
+	if second := keep(next); second.Commit == first.Commit || second.Old != first.Commit {
+		t.Errorf("the merge of a newer change: %+v", second)
+	}
+}
+
+// A merge is kept under the server's own refs and nowhere else, as one commit that takes no branch away.
+func TestAMergeIsKeptOnlyUnderTheServersOwnRefs(t *testing.T) {
+	head := strings.Repeat("a", 40)
+	for name, change := range map[string]func(*gitview.Merge){
+		"a branch":               func(m *gitview.Merge) { m.Keep = "refs/heads/x" },
+		"a name Git refuses":     func(m *gitview.Merge) { m.Keep = gitview.ServerRefs + "a..b" },
+		"one that drops":         func(m *gitview.Merge) { m.DeleteSource = true },
+		"one that is a rebase":   func(m *gitview.Merge) { m.Method = gitview.Rebase },
+		"one that is only tried": func(m *gitview.Merge) { m.Try = true },
+	} {
+		m := merging(head, gitview.MergeCommit)
+		m.Keep = gitview.ServerRefs + "pull/7/merge"
+		if err := m.Check(); err != nil {
+			t.Fatal(err)
+		}
+		if change(&m); m.Check() == nil {
+			t.Errorf("%s was taken", name)
+		}
+	}
+}

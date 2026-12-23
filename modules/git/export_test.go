@@ -328,3 +328,8 @@ func (h *Hosting) EnqueuePlace(ctx context.Context, u *work.Unit, pull uuid.UUID
 
 // SetSecretsReachForTest sets which refs the secrets of a pipeline may be used on and are given on.
 func (h *Hosting) SetSecretsReachForTest(f SecretsReach) { h.secretsReach = f }
+
+// TestPull is the job that merges a pull request with its target to be tested, for the Organization given.
+func (h *Hosting) TestPull(ctx context.Context, org uuid.UUID, payload []byte) (jobs.Record, error) {
+	return h.testPullFor(ctx, org, payload)
+}

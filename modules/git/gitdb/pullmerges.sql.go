@@ -100,3 +100,58 @@ func (q *Queries) OtherPullsOfBranch(ctx context.Context, arg OtherPullsOfBranch
 	err := row.Scan(&number)
 	return number, err
 }
+
+const pullsToTest = `-- name: PullsToTest :many
+SELECT id, number, revision_count, head, source_branch, target_branch, author_actor_kind, author_principal, updated_at FROM git.pull_requests
+WHERE org_id = $1 AND repository_id = $2 AND id = ANY($3::uuid[]) AND state IN ('open', 'queued')
+ORDER BY id
+`
+
+type PullsToTestParams struct {
+	OrgID        uuid.UUID
+	RepositoryID uuid.UUID
+	Ids          []uuid.UUID
+}
+
+type PullsToTestRow struct {
+	ID              uuid.UUID
+	Number          int32
+	RevisionCount   int32
+	Head            string
+	SourceBranch    string
+	TargetBranch    string
+	AuthorActorKind string
+	AuthorPrincipal uuid.UUID
+	UpdatedAt       time.Time
+}
+
+// The live pull requests among those named, for the merge each is tested with.
+func (q *Queries) PullsToTest(ctx context.Context, arg PullsToTestParams) ([]PullsToTestRow, error) {
+	rows, err := q.db.Query(ctx, pullsToTest, arg.OrgID, arg.RepositoryID, arg.Ids)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []PullsToTestRow{}
+	for rows.Next() {
+		var i PullsToTestRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.Number,
+			&i.RevisionCount,
+			&i.Head,
+			&i.SourceBranch,
+			&i.TargetBranch,
+			&i.AuthorActorKind,
+			&i.AuthorPrincipal,
+			&i.UpdatedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
