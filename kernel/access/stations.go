@@ -826,8 +826,8 @@ func (s *Service) RecheckStationStream(ctx context.Context, r *http.Request, who
 // of exactly these bytes (none, for a request with no body, and for a stream, which takes none); only then is it admitted, that is,
 // its single use is spent: in this server's memory, and for the routes of sharedReplayGate in the database too, so that no other
 // server admits it. It reads the assertion's claims only, because the signature was verified when the request was accepted. An
-// assertion that was admitted stays spent if the request fails after: a retry signs a new assertion. Whatever is wrong, the same
-// api.ErrUnauthenticated.
+// assertion that was admitted stays spent if the request fails after: a retry signs a new assertion. Whatever is wrong with the
+// assertion, the same api.ErrUnauthenticated; a server with no room to remember it says to try again (errReplaysFull).
 func (s *Service) CheckStationBody(ctx context.Context, r *http.Request, who api.Principal, body []byte) error {
 	if who.Kind == entry.ActorRole && who.Via == entry.ViaRole {
 		return s.checkRoleBody(ctx, r, who, body)
