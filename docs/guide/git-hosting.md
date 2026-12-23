@@ -85,7 +85,7 @@ flowchart LR
 
    An uploaded file is at most 16 MiB, and one upload is one commit. A file that is there already is replaced only with `--replace true`. A larger file is pushed with a Git client; large file storage is not built yet.
 
-   An archive holds at most 512 MiB of files before compression, unless the administrator sets another bound, and is made within five minutes and sent within five more; clone a larger repository. An Organization makes or downloads one archive at a time, the server two, and a Git server makes one at a time: another is told to try again. A ref that holds a file of more than 32 MiB which Git keeps as a change to another version (or as the base of one) is not archived, since that takes more memory than a download is given; clone the repository instead.
+   An archive holds at most 512 MiB of files before compression, unless the administrator sets another bound, and is made within five minutes and sent within five more; clone a larger repository. An Organization makes or downloads one archive at a time, the server two, and a Git server makes one at a time: another is told to try again. A ref that holds a file of more than 32 MiB which Git keeps as a change to another version (or as the base of one) is not archived, since that takes more memory than a download is given, and nor is one of more than 500,000 files and folders or with more than 64 MiB of paths; clone the repository instead.
 
    An upload must keep arriving at about 50 KiB a second, and an Organization has two uploads of 16 MiB in progress at once: another is told to try again.
 

@@ -27,15 +27,19 @@ const (
 	heldPrefix  = "held-"
 )
 
-// errHeldGone is a publication of a pack that is not held any more. Nothing moved.
-var errHeldGone = errors.New("role: the prepared commit is not held any more; make it again")
+// heldGone is a publication of a pack that is not held any more, as after a restart. Nothing moved, so it is a conflict, which says
+// to make the commit again.
+func heldGone() error {
+	return &gitview.Conflict{Detail: "the Git server does not hold the prepared commit any more, as after a restart. Nothing was written: make it again"}
+}
 
-func heldPath(c gitview.Caller, id string) (string, error) {
+// heldPath is where the pack of an id is held for the caller's repository, or false for what is no id.
+func heldPath(c gitview.Caller, id string) (string, bool) {
 	u, err := uuid.Parse(id)
 	if err != nil {
-		return "", errHeldGone
+		return "", false
 	}
-	return filepath.Join(".staging", heldPrefix+c.Organization.String()+"-"+c.Repository.String()+"-"+u.String()), nil
+	return filepath.Join(".staging", heldPrefix+c.Organization.String()+"-"+c.Repository.String()+"-"+u.String()), true
 }
 
 // spill keeps what is written in memory up to inlinePack and in a held file beyond it.
@@ -53,10 +57,11 @@ func (w *spill) Write(p []byte) (int, error) {
 			return w.buf.Write(p)
 		}
 		w.id = uuid.NewString()
-		name, err := heldPath(w.c, w.id)
-		if err != nil {
-			return 0, err
+		name, ok := heldPath(w.c, w.id)
+		if !ok {
+			return 0, heldGone()
 		}
+		var err error
 		if w.file, err = w.s.dirs.OpenFile(name, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600); err != nil {
 			return 0, fmt.Errorf("role: hold a pack: %w", err)
 		}
@@ -96,13 +101,13 @@ func (s *Storage) openPack(c gitview.Caller, p gitview.Prepared) (pack io.Reader
 	if p.Held == "" {
 		return bytes.NewReader(p.Pack), int64(len(p.Pack)), func() {}, nil
 	}
-	name, err := heldPath(c, p.Held)
-	if err != nil {
-		return nil, 0, nil, err
+	name, ok := heldPath(c, p.Held)
+	if !ok {
+		return nil, 0, nil, heldGone()
 	}
 	f, err := s.dirs.Open(name)
 	if errors.Is(err, os.ErrNotExist) {
-		return nil, 0, nil, errHeldGone
+		return nil, 0, nil, heldGone()
 	}
 	if err != nil {
 		return nil, 0, nil, fmt.Errorf("role: read a held pack: %w", err)
@@ -124,12 +129,9 @@ func (s *Storage) dropHeld(c gitview.Caller, id string) error {
 	if id == "" {
 		return nil
 	}
-	name, err := heldPath(c, id)
-	if errors.Is(err, errHeldGone) {
+	name, ok := heldPath(c, id)
+	if !ok {
 		return nil // no pack has such a name
-	}
-	if err != nil {
-		return err
 	}
 	return s.dirs.RemoveAll(name)
 }

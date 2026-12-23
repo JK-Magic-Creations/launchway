@@ -91,11 +91,8 @@ func call[A, R any](ctx context.Context, c *Client, op string, caller gitview.Ca
 	}
 	within, cancel := context.WithTimeout(ctx, limit)
 	defer cancel()
-	parts, size := []io.Reader{bytes.NewReader(body)}, int64(len(body))
-	for _, f := range files {
-		parts, size = append(parts, f.Open()), size+f.Size
-	}
-	req, err := http.NewRequestWithContext(within, http.MethodPost, "https://"+c.holder(caller)+pathPrefix+op, io.MultiReader(parts...))
+	sent, size := message(body, files)
+	req, err := http.NewRequestWithContext(within, http.MethodPost, "https://"+c.holder(caller)+pathPrefix+op, sent)
 	if err != nil {
 		return out.Result, fmt.Errorf("peer: the address of the Git server: %w", err)
 	}
@@ -123,6 +120,19 @@ func call[A, R any](ctx context.Context, c *Client, op string, caller gitview.Ca
 		return out.Result, out.Error.decode()
 	}
 	return out.Result, nil
+}
+
+// message is what is sent and how long it is: the call, and the contents of the files after it. A call with no file is one the client
+// can read again, as for a connection that was closed under it.
+func message(body []byte, files []*gitview.Stream) (io.Reader, int64) {
+	if len(files) == 0 {
+		return bytes.NewReader(body), int64(len(body))
+	}
+	parts, size := []io.Reader{bytes.NewReader(body)}, int64(len(body))
+	for _, f := range files {
+		parts, size = append(parts, f.Open()), size+f.Size
+	}
+	return io.MultiReader(parts...), size
 }
 
 // enter takes a place for a call of the Organization, and says whether there was one. What it returns gives the place back.

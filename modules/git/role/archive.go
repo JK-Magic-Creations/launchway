@@ -18,38 +18,73 @@ import (
 // its length is known before the first byte is sent and it is never held in memory. The file has no name once it is open: its room is
 // given back when it is closed, however the download ends.
 
-// treeSizes adds up the sizes of the files of a listing of `git ls-tree -r -l -z` as it is written, and ends the command once they
-// are more than max.
+// maxArchiveEntries is the most files and folders a snapshot may hold. The bytes of files do not bound them: a few trees that name
+// each other make millions of empty files. What is kept here for one, and by Git for the list of a zip, is some hundreds of bytes.
+const maxArchiveEntries = 500_000
+
+// maxArchivePaths is the most their paths may add up to: the list of a zip holds every path whole, and a few trees with long names
+// make paths without end.
+const maxArchivePaths = 64 << 20
+
+// treeSizes reads a listing of `git ls-tree -r -t -l -z` as it is written, adds up the sizes of its files, and ends the command once
+// they are more than max or the files and folders more than maxArchiveEntries.
 type treeSizes struct {
 	rest       []byte
 	total, max int64
+	entries    int
+	paths      int
 	// blobs are the ids of the files, a line each, for what is asked of them afterwards.
-	blobs bytes.Buffer
+	blobs strings.Builder
 }
 
-var errTooManyBytes = errors.New("role: the files are more than a snapshot may hold")
+var (
+	errTooManyBytes   = errors.New("role: the files are more than a snapshot may hold")
+	errTooManyEntries = errors.New("role: the files and folders are more than a snapshot may hold")
+)
 
 func (t *treeSizes) Write(p []byte) (int, error) {
 	t.rest = append(t.rest, p...)
+	done := 0
 	for {
-		i := bytes.IndexByte(t.rest, 0)
+		i := bytes.IndexByte(t.rest[done:], 0)
 		if i < 0 {
-			return len(p), nil
+			break
 		}
-		// <mode> SP <type> SP <id> SP+ <size> TAB <path>
-		head, _, _ := strings.Cut(string(t.rest[:i]), "\t")
-		t.rest = t.rest[i+1:]
-		if f := strings.Fields(head); len(f) == 4 && f[1] == "blob" {
-			t.blobs.WriteString(f[2] + "\n")
-			n, err := strconv.ParseInt(f[3], 10, 64)
-			if err != nil {
-				return 0, err
-			}
-			if t.total += n; t.total > t.max {
-				return 0, errTooManyBytes
-			}
+		record := t.rest[done : done+i]
+		done += i + 1
+		if err := t.entry(record); err != nil {
+			return 0, err
 		}
 	}
+	t.rest = append(t.rest[:0], t.rest[done:]...)
+	return len(p), nil
+}
+
+// entry reads one record: <mode> SP <type> SP <id> SP+ <size> TAB <path>.
+func (t *treeSizes) entry(record []byte) error {
+	if t.entries++; t.entries > maxArchiveEntries {
+		return errTooManyEntries
+	}
+	head, path, _ := bytes.Cut(record, []byte{'\t'})
+	if t.paths += len(path); t.paths > maxArchivePaths {
+		return errTooManyEntries
+	}
+	_, head, _ = bytes.Cut(head, []byte{' '})
+	kind, head, _ := bytes.Cut(head, []byte{' '})
+	id, size, _ := bytes.Cut(head, []byte{' '})
+	if string(kind) != "blob" {
+		return nil
+	}
+	t.blobs.Write(id)
+	t.blobs.WriteByte('\n')
+	n, err := strconv.ParseInt(string(bytes.TrimSpace(size)), 10, 64)
+	if err != nil {
+		return err
+	}
+	if t.total += n; t.total > t.max {
+		return errTooManyBytes
+	}
+	return nil
 }
 
 // fileCap writes to a file until it has max bytes, and says in over that there were more: Git, which writes to it, says only that
@@ -95,38 +130,63 @@ func largeDelta() error {
 		"which is more than the server can put together for an archive: clone the repository with Git instead", maxDeltaFile>>20)}
 }
 
+// deltaLines reads the answers of `git cat-file --batch-check=%(deltabase) %(objectsize)` as they are written: of one round of a
+// chain of deltas, it keeps the bases of the round after, and ends the command at a file that does not fit.
+type deltaLines struct {
+	rest  []byte
+	depth int
+	bases map[string]bool
+	next  strings.Builder
+}
+
+var errLargeDelta = errors.New("role: a large file is a delta or the base of one")
+
+func (d *deltaLines) Write(p []byte) (int, error) {
+	d.rest = append(d.rest, p...)
+	done := 0
+	for {
+		i := bytes.IndexByte(d.rest[done:], '\n')
+		if i < 0 {
+			break
+		}
+		base, text, _ := bytes.Cut(d.rest[done:done+i], []byte{' '})
+		done += i + 1
+		size, err := strconv.ParseInt(string(text), 10, 64)
+		if err != nil {
+			return 0, errRecord
+		}
+		delta := len(bytes.Trim(base, "0")) > 0
+		// A file stored whole is read a piece at a time, unless a delta is made of it.
+		if size > maxDeltaFile && (delta || d.depth > 0) {
+			return 0, errLargeDelta
+		}
+		if delta && !d.bases[string(base)] {
+			d.bases[string(base)] = true
+			d.next.Write(base)
+			d.next.WriteByte('\n')
+		}
+	}
+	d.rest = append(d.rest[:0], d.rest[done:]...)
+	return len(p), nil
+}
+
 // deltasFit refuses files that Git would have to put together from deltas in more memory than a snapshot may take.
-func (r reader) deltasFit(ctx context.Context, ids []byte) error {
-	for depth := 0; len(ids) > 0; depth++ {
+func (r reader) deltasFit(ctx context.Context, ids string) error {
+	for depth := 0; ids != ""; depth++ {
 		if depth > maxDeltaDepth {
 			return largeDelta()
 		}
-		out, cut, err := r.execute(ctx, int64(len(ids))*4+1<<10, string(ids), gitCommand{args: []string{"cat-file", "--buffer", "--batch-check=%(deltabase) %(objectsize)"}})
-		if err != nil {
+		out := &deltaLines{depth: depth, bases: map[string]bool{}}
+		cut, err := r.executeTo(ctx, out, int64(len(ids))*4+1<<10, ids, gitCommand{args: []string{"cat-file", "--buffer", "--batch-check=%(deltabase) %(objectsize)"}})
+		switch {
+		case errors.Is(err, errLargeDelta):
+			return largeDelta()
+		case err != nil:
 			return err
-		}
-		if cut {
+		case cut:
 			return gitview.ErrTooLarge
 		}
-		bases := map[string]bool{}
-		var next []byte
-		for _, line := range strings.Split(strings.TrimSuffix(string(out), "\n"), "\n") {
-			base, text, _ := strings.Cut(line, " ")
-			size, err := strconv.ParseInt(text, 10, 64)
-			if err != nil {
-				return errRecord
-			}
-			delta := strings.Trim(base, "0") != ""
-			// A file stored whole is read a piece at a time, unless a delta is made of it.
-			if size > maxDeltaFile && (delta || depth > 0) {
-				return largeDelta()
-			}
-			if delta && !bases[base] {
-				bases[base] = true
-				next = append(next, base+"\n"...)
-			}
-		}
-		ids = next
+		ids = out.next.String()
 	}
 	return nil
 }
@@ -149,20 +209,24 @@ func (s *Server) Archive(ctx context.Context, c gitview.Caller, q gitview.Archiv
 		if err != nil {
 			return err
 		}
-		sizes := &treeSizes{max: r.lim.MaxArchive}
-		if err = r.stream(ctx, sizes, "ls-tree", "-r", "-l", "-z", "--full-tree", "--end-of-options", commit); err != nil {
-			return archiveError(err, sizes.total > sizes.max)
-		}
-		if err = r.deltasFit(ctx, sizes.blobs.Bytes()); err != nil {
-			return err
-		}
-		// One snapshot is made at a time: what Git takes for one is all the memory there is for it. A snapshot that is made is a
-		// file, and how long its download takes holds up no other.
-		made, ok := s.making.Enter(c.Organization)
+		// One snapshot is made at a time, the listing of its files included: what that takes is all the memory there is for it. A
+		// snapshot that is made is a file, and how long its download takes holds up no other.
+		made, ok := s.making.enter(c.Organization, s.clock.Now())
 		if !ok {
 			return gitview.ErrBusy
 		}
 		defer made()
+		sizes := &treeSizes{max: r.lim.MaxArchive}
+		if err = r.stream(ctx, sizes, "ls-tree", "-r", "-t", "-l", "-z", "--full-tree", "--end-of-options", commit); err != nil {
+			if sizes.entries > maxArchiveEntries || sizes.paths > maxArchivePaths {
+				return &gitview.Refusal{Reason: gitview.ErrTooLarge, Detail: fmt.Sprintf("this ref holds more than %d files and folders, or their paths add up to more than %d MiB, "+
+					"which is more than an archive takes: clone the repository with Git instead", maxArchiveEntries, maxArchivePaths>>20)}
+			}
+			return archiveError(err, sizes.total > sizes.max)
+		}
+		if err = r.deltasFit(ctx, sizes.blobs.String()); err != nil {
+			return err
+		}
 		// The temporary file is on the repositories' disk, which must not fill: as much again as the files come to stays free.
 		if err = s.storage.roomToRepack(r.s.storage.git.temp, sizes.total); err != nil {
 			if errors.Is(err, gitview.ErrMaintainNoRoom) {
