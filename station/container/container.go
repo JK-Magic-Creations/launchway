@@ -59,9 +59,9 @@ type Config struct {
 	// seconds, at most a minute).
 	StopGrace time.Duration
 	Poll      time.Duration
-	// GuardProgram, when set, is the Station's own program on the runtime's machine: each step then shares the network of a holder
+	// GuardProgram, when set, is the Station's own program, a static one: each step then shares the network of a holder
 	// that runs it, so the step cannot reach the machine's cloud metadata service (guard.go). Empty, steps have the runtime's
-	// default network as it is.
+	// default network as it is. The program is read here and made into the holders' image.
 	GuardProgram string
 	// Log receives what the executor cannot tell its caller, such as a step that could not be asked to end; nil logs nothing.
 	Log *slog.Logger
@@ -115,6 +115,10 @@ type Executor struct {
 
 	mu      sync.Mutex
 	running map[*stepRun]struct{}
+
+	// guardImage is the id of the holders' image once it is made (guard.go).
+	guardMu    sync.Mutex
+	guardImage string
 }
 
 // stepRun is a step while it runs: the cancel of its own context, which ends at the step's deadline or a Cancel, and the reason Cancel
@@ -215,16 +219,22 @@ func (e *Executor) Run(ctx context.Context, stdout, stderr io.Writer, s agent.St
 	endWatch := e.watchStop(rctx, s, st)
 	defer endWatch()
 	network := "bridge"
+	var held holder
 	if e.cfg.GuardProgram != "" {
-		holder, gerr := e.guard(rctx, s)
-		if holder != "" {
-			// Deferred before the step's own removal, so it runs after it.
-			defer func() { err = errors.Join(err, e.remove(ctx, holder)) }()
+		var gerr error
+		held, gerr = e.guard(rctx, s)
+		if held.id != "" {
+			// Deferred before the step's own removal, so it runs after it. How the step ended does not depend on this either.
+			defer func() {
+				if rerr := e.remove(ctx, held.id); rerr != nil {
+					e.cfg.Log.Warn("the holder of a step was not removed", "container", held.id, "error", rerr)
+				}
+			}()
 		}
 		if gerr != nil {
 			return out, gerr
 		}
-		network = "container:" + holder
+		network = "container:" + held.id
 	}
 	id, cerr := e.create(ctx, s, network)
 	if cerr != nil {
@@ -252,6 +262,12 @@ func (e *Executor) Run(ctx context.Context, stdout, stderr io.Writer, s agent.St
 	}()
 	if serr := e.start(ctx, id); serr != nil {
 		return out, serr
+	}
+	if held.id != "" {
+		// The step is in the holder's network only while the holder that set it up runs; the step is removed, running or not, on return.
+		if gerr := e.stillGuarding(ctx, held); gerr != nil {
+			return out, fmt.Errorf("%w: %w", agent.ErrBegun, gerr)
+		}
 	}
 	// A step stopped while it was being started is stopped as a running one is (outcome): asked to end, then killed after the grace. Its
 	// output is attached, so it may have run, and said so, before the start was answered.
@@ -898,6 +914,9 @@ func (e *Executor) call(ctx context.Context, method, path string, query url.Valu
 	return closeErr
 }
 
+// tarBody is a request body that is an archive, sent as it is.
+type tarBody []byte
+
 // open makes a request to the runtime and returns its answer when it is a success. The caller closes the body. A failure is the
 // runtime's message, read from its answer.
 func (e *Executor) open(ctx context.Context, method, path string, query url.Values, body any) (*http.Response, error) {
@@ -911,7 +930,10 @@ func openWith(ctx context.Context, client *httpclient.Client, method, path strin
 		target += "?" + query.Encode()
 	}
 	var rd io.Reader
-	if body != nil {
+	contentType := "application/json"
+	if archive, ok := body.(tarBody); ok {
+		rd, contentType = bytes.NewReader(archive), "application/x-tar"
+	} else if body != nil {
 		raw, err := json.Marshal(body)
 		if err != nil {
 			return nil, err
@@ -923,7 +945,7 @@ func openWith(ctx context.Context, client *httpclient.Client, method, path strin
 		return nil, fmt.Errorf("container: %s %s: %w", method, path, err)
 	}
 	if body != nil {
-		req.Header.Set("Content-Type", "application/json")
+		req.Header.Set("Content-Type", contentType)
 	}
 	resp, err := client.Do(ctx, req)
 	if err != nil {

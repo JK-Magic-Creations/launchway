@@ -9,6 +9,7 @@ import (
 	"slices"
 	"time"
 
+	"github.com/jk-magic-creations/launchway-kernel/kernel/awsauth"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/clock"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/wait"
 	"github.com/jk-magic-creations/launchway-kernel/station/agent"
@@ -52,7 +53,7 @@ func addFlightFlags(fs *flag.FlagSet, f *flightFlags) {
 	fs.StringVar(&f.namespace, "namespace", "", "the namespace steps run in, for --executor kubernetes")
 	fs.StringVar(&f.kubeconfig, "kubeconfig", "", "the kubeconfig file, for --executor kubernetes (default: the pod's own account, or the usual rules)")
 	fs.StringVar(&f.kubectx, "context", "", "the context of the kubeconfig, for --executor kubernetes")
-	fs.StringVar(&f.blockMetadata, "block-metadata", "auto", "keep the steps of --executor container from the cloud metadata service: auto (when one answers), on or off")
+	fs.StringVar(&f.blockMetadata, "block-metadata", "auto", "keep the steps of --executor container from the cloud metadata service: auto (on, unless this runtime cannot do it and the Station has no cloud identity), on or off")
 	fs.StringVar(&f.helperImage, "helper-image", "", "the image that copies a step's workspace into its pod, for --executor kubernetes (required there: it has no default)")
 	fs.StringVar(&f.workDir, "work-dir", "", "the directory the Station makes workspaces and Git's scratch space in (required)")
 	fs.StringVar(&f.gitProgram, "git", "", "the absolute path of the git program (required)")
@@ -79,9 +80,10 @@ func (f flightFlags) fault() string {
 
 // registerFlight makes the executor and the Git client the flags name and registers the plan and step handlers with the agent.
 func registerFlight(ctx context.Context, a *agent.Agent, f flightFlags, station string, log *slog.Logger, clk clock.Clock, layer *secrets.Layer) error {
+	workspaces := filepath.Join(f.workDir, "workspaces")
 	if f.executor == "container" {
 		var gerr error
-		if f.guardProgram, gerr = guardProgram(ctx, f.blockMetadata, false, log); gerr != nil {
+		if f.guardProgram, gerr = guardProgram(ctx, f.blockMetadata, cloudIdentity(layer, clk), f.tryGuard(station, workspaces, log, clk), log); gerr != nil {
 			return fmt.Errorf("--block-metadata: %w", gerr)
 		}
 	}
@@ -95,7 +97,6 @@ func registerFlight(ctx context.Context, a *agent.Agent, f flightFlags, station 
 		return fmt.Errorf("the git client: %w", err)
 	}
 	a.Register(kindPlan, &flight.PlanHandler{Git: gc, Log: log})
-	workspaces := filepath.Join(f.workDir, "workspaces")
 	sweep(ctx, exec, workspaces, log)
 	steps := flight.NewStepHandler(exec, gc, nil, workspaces, filepath.Join(f.workDir, "logs"))
 	steps.Log = log
@@ -118,6 +119,31 @@ func sweep(ctx context.Context, exec agent.Executor, workspaces string, log *slo
 	} else if removed > 0 {
 		log.Info("removed the containers an earlier run left", "removed", removed)
 	}
+}
+
+// tryGuard makes and removes one holder with the program, under a limit.
+func (f flightFlags) tryGuard(station, workspaces string, log *slog.Logger, clk clock.Clock) func(context.Context, string) error {
+	return func(ctx context.Context, program string) error {
+		f.guardProgram = program
+		exec, err := f.executorFor(station, log, clk)
+		if err != nil {
+			return err
+		}
+		containers, ok := exec.(*container.Executor)
+		if !ok {
+			return nil
+		}
+		within, cancel := context.WithTimeout(ctx, sweepTime)
+		defer cancel()
+		return containers.TryGuard(within, workspaces)
+	}
+}
+
+// cloudIdentity says the Station is set to use a cloud identity of its own: a store that signs with a role, or the variables AWS sets
+// to hand a pod one.
+func cloudIdentity(layer *secrets.Layer, clk clock.Clock) bool {
+	cfg := awsauth.Env(func(name string) string { v, _ := lookupEnv(name); return v }, clk)
+	return cfg.WebIdentityTokenFile != "" || cfg.ContainerURI != "" || layer != nil && layer.UsesCloudIdentity()
 }
 
 // sweepTime bounds the removal of what an earlier run left.

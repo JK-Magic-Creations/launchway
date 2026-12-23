@@ -211,6 +211,16 @@ func NewLayer(stores map[string]Reader, ceiling Ceiling) *Layer {
 	return &Layer{resolver: New(stores), ceiling: ceiling}
 }
 
+// UsesCloudIdentity says a store of the layer makes credentials from the role the Station runs as.
+func (l *Layer) UsesCloudIdentity() bool {
+	for _, r := range l.resolver.stores {
+		if _, ok := r.(gitSigner); ok {
+			return true
+		}
+	}
+	return false
+}
+
 // Resolve checks the request and reads the secret. Every refusal comes before any reader runs, so a refused request reads nothing and
 // the answer says nothing about whether the secret exists. A credential that is sent must be allowed by the ceiling and by the
 // request's own list; the scope is the narrower of the two.

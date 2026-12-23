@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net"
 	"net/netip"
 	"os"
 	"os/signal"
@@ -33,9 +34,16 @@ func netguard(stdout, stderr io.Writer) int {
 	return exitOK
 }
 
-// block adds an unreachable route to each address and then proves it: a connection to it is refused by the routing table.
+// block adds the packet filter's drops and, for the usual case of a clear "no route", an unreachable route to each address. Then it
+// proves both: a plain socket and one bound to each interface cannot send there.
 func block(addresses []netip.Addr) error {
+	if err := dropPackets(addresses); err != nil {
+		return fmt.Errorf("the packet filter could not be set: %w", err)
+	}
 	for _, a := range addresses {
+		if servesNames(a) {
+			continue // A route would take the names with it: the filter alone holds it.
+		}
 		added := addUnreachable(a)
 		if err := unreachable(a); err != nil {
 			return fmt.Errorf("%s can still be reached: %w", a, errors.Join(err, added))
@@ -44,14 +52,34 @@ func block(addresses []netip.Addr) error {
 	return nil
 }
 
-// unreachable is nil when the network has no way to the address.
-func unreachable(a netip.Addr) (err error) {
-	var family int
-	var to unix.Sockaddr
+// unreachable is nil when nothing can be sent to the address: by a plain socket, and by one bound to an interface, which passes over
+// an unreachable route.
+func unreachable(a netip.Addr) error {
+	devices := []string{""}
+	interfaces, err := net.Interfaces()
+	if err != nil {
+		return err
+	}
+	for _, i := range interfaces {
+		if i.Flags&net.FlagLoopback == 0 {
+			devices = append(devices, i.Name)
+		}
+	}
+	for _, device := range devices {
+		if err := cannotSend(a, device); err != nil {
+			return fmt.Errorf("from a socket of device %q: %w", device, err)
+		}
+	}
+	return nil
+}
+
+// cannotSend is nil when one datagram to the address cannot leave.
+func cannotSend(a netip.Addr, device string) (err error) {
+	family, to := unix.AF_INET, unix.Sockaddr(nil)
 	if a.Is6() {
 		family, to = unix.AF_INET6, &unix.SockaddrInet6{Port: 80, Addr: a.As16()}
 	} else {
-		family, to = unix.AF_INET, &unix.SockaddrInet4{Port: 80, Addr: a.As4()}
+		to = &unix.SockaddrInet4{Port: 80, Addr: a.As4()}
 	}
 	fd, err := unix.Socket(family, unix.SOCK_DGRAM, 0)
 	if errors.Is(err, unix.EAFNOSUPPORT) {
@@ -61,57 +89,93 @@ func unreachable(a netip.Addr) (err error) {
 		return err
 	}
 	defer func() { err = errors.Join(err, unix.Close(fd)) }()
-	// Connecting a datagram socket sends nothing: it looks the route up.
-	cerr := unix.Connect(fd, to)
-	for _, no := range []error{unix.ENETUNREACH, unix.EHOSTUNREACH, unix.EADDRNOTAVAIL} {
-		if errors.Is(cerr, no) {
+	if device != "" {
+		if err := unix.BindToDevice(fd, device); err != nil {
+			return err
+		}
+	}
+	serr := unix.Connect(fd, to)
+	if serr == nil {
+		_, serr = unix.Write(fd, []byte{0})
+	}
+	for _, no := range []error{unix.EPERM, unix.ENETUNREACH, unix.EHOSTUNREACH, unix.EADDRNOTAVAIL, unix.ENETDOWN} {
+		if errors.Is(serr, no) {
 			return nil
 		}
 	}
-	if cerr != nil {
-		return cerr
+	if serr != nil {
+		return serr
 	}
-	return errors.New("there is a route to it")
+	return errors.New("a packet left for it")
 }
 
 // addUnreachable is "ip route add unreachable ADDRESS", over the kernel's routing socket.
-func addUnreachable(a netip.Addr) (err error) {
+func addUnreachable(a netip.Addr) error {
 	raw := a.AsSlice()
 	family := byte(unix.AF_INET)
 	if a.Is6() {
 		family = unix.AF_INET6
 	}
-	const header, route, attribute = unix.SizeofNlMsghdr, unix.SizeofRtMsg, unix.SizeofRtAttr
-	msg := make([]byte, header+route+attribute+len(raw))
-	o := binary.NativeEndian
-	o.PutUint32(msg[0:], uint32(len(msg)))
-	o.PutUint16(msg[4:], unix.RTM_NEWROUTE)
-	o.PutUint16(msg[6:], unix.NLM_F_REQUEST|unix.NLM_F_CREATE|unix.NLM_F_EXCL|unix.NLM_F_ACK)
-	o.PutUint32(msg[8:], 1)
-	r := msg[header:]
+	r := make([]byte, unix.SizeofRtMsg)
 	r[0], r[1], r[4], r[5], r[6], r[7] = family, byte(8*len(raw)), unix.RT_TABLE_MAIN, unix.RTPROT_STATIC, unix.RT_SCOPE_UNIVERSE, unix.RTN_UNREACHABLE
-	at := r[route:]
-	o.PutUint16(at[0:], uint16(attribute+len(raw)))
-	o.PutUint16(at[2:], unix.RTA_DST)
-	copy(at[attribute:], raw)
-	fd, err := unix.Socket(unix.AF_NETLINK, unix.SOCK_RAW, unix.NETLINK_ROUTE)
+	msg := netlinkMessage(unix.RTM_NEWROUTE, unix.NLM_F_CREATE|unix.NLM_F_EXCL, 1, append(r, attribute(unix.RTA_DST, raw)...))
+	return netlinkAsk(unix.NETLINK_ROUTE, msg, 1)
+}
+
+// netlinkMessage is one request that asks for an answer.
+func netlinkMessage(kind, flags uint16, seq uint32, body []byte) []byte {
+	msg := make([]byte, unix.SizeofNlMsghdr, unix.SizeofNlMsghdr+len(body))
+	o := binary.NativeEndian
+	o.PutUint32(msg[0:], uint32(unix.SizeofNlMsghdr+len(body)))
+	o.PutUint16(msg[4:], kind)
+	o.PutUint16(msg[6:], unix.NLM_F_REQUEST|unix.NLM_F_ACK|flags)
+	o.PutUint32(msg[8:], seq)
+	return append(msg, body...)
+}
+
+// attribute is one netlink attribute, padded to four bytes.
+func attribute(kind uint16, data []byte) []byte {
+	n := unix.SizeofRtAttr + len(data)
+	out := make([]byte, (n+3)&^3)
+	binary.NativeEndian.PutUint16(out, uint16(n))
+	binary.NativeEndian.PutUint16(out[2:], kind)
+	copy(out[unix.SizeofRtAttr:], data)
+	return out
+}
+
+// netlinkAsk sends the messages and reads until the kernel has accepted as many as answers says, or refused one.
+func netlinkAsk(protocol int, messages []byte, answers int) (err error) {
+	fd, err := unix.Socket(unix.AF_NETLINK, unix.SOCK_RAW, protocol)
 	if err != nil {
 		return err
 	}
 	defer func() { err = errors.Join(err, unix.Close(fd)) }()
-	if err := unix.Sendto(fd, msg, 0, &unix.SockaddrNetlink{Family: unix.AF_NETLINK}); err != nil {
+	if err := unix.SetsockoptTimeval(fd, unix.SOL_SOCKET, unix.SO_RCVTIMEO, &unix.Timeval{Sec: 5}); err != nil {
 		return err
 	}
-	answer := make([]byte, 4096)
-	n, _, err := unix.Recvfrom(fd, answer, 0)
-	if err != nil {
+	if err := unix.Sendto(fd, messages, 0, &unix.SockaddrNetlink{Family: unix.AF_NETLINK}); err != nil {
 		return err
 	}
-	if n < header+4 || o.Uint16(answer[4:]) != unix.NLMSG_ERROR {
-		return errors.New("the kernel did not answer the route")
-	}
-	if code := int32(o.Uint32(answer[header:])); code != 0 {
-		return unix.Errno(-code)
+	o := binary.NativeEndian
+	buf := make([]byte, 16<<10)
+	for answers > 0 {
+		n, _, err := unix.Recvfrom(fd, buf, 0)
+		if err != nil {
+			return err
+		}
+		read, err := syscall.ParseNetlinkMessage(buf[:n])
+		if err != nil {
+			return err
+		}
+		for _, m := range read {
+			if m.Header.Type != unix.NLMSG_ERROR || len(m.Data) < 4 {
+				return errors.New("the kernel answered with something else")
+			}
+			if code := int32(o.Uint32(m.Data)); code != 0 {
+				return unix.Errno(-code)
+			}
+			answers--
+		}
 	}
 	return nil
 }

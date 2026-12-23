@@ -173,15 +173,13 @@ The one setting that is not a restriction is that SELinux labelling is turned of
 
 ### Steps and the cloud's metadata service
 
-On a cloud machine, whoever asks the instance metadata service from the machine's network is given the machine's role. A step must not be, so the container executor keeps its steps from it (`--block-metadata`). Each step joins the network of a holder container that has made these addresses unreachable first: `169.254.169.254`, `169.254.170.23`, `169.254.170.2`, `100.100.100.200`, `fd00:ec2::254` and `fd00:ec2::23`. The holder runs the Station's own program, read-only, with no environment, no workspace and no key; it has `NET_ADMIN` only while it adds the routes, and then leaves user 0 (with `SETUID` and `SETGID`), which takes every capability from it. A step has no capability, so it cannot take them away. DNS and every other address work as before. The holder adds well under a second to each step. If it cannot be had, the step does not run, and says why.
+On a cloud machine, whoever asks the instance metadata service from the machine's network is given the machine's role. A step must not be, so the container executor keeps its steps from it (`--block-metadata`). Each step joins the network of a holder container that has first dropped every packet to these addresses (a packet filter in that network, and an unreachable route so that a program is told at once): `169.254.169.254`, `169.254.170.23`, `169.254.170.2`, `100.100.100.200`, `168.63.129.16` (Azure's, where name questions on port 53 still pass), `fd00:ec2::254`, `fd00:ec2::23` and `fd20:ce::254`. The holder's image is made by the Station from its own program and nothing else; the step's image never runs in it. It has `NET_ADMIN` only while it sets the rules, and then leaves user 0 (with `SETUID` and `SETGID`), which takes every capability from it. A step has no capability over that network, so it cannot take the rules away. DNS and every other address work as before. The holder adds well under a second to each step. If it cannot be had, the step does not run, and says why.
 
-| `--block-metadata` | |
-|---|---|
-| `auto` (default) | On when a metadata address answers (any answer), or when asking fails in any way other than "no route", "refused" or silence. Off otherwise. |
-| `on` | Always. |
-| `off` | Never. Where a metadata service answers, the Station warns at every start that steps can take the machine's role. |
+The guard stops the step's own packets. It does not stop a proxy or another service **on the Station's machine** that fetches from the metadata service on a step's behalf: do not run one that steps can reach.
 
-The Station says at its start which it chose and why. The program must be a static one, as the released Station is. In Kubernetes the steps' network policy keeps them from these addresses instead (chart `executor.kubernetes.stepNetwork`), so the cluster must enforce network policy.
+`--block-metadata` is `auto` unless set: the guard is on. The Station tries a holder at its start; only when the runtime or the holder says it cannot be done, and the Station has no cloud identity of its own (no store that signs with a role, no AWS identity variables), does it start without the guard, with a warning. A Station with such an identity refuses to start instead, and refuses `off`. The runtime's host needs the kernel's packet filter (nftables).
+
+The program must be a static one, as the released Station is. In Kubernetes the steps' network policy keeps them from these addresses instead (chart `executor.kubernetes.stepNetwork`), so the cluster must enforce network policy.
 
 When the Station starts it removes the containers that an earlier run of it left behind, those made for workspaces under its `--work-dir`. So give every Station its own `--work-dir`: two Stations that share one would remove each other's running steps.
 

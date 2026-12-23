@@ -1,36 +1,39 @@
 package main
 
 import (
+	"context"
+	"errors"
+	"fmt"
 	"log/slog"
-	"net/http"
-	"net/http/httptest"
-	"net/netip"
 	"testing"
+
+	"github.com/jk-magic-creations/launchway-kernel/station/container"
 )
 
-// Any answer of a metadata service counts, a refusal of the request included; nobody listening does not.
-func TestAnyAnswerCountsAsAMetadataService(t *testing.T) {
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusUnauthorized) }))
-	defer server.Close()
-	client, err := metadataClient([]netip.Addr{netip.MustParseAddr("127.0.0.1")})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if found := answersAt(t.Context(), client, server.URL); !found.answers {
-		t.Errorf("a 401 does not count: %s %v", found.why, found.cause)
-	}
-	server.Close()
-	if found := answersAt(t.Context(), client, server.URL); found.answers {
-		t.Errorf("nobody listening counts: %s %v", found.why, found.cause)
-	}
-}
-
-func TestTheFlagForcesTheBlockEitherWay(t *testing.T) {
+// auto is on, whatever the machine answers. It goes off only when a holder cannot run and there is no cloud identity to lose; a runtime
+// that does not answer yet leaves it on; and a Station with an identity refuses off.
+func TestWhenTheGuardIsOn(t *testing.T) {
 	log := slog.New(slog.DiscardHandler)
-	if program, err := guardProgram(t.Context(), "on", false, log); err != nil || program == "" {
-		t.Errorf("on: %q, %v", program, err)
-	}
-	if program, err := guardProgram(t.Context(), "off", true, log); err != nil || program != "" {
-		t.Errorf("off: %q, %v", program, err)
+	cannot := fmt.Errorf("%w: no packet filter", container.ErrCannotGuard)
+	for name, c := range map[string]struct {
+		mode     string
+		identity bool
+		trial    error
+		on, fail bool
+	}{
+		"auto":                            {mode: "auto", on: true},
+		"auto, the runtime is not up":     {mode: "auto", trial: errors.New("connection refused"), on: true},
+		"auto, no holder can run":         {mode: "auto", trial: cannot},
+		"auto, no holder can run, a role": {mode: "auto", identity: true, trial: cannot, fail: true},
+		"on, no holder can run":           {mode: "on", trial: cannot, fail: true},
+		"off":                             {mode: "off"},
+		"off, a role":                     {mode: "off", identity: true, fail: true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			program, err := guardProgram(t.Context(), c.mode, c.identity, func(context.Context, string) error { return c.trial }, log)
+			if (program != "") != c.on || (err != nil) != c.fail {
+				t.Errorf("program %q, error %v", program, err)
+			}
+		})
 	}
 }

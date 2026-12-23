@@ -86,6 +86,11 @@ type fakeEngine struct {
 	// guardSays is what a holder writes (empty is its ready line), and removed the containers removed, in order.
 	guardSays string
 	removed   []string
+	// imports are the archives of the holders' images; guardRestarts makes a holder look started again once a step has started,
+	// guardStays refuses its removal, and guardImageGone answers the next holder's creation with no such image.
+	imports                                   [][]byte
+	guardRestarts, guardStays, guardImageGone bool
+	stepStarted                               bool
 }
 
 // frameOut is one frame of a container's output.
@@ -173,6 +178,15 @@ func (f *fakeEngine) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 func (f *fakeEngine) image(w http.ResponseWriter, r *http.Request) {
 	p := r.URL.Path
 	switch {
+	case r.Method == http.MethodPost && p == "/images/create" && r.URL.Query().Get("fromSrc") == "-":
+		archive, err := io.ReadAll(r.Body)
+		if err != nil {
+			f.t.Error(err)
+		}
+		f.imports = append(f.imports, archive)
+		writeJSON(f.t, w, map[string]string{"status": "sha256:imported"})
+	case r.Method == http.MethodGet && strings.HasPrefix(p, "/images/localhost/launchway-guard:"):
+		writeJSON(f.t, w, map[string]any{"Id": fmt.Sprintf("sha256:guard%d", len(f.imports))})
 	case r.Method == http.MethodPost && p == "/images/create":
 		f.pulls++
 		if f.pullStatus != 0 {
@@ -220,6 +234,12 @@ func (f *fakeEngine) inspect(w http.ResponseWriter, c *fakeContainer) {
 		state = map[string]any{"Status": "exited", "ExitCode": c.code}
 	default:
 	}
+	if c.labels["launchway.station.guard"] != "" {
+		state = map[string]any{"Running": true, "StartedAt": "first"}
+		if f.guardRestarts && f.stepStarted {
+			state["StartedAt"] = "second"
+		}
+	}
 	writeJSON(f.t, w, map[string]any{"State": state})
 }
 
@@ -235,6 +255,11 @@ func (f *fakeEngine) create(w http.ResponseWriter, r *http.Request) {
 	var body map[string]any
 	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
 		f.t.Error(err)
+	}
+	if labels, ok := body["Labels"].(map[string]any); ok && labels["launchway.station.guard"] != nil && f.guardImageGone {
+		f.guardImageGone = false
+		http.Error(w, `{"message":"no such image"}`, http.StatusNotFound)
+		return
 	}
 	f.creates = append(f.creates, body)
 	f.nextID++
@@ -334,6 +359,7 @@ func (f *fakeEngine) container(w http.ResponseWriter, r *http.Request, id, actio
 // start starts a container.
 func (f *fakeEngine) start(w http.ResponseWriter, c *fakeContainer) {
 	close(c.running)
+	f.stepStarted = f.stepStarted || c.labels["launchway.station.guard"] == ""
 	if f.starting != nil {
 		f.starting()
 	}
@@ -343,6 +369,10 @@ func (f *fakeEngine) start(w http.ResponseWriter, c *fakeContainer) {
 
 // remove removes a container, unless the engine was told to refuse it.
 func (f *fakeEngine) remove(w http.ResponseWriter, r *http.Request, c *fakeContainer) {
+	if f.guardStays && c.labels["launchway.station.guard"] != "" {
+		http.Error(w, `{"message":"busy"}`, http.StatusInternalServerError)
+		return
+	}
 	if f.refuseRemoval {
 		http.Error(w, "removal refused", http.StatusInternalServerError)
 		return

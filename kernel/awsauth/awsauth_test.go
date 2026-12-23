@@ -13,6 +13,7 @@ import (
 	"runtime"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -234,5 +235,35 @@ func TestNobodyWaitsBehindAnotherForCredentials(t *testing.T) {
 	}
 	if n := len(asked); n != 1 {
 		t.Errorf("the service was asked %d times for them, want 1", n)
+	}
+}
+
+// onceBroken is a clock whose second reading, which is the ask's own, panics.
+type onceBroken struct {
+	clock.Clock
+	reads *atomic.Int32
+}
+
+func (c onceBroken) Now() time.Time {
+	if c.reads.Add(1) == 2 {
+		panic("broken")
+	}
+	return c.Clock.Now()
+}
+
+// An ask that ends in a panic is over: the next caller asks again instead of waiting on it for ever.
+func TestAnAskThatPanickedIsAskedAgain(t *testing.T) {
+	fake := &aws{clock: clock.NewFake(start)}
+	cfg := configs(t, fake)[awsauth.PodIdentity]
+	cfg.Clock = onceBroken{fake.clock, new(atomic.Int32)}
+	source, err := awsauth.New(t.Context(), cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := source.Credentials(t.Context()); !errors.Is(err, awsauth.ErrUnavailable) {
+		t.Fatalf("the first ask: %v", err)
+	}
+	if got, err := source.Credentials(t.Context()); err != nil || got.AccessKeyID != "KEY2" {
+		t.Fatalf("the next ask: %q, %v", got.AccessKeyID, err)
 	}
 }

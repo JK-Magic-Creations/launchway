@@ -217,6 +217,9 @@ func (s *Source) Credentials(ctx context.Context) (sigv4.Credentials, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if !s.cfg.Clock.Now().Before(s.expires) {
+		if s.failed == nil {
+			return sigv4.Credentials{}, fmt.Errorf("%w (%s): the ask did not finish", ErrUnavailable, s.kind)
+		}
 		return sigv4.Credentials{}, s.failed
 	}
 	return s.creds, nil
@@ -226,7 +229,13 @@ func (s *Source) Credentials(ctx context.Context) (sigv4.Credentials, error) {
 func (s *Source) start() *ask {
 	a := &ask{done: make(chan struct{})}
 	a.task = spawn.Go(s.life(), "aws credentials", func(c context.Context) error {
-		defer close(a.done)
+		// Cleared however the ask ends, a panic included, so the next caller asks again.
+		defer func() {
+			s.mu.Lock()
+			s.asking = nil
+			s.mu.Unlock()
+			close(a.done)
+		}()
 		within, cancel := context.WithTimeout(c, askFor)
 		defer cancel()
 		creds, expires, err := s.fetch(within)
@@ -236,7 +245,6 @@ func (s *Source) start() *ask {
 		if err == nil && !expires.After(now) {
 			err = errors.New("they have ended already")
 		}
-		s.asking = nil
 		if err != nil {
 			s.failed = fmt.Errorf("%w (%s): %w", ErrUnavailable, s.kind, err)
 			s.notTill = now.Add(failPause)
