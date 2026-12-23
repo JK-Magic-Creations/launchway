@@ -96,11 +96,12 @@ func TestTheStationImageLinksOnlyTheProgramsGitsScriptsNeed(t *testing.T) {
 	if want := []string{"basename", "false", "sed", "sh", "uname"}; !slices.Equal(got, want) {
 		t.Errorf("the links of busybox are %v: git's submodule scripts need sh, basename, sed and uname, and the Station sets GIT_ASKPASS=/bin/false; nothing else is linked", got)
 	}
-	if !strings.Contains(text, `ln -s busybox "/rootfs/bin/$a"`) || !strings.Contains(text, "rm -f /rootfs/usr/bin/ssl_client") {
+	if !strings.Contains(text, `ln -sf busybox "/rootfs/bin/$a"`) || !strings.Contains(text, "rm -f /rootfs/usr/bin/ssl_client") {
 		t.Error("the definition does not make the links, or leaves ssl_client in the image")
 	}
 }
 
+// git-lfs is among them: without it a checkout with `large_files: true` fails on the Station of this image.
 func TestTheStationImagePinsGitAndEveryPackageItNeeds(t *testing.T) {
 	text := string(repoFile(t, "deploy/images/station/Containerfile"))
 	m := regexp.MustCompile(`(?m)^ARG PACKAGES="([^"]+)"$`).FindStringSubmatch(text)
@@ -116,7 +117,7 @@ func TestTheStationImagePinsGitAndEveryPackageItNeeds(t *testing.T) {
 		name, version, _ := strings.Cut(p, "=")
 		have[name] = version
 	}
-	for _, name := range []string{"git", "busybox", "musl", "ca-certificates-bundle", "libcurl", "libssl3", "libcrypto3", "zlib"} {
+	for _, name := range []string{"git", "git-lfs", "busybox", "musl", "ca-certificates-bundle", "libcurl", "libssl3", "libcrypto3", "zlib"} {
 		if have[name] == "" {
 			t.Errorf("%s is not in the closure the image pins", name)
 		}

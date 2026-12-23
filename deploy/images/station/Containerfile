@@ -13,7 +13,8 @@
 # (station/git/session.go), so the image holds busybox, pinned, with exactly five links: sh (the interpreter of those scripts), and
 # basename, sed and uname (the three programs they call), and false (the Station sets GIT_ASKPASS=/bin/false). The links are made here and
 # listed in APPLETS: the other programs of busybox (wget, nc, the rest) are not linked (the busybox binary is present, and can still run any of them when called by name: `busybox wget`), and ssl_client, which busybox depends on, is
-# removed. Git itself is given no hooks, no credential helper and no pager (station/git/session.go).
+# removed. git-lfs fetches the large files of a checkout that asks for them (`large_files: true`); its package brings a /bin/sh of its own
+# (busybox-binsh), which the link to the same busybox replaces. Git itself is given no hooks, no credential helper and no pager (station/git/session.go).
 #
 # The paths the pod mounts (deploy/chart/charts/station): the identity in /var/lib/station, work space in /work, scratch space in /tmp;
 # git is at /usr/bin/git, the path `--git` takes.
@@ -31,15 +32,15 @@ COPY station ./station
 RUN CGO_ENABLED=0 GOTOOLCHAIN=local GOFLAGS=-trimpath go build -ldflags='-s -w' -o /out/station ./cmd/station
 
 FROM ${ALPINE_IMAGE} AS rootfs
-# PACKAGES is the closure of git, each at the version of the Alpine 3.25 index it was pinned from.
-ARG PACKAGES="brotli-libs=1.2.1-r0 busybox=1.38.0-r13 c-ares=1.34.9-r0 ca-certificates-bundle=20261020-r0 git=2.56.1-r0 git-init-template=2.56.1-r0 libcrypto3=3.5.10-r0 libcurl=8.24.0-r0 libexpat=2.11.0-r0 libidn2=2.3.8-r0 libpsl=0.21.5-r3 libssl3=3.5.10-r0 libunistring=1.4.2-r0 musl=1.2.6-r7 nghttp2-libs=1.71.0-r0 pcre2=10.49-r0 ssl_client=1.38.0-r13 zlib=1.4-r0 zstd-libs=1.6.0-r1"
+# PACKAGES is the closure of git and git-lfs, each at the version of the Alpine 3.25 index it was pinned from.
+ARG PACKAGES="brotli-libs=1.2.1-r0 busybox=1.38.0-r13 busybox-binsh=1.38.0-r13 c-ares=1.34.9-r0 ca-certificates-bundle=20261020-r0 git=2.56.1-r0 git-init-template=2.56.1-r0 git-lfs=3.8.1-r1 libcrypto3=3.5.10-r0 libcurl=8.24.0-r0 libexpat=2.11.0-r0 libidn2=2.3.8-r0 libpsl=0.21.5-r3 libssl3=3.5.10-r0 libunistring=1.4.2-r0 musl=1.2.6-r7 nghttp2-libs=1.71.0-r0 pcre2=10.49-r0 ssl_client=1.38.0-r13 zlib=1.4-r0 zstd-libs=1.6.0-r1"
 ARG APPLETS="sh false basename sed uname"
 RUN set -eu; \
 	apk add --root /rootfs --initdb --no-cache --no-scripts --keys-dir /etc/apk/keys --repositories-file /etc/apk/repositories $PACKAGES; \
 	have=$(apk info --root /rootfs -v | sort | tr '\n' ' '); \
 	want=$(for p in $PACKAGES; do echo "$p" | sed 's/=/-/'; done | sort | tr '\n' ' '); \
 	[ "$have" = "$want" ] || { echo "apk installed a package that is not pinned: have [$have] want [$want]" >&2; exit 1; }; \
-	for a in $APPLETS; do ln -s busybox "/rootfs/bin/$a"; done; \
+	for a in $APPLETS; do ln -sf busybox "/rootfs/bin/$a"; done; \
 	rm -f /rootfs/usr/bin/ssl_client; \
 	rm -rf /rootfs/etc/apk /rootfs/var/cache; \
 	printf 'station:x:10001:10001:station:/nonexistent:/sbin/nologin\n' > /rootfs/etc/passwd; \
