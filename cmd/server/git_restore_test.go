@@ -149,3 +149,110 @@ func TestGitRestoreRedoesAHalfRestoredRepositoryAndNoOther(t *testing.T) {
 	restoredRefs(t, root, e[1])
 	plainGit(t, t.TempDir(), "--git-dir="+repoPath(root, e[2].Organization, e[2].Repository), "show-ref", "--verify", "--quiet", "refs/heads/somebody-else")
 }
+
+// forgetRestored takes the line of a repository out of the record of an unfinished restore: a run killed after it put the repository
+// back and before it wrote that down leaves the disk so.
+func forgetRestored(t *testing.T, root string, e role.BundleEntry) {
+	t.Helper()
+	at := filepath.Join(root, ".restore-progress")
+	text, err := os.ReadFile(at)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var kept []string
+	for _, line := range strings.Split(string(text), "\n") {
+		if !strings.Contains(line, e.Repository.String()) {
+			kept = append(kept, line)
+		}
+	}
+	if err = os.WriteFile(at, []byte(strings.Join(kept, "\n")), 0o600); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func damage(t *testing.T, dir string, e role.BundleEntry) {
+	t.Helper()
+	if err := os.WriteFile(filepath.Join(dir, role.BundlesDir, e.File), []byte("not a bundle"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// removedRepositories are the directories the storage moved out of their addresses, as paths under .removed.
+func removedRepositories(t *testing.T, root string) []string {
+	t.Helper()
+	found, err := filepath.Glob(filepath.Join(root, ".removed", "*", "*"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return found
+}
+
+// stoppedRestore restores a disk on which the last of three repositories fails, so the restore is left unfinished.
+func stoppedRestore(t *testing.T) (dir, root string, e []role.BundleEntry) {
+	t.Helper()
+	dir, e = bundledThree(t)
+	root = privateRoot(t)
+	back := hide(t, dir, e[2])
+	if code, _, complained := restoreInto(t, root, dir); code == 0 {
+		t.Fatalf("exit 0: %s", complained)
+	}
+	back()
+	return dir, root, e
+}
+
+// A repository that was restored whole and not written down is the good copy: a run made again keeps it where it is, whatever has
+// happened to its bundle since.
+func TestGitRestoreKeepsAWholeRepositoryItDidNotWriteDown(t *testing.T) {
+	dir, root, e := stoppedRestore(t)
+	forgetRestored(t, root, e[0])
+	damage(t, dir, e[0])
+	first := configFile(t, root, e[0])
+	code, _, complained := restoreInto(t, root, dir)
+	if code != 0 {
+		t.Errorf("exit %d: %s", code, complained)
+	}
+	restoredRefs(t, root, e[0])
+	if !os.SameFile(first, configFile(t, root, e[0])) {
+		t.Error("the whole repository was made again")
+	}
+	if got := removedRepositories(t, root); len(got) != 0 {
+		t.Errorf("moved aside: %v", got)
+	}
+}
+
+// loseObjects takes every object out of a repository and leaves its refs, as a disk that lost writes does.
+func loseObjects(t *testing.T, root string, e role.BundleEntry) {
+	t.Helper()
+	objects := filepath.Join(repoPath(root, e.Organization, e.Repository), "objects")
+	entries, err := os.ReadDir(objects)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, d := range entries {
+		if err = os.RemoveAll(filepath.Join(objects, d.Name())); err != nil {
+			t.Fatal(err)
+		}
+		if err = os.Mkdir(filepath.Join(objects, d.Name()), 0o700); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
+// A repository that has to be made again is not moved out of its address unless its bundle is there to make it from.
+func TestGitRestoreMovesNothingItCannotReplace(t *testing.T) {
+	dir, root, e := stoppedRestore(t)
+	forgetRestored(t, root, e[0])
+	loseObjects(t, root, e[0])
+	damage(t, dir, e[0])
+	first := configFile(t, root, e[0])
+	code, _, complained := restoreInto(t, root, dir)
+	if code == 0 || !strings.Contains(complained, e[0].Repository.String()) {
+		t.Fatalf("exit %d: %q", code, complained)
+	}
+	if !os.SameFile(first, configFile(t, root, e[0])) {
+		t.Error("the repository was moved although its bundle cannot replace it")
+	}
+	if got := removedRepositories(t, root); len(got) != 0 {
+		t.Errorf("moved aside: %v", got)
+	}
+}

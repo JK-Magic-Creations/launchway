@@ -50,7 +50,7 @@ func gitRestore(ctx context.Context, args []string, out, errOut io.Writer) int {
 		return fail(errOut, "server: git-restore", err)
 	}
 	clk := clock.Real()
-	storage, err := role.NewStorage(ctx, a.root, a.binary, gitRunner{clk: clk})
+	storage, err := role.NewStorage(ctx, a.root, a.binary, gitRunner{clk: clk}, role.WithRetention(clk, role.DefaultRetention))
 	if err != nil {
 		return fail(errOut, "server: git-restore", err)
 	}

@@ -88,33 +88,81 @@ func restoredLine(e BundleEntry) string {
 }
 
 // Repository puts back the repository of an entry from the bundle at path (see RestoreBundle). One that this restore has put back
-// already is left as it is. One that a stopped run left half made, which holds no ref or exactly the entry's, is made again. Any other
-// that is there is refused (ErrNotHalfRestored) and not touched.
+// already is left as it is, and so is one that was put back whole and not written down (see keep). One that a stopped run left half
+// made, which holds no ref or exactly the entry's, is made again, and only once its bundle is known to be there: nothing is moved for a
+// bundle that cannot replace it. Any other that is there is refused (ErrNotHalfRestored) and not touched.
 func (r *Restore) Repository(ctx context.Context, e BundleEntry, path string) error {
 	there, err := r.s.Exists(e.Organization, e.Repository)
 	if err != nil {
 		return err
 	}
 	line := restoredLine(e)
+	aside := ""
 	if there {
 		if r.done[line] {
 			return nil
 		}
-		got, serr := r.s.Snapshot(ctx, e.Organization, e.Repository)
-		if serr != nil {
-			return serr
+		kept, kerr := r.keep(ctx, e)
+		if kerr != nil {
+			return kerr
 		}
-		if len(got.Refs) != 0 && !slices.Equal(got.Refs, e.Refs) {
-			return ErrNotHalfRestored
+		if kept {
+			return r.record(e, line)
 		}
-		if err = r.s.Delete(ctx, e.Organization, e.Repository); err != nil {
-			return fmt.Errorf("role: remove the half restored repository: %w", err)
+		if err = checkBundleBytes(e, path); err != nil {
+			return fmt.Errorf("role: the repository on the disk is left as it is, since its bundle cannot replace it: %w", err)
+		}
+		if aside, err = r.s.setAside(ctx, e.Organization, e.Repository); err != nil {
+			return fmt.Errorf("role: move the half restored repository aside: %w", err)
 		}
 	}
 	if err = r.s.RestoreBundle(ctx, e, path); err != nil {
+		if aside != "" {
+			err = fmt.Errorf("%w (what was on the disk before is kept at %s)", err, aside)
+		}
 		return err
 	}
-	if err = r.flush(e); err != nil {
+	return r.record(e, line)
+}
+
+// keep says the repository on the disk is the entry's and whole: its refs are the entry's, Git finds every object they need, and
+// HEAD, set here when the run was stopped before it was, names what the entry says. It refuses one with other refs.
+func (r *Restore) keep(ctx context.Context, e BundleEntry) (kept bool, err error) {
+	got, err := r.s.Snapshot(ctx, e.Organization, e.Repository)
+	if err != nil {
+		return false, err
+	}
+	if len(got.Refs) != 0 && !slices.Equal(got.Refs, e.Refs) {
+		return false, ErrNotHalfRestored
+	}
+	if !slices.Equal(got.Refs, e.Refs) || got.Object != e.Object || got.RefStorage != e.RefStorage {
+		return false, nil
+	}
+	l, err := r.s.acquire(e.Organization, e.Repository)
+	if err != nil {
+		return false, err
+	}
+	defer l.release()
+	ctx, end := leaseContext(ctx, l)
+	defer func() { err = errors.Join(err, end()) }()
+	ctx, cancel := context.WithTimeout(ctx, bundleTimeout)
+	defer cancel()
+	if _, ferr := r.s.leaseCommand(ctx, l, "fsck", "--full", "--no-dangling", "--no-progress"); ferr != nil {
+		// A check that was stopped has found nothing wrong; one that failed leaves the repository to be made again.
+		return false, ctx.Err()
+	}
+	if e.Head != "" {
+		if _, err = r.s.readCommand(ctx, l, "symbolic-ref", "HEAD", e.Head); err != nil {
+			return false, err
+		}
+	}
+	got, err = r.s.snapshot(ctx, l, e.Organization, e.Repository)
+	return err == nil && got.Same(e), err
+}
+
+// record writes down that the repository of an entry is restored, once the disk holds it.
+func (r *Restore) record(e BundleEntry, line string) error {
+	if err := r.flush(e); err != nil {
 		return err
 	}
 	return r.note(line)
