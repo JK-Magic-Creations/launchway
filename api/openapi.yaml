@@ -32207,10 +32207,10 @@ components:
           description: The labels every Station that joins with the code has. None by default.
           type: array
           items:
-            description: 'A label: lower-case letters, digits, dots, dashes and equals signs.'
+            description: 'A label: lower-case letters, digits, dots, underscores, dashes and equals signs.'
             type: string
             maxLength: 63
-            pattern: ^[a-z0-9][a-z0-9.=-]{0,62}$
+            pattern: ^[a-z0-9][a-z0-9._=-]{0,62}$
           maxItems: 32
         life_seconds:
           description: How long the code lives, from one minute to seven days; the installation's default when left out.
