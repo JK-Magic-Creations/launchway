@@ -99,3 +99,14 @@ func WriteAliases(t testing.TB, appURL string, org uuid.UUID, projects []uuid.UU
 		return q.SeedAliases(ctx, projectsfixdb.SeedAliasesParams{OrgID: org, IDPrefix: newPrefix(), ProjectIds: projects, Count: count32(count), Now: at})
 	})
 }
+
+// Tie makes two Projects of the Organization org each other's parent.
+func Tie(t testing.TB, appURL string, org, first, second uuid.UUID) {
+	t.Helper()
+	testlib.AsOwner(t, appURL, func(ctx context.Context, tx data.DBTX) error {
+		if err := ledgerfixdb.New(tx).BindOrganization(ctx, org.String()); err != nil {
+			return err
+		}
+		return projectsfixdb.New(tx).TieProjects(ctx, projectsfixdb.TieProjectsParams{OrgID: org, First: first, Second: second})
+	})
+}

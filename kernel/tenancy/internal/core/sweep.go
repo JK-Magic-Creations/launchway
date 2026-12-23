@@ -161,6 +161,9 @@ func (c *Cell) sweptTables(ctx context.Context) (sweepPlan, error) {
 	if err != nil {
 		return sweepPlan{}, err
 	}
+	if err = refuseKeysAcrossTheWall(all, keys); err != nil {
+		return sweepPlan{}, err
+	}
 	if plan.appSteps, err = sweepOrder(plan.app, keys); err != nil {
 		return sweepPlan{}, err
 	}
@@ -206,6 +209,23 @@ func refuseKeysFromTheLedger(app []Table, keys []foreignKey, growing map[string]
 	return nil
 }
 
+// refuseKeysAcrossTheWall refuses a key by which emptying an Organization's rows could reach beyond them: one from a table with
+// no Organization into one that has it, and one between two tables of Organizations that does not pair their Organization columns.
+// The migration check refuses both when a schema is written; this refuses them again before anything is destroyed. A key from a
+// table of Organizations into one without (the Organizations themselves, a catalog) holds nothing of another's.
+func refuseKeysAcrossTheWall(all []Table, keys []foreignKey) error {
+	scoped := make(map[string]bool, len(all))
+	for _, tb := range all {
+		scoped[tb.Schema+"."+tb.Name] = tb.HasScope
+	}
+	for _, k := range keys {
+		if scoped[k.parent] && (!scoped[k.child] || !k.paired) {
+			return fmt.Errorf("%w: %s of %s reaches %s across the wall: it must pair org_id with org_id", ErrCannotSweep, k.name, k.child, k.parent)
+		}
+	}
+	return nil
+}
+
 // sweepPasses goes over the steps in their order, on the pool given, until a whole pass removes nothing, so rows another sweeper was
 // deleting at the same moment cannot be missed. stop is true when the call has used its batches.
 func (c *Cell) sweepPasses(ctx context.Context, pool *data.Pool, id uuid.UUID, steps []sweepStep, batch int32, maxBatches int, res *SweepResult) (stop bool, err error) {
@@ -223,27 +243,52 @@ func (c *Cell) sweepPasses(ctx context.Context, pool *data.Pool, id uuid.UUID, s
 }
 
 // sweepStep empties the tables of one step, on the pool given: one batch after another until one comes back short, or all of a whole
-// step's rows in one transaction. stop is true when the call has used its batches.
+// step's rows in one transaction. A single table that refers to itself first loses, a batch at a time, the rows nobody refers to
+// (an Organization may have too many for one transaction); the one statement then takes what is left. stop is true when the call
+// has used its batches.
 func (c *Cell) sweepStep(ctx context.Context, pool *data.Pool, id uuid.UUID, step sweepStep, batch int32, maxBatches int, res *SweepResult) (stop bool, err error) {
-	if step.whole {
-		batch = math.MaxInt32
+	// Only the application login's tables refer to themselves, and only it may run the statement.
+	if step.selfReferring && pool == c.pool {
+		stop, err = c.sweepBatches(ctx, pool, id, maxBatches, res, int64(batch), func(ctx context.Context, q *tenancydb.Queries) (int64, error) {
+			return q.SweepBatch(ctx, tenancydb.SweepBatchParams{SchemaName: step.tables[0].Schema, TableName: step.tables[0].Name, BatchSize: batch})
+		})
+		// Until the migration that teaches the batch which rows to take has run, after a rollout, a batch may take a row that
+		// another refers to. Nothing of it is removed, and the one statement below takes them all.
+		if kind, _, ok := data.Violation(err); ok && kind == data.ForeignKeyViolation {
+			err = nil
+		}
+		if err != nil || stop {
+			return stop, err
+		}
 	}
+	short := int64(batch)
+	if step.whole {
+		batch, short = math.MaxInt32, math.MaxInt64
+	}
+	return c.sweepBatches(ctx, pool, id, maxBatches, res, short, func(ctx context.Context, q *tenancydb.Queries) (removed int64, err error) {
+		for _, tb := range step.tables {
+			n, serr := q.SweepBatch(ctx, tenancydb.SweepBatchParams{SchemaName: tb.Schema, TableName: tb.Name, BatchSize: batch})
+			if serr != nil {
+				return 0, fmt.Errorf("sweeping %s.%s: %w", tb.Schema, tb.Name, serr)
+			}
+			removed += n
+		}
+		return removed, nil
+	})
+}
+
+// sweepBatches runs batch, each in a transaction of its own, until one removes fewer than short rows. stop is true when the call
+// has used its batches.
+func (c *Cell) sweepBatches(ctx context.Context, pool *data.Pool, id uuid.UUID, maxBatches int, res *SweepResult, short int64,
+	batch func(context.Context, *tenancydb.Queries) (int64, error)) (stop bool, err error) {
 	for {
 		if maxBatches > 0 && res.Batches >= maxBatches {
 			return true, nil
 		}
 		var removed int64
-		err = c.inOrgOn(ctx, pool, id, Options{}, modeSweep, func(ctx context.Context, tx Tx) error {
-			removed = 0
-			q := tenancydb.New(tx)
-			for _, tb := range step.tables {
-				n, serr := q.SweepBatch(ctx, tenancydb.SweepBatchParams{SchemaName: tb.Schema, TableName: tb.Name, BatchSize: batch})
-				if serr != nil {
-					return fmt.Errorf("sweeping %s.%s: %w", tb.Schema, tb.Name, serr)
-				}
-				removed += n
-			}
-			return nil
+		err = c.inOrgOn(ctx, pool, id, Options{}, modeSweep, func(ctx context.Context, tx Tx) (err error) {
+			removed, err = batch(ctx, tenancydb.New(tx))
+			return err
 		})
 		if err != nil {
 			return false, err
@@ -252,7 +297,7 @@ func (c *Cell) sweepStep(ctx context.Context, pool *data.Pool, id uuid.UUID, ste
 		if removed > 0 {
 			res.Batches++
 		}
-		if step.whole || removed < int64(batch) {
+		if removed < short {
 			return false, nil
 		}
 	}
