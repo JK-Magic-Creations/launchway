@@ -5,6 +5,7 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"os"
 	"path/filepath"
@@ -71,8 +72,9 @@ func TestTheTestResultsOfAStepAreReadWhenItEnds(t *testing.T) {
 		if report.Outcome != outcome || got == nil {
 			t.Fatalf("a step that ended with %d: %+v", exit, report)
 		}
-		if got.Files != 2 || got.Total != 4 || got.Passed != 2 || got.Failed != 1 || got.Skipped != 1 || got.Listed != 4 || got.DurationMs != 3000 || len(got.Problems) != 0 {
-			t.Errorf("the counts: %+v", *got)
+		counts := fmt.Sprint(got.Files, got.Total, got.Passed, got.Failed, got.Skipped, got.Listed, got.DurationMs, len(got.Problems))
+		if counts != "2 4 2 1 1 4 3000 0" {
+			t.Errorf("the counts: %s of %+v", counts, *got)
 		}
 		if len(got.Unsuccessful) != 1 || got.Unsuccessful[0] != (sentTest{Suite: "api", Name: "writes", Status: "failed", DurationMs: 1500, Message: "want 200, got 500"}) {
 			t.Errorf("the tests that failed: %+v", got.Unsuccessful)
@@ -288,7 +290,7 @@ func TestAReaderThatDiesHalfwayTakesBackWhatItGave(t *testing.T) {
 				t.Fatalf("%+v, %v", report, err)
 			}
 			got := report.Tests
-			if got.Files != 2 || got.Total != 2 || got.Failed != 2 || got.Listed != 2 || len(got.Unsuccessful) != 2 || len(got.Problems) != 1 || got.Problems[0].Path != "reports/b.xml" {
+			if counts := fmt.Sprint(got.Files, got.Total, got.Failed, got.Listed, len(got.Unsuccessful)); counts != "2 2 2 2 2" || len(got.Problems) != 1 || got.Problems[0].Path != "reports/b.xml" {
 				t.Errorf("%+v", got)
 			}
 			if list := string(objs.object(testsObject)); strings.Count(list, "\n") != 2 || strings.Count(list, "good") != 2 || strings.Contains(list, "bad") {

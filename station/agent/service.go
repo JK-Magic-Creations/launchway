@@ -70,6 +70,7 @@ func (e *ServiceError) Error() string {
 	return ErrService.Error() + ": " + e.Service + " " + e.Why
 }
 
+// Is says that every ServiceError is an ErrService.
 func (*ServiceError) Is(target error) bool { return target == ErrService }
 
 func (e *ServiceError) Unwrap() error { return e.Err }

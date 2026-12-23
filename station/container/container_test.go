@@ -346,22 +346,22 @@ func (f *fakeEngine) container(w http.ResponseWriter, r *http.Request, id, actio
 		http.Error(w, "no such container", http.StatusNotFound)
 		return
 	}
-	switch {
-	case r.Method == http.MethodPost && action == "start":
+	switch r.Method + " " + action {
+	case "POST start":
 		f.start(w, c)
-	case r.Method == http.MethodPost && (action == "exec" || action == "kill"):
+	case "POST exec", "POST kill":
 		f.signal(w, c, action)
-	case r.Method == http.MethodPost && action == "wait":
+	case "POST wait":
 		f.wait(w, r, c)
-	case r.Method == http.MethodGet && action == "json":
+	case "GET json":
 		f.inspect(w, c)
-	case r.Method == http.MethodPost && action == "attach":
+	case "POST attach":
 		f.attach(w, r, c)
-	case r.Method == http.MethodGet && action == "logs":
+	case "GET logs":
 		if _, err := w.Write(c.out); err != nil {
 			f.t.Error(err)
 		}
-	case r.Method == http.MethodDelete && action == "":
+	case "DELETE ":
 		f.remove(w, r, c)
 	default:
 		http.Error(w, "no route", http.StatusNotFound)

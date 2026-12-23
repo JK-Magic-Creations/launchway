@@ -204,7 +204,7 @@ A journal that was forwarded elsewhere has to be cleaned there too.
 
 ## Services beside a step
 
-A pipeline's file may give a step a size of its own (`resources`) and services that run beside it (`containers` with `service: true`); the keys are in the [file reference](../reference/pipeline-file.md#a-service-servicesname). Three settings say how far a step may go. By default no step gets more than `--step-memory-mib` and `--step-cpus` give every step.
+A pipeline's file may give a step a size of its own (`resources`) and services that run beside it (`containers` with `service: true`); the keys are in the [file reference](../reference/pipeline-file.md#a-container-containersname). Three settings say how far a step may go. By default no step gets more than `--step-memory-mib` and `--step-cpus` give every step.
 
 | Flag | Chart value (passed only when set) | Default | Meaning |
 |---|---|---|---|

@@ -420,20 +420,8 @@ func (f *Flights) FinishStep(ctx context.Context, u *work.Unit, item uuid.UUID, 
 	if err = in.check(); err != nil {
 		return false, err
 	}
-	st, err := f.units.StateIn(ctx, u, item)
-	if err != nil {
-		return false, err
-	}
-	if st.Kind != KindStepItem {
-		return false, ErrNotHeld
-	}
-	if in.Tests != nil && len(in.Tests.Unsuccessful) > 0 && f.sealer != nil {
-		if err = f.sealer.WarmIn(ctx, u); err != nil { // before the lock: the messages of the tests are sealed under it
-			return false, err
-		}
-	}
 	// The Flight is locked before the item, as a cancel does: the two never wait for each other.
-	s, err := loadStep(ctx, u, st.Subject)
+	s, err := f.lockReported(ctx, u, item, in)
 	if err != nil {
 		return false, err
 	}
@@ -463,6 +451,23 @@ func (f *Flights) FinishStep(ctx context.Context, u *work.Unit, item uuid.UUID, 
 		return false, err
 	}
 	return false, f.follow(ctx, u, s, in.Code, v)
+}
+
+// lockReported locks the Flight of the step a Station reports on and loads the step.
+func (f *Flights) lockReported(ctx context.Context, u *work.Unit, item uuid.UUID, in StepResult) (stepOf, error) {
+	st, err := f.units.StateIn(ctx, u, item)
+	if err != nil {
+		return stepOf{}, err
+	}
+	if st.Kind != KindStepItem {
+		return stepOf{}, ErrNotHeld
+	}
+	if in.Tests != nil && len(in.Tests.Unsuccessful) > 0 && f.sealer != nil {
+		if err = f.sealer.WarmIn(ctx, u); err != nil { // before the lock: the messages of the tests are sealed under it
+			return stepOf{}, err
+		}
+	}
+	return loadStep(ctx, u, st.Subject)
 }
 
 // takes says whether the attempt takes the report of a Station for an item. A failure may come before the read (the Station could not start the

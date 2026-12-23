@@ -140,7 +140,7 @@ func (b *beside) remove(ctx context.Context) error {
 // serviceBody is the container of a service. It is held as a step is, but for two things an ordinary database image needs: it may write to
 // its own file system, which goes with it, and it starts as the image says, with the few rights over files and users that let an image that
 // starts as root hand over to a user of its own. It sees neither the workspace nor anything else of the host.
-func (e *Executor) serviceBody(s agent.Step, v agent.Service, cpuMillis int64, network string) containerBody {
+func (*Executor) serviceBody(s agent.Step, v agent.Service, cpuMillis int64, network string) containerBody {
 	return containerBody{
 		Image:  v.Image,
 		Cmd:    v.Command,
