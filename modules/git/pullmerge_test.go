@@ -392,11 +392,16 @@ func TestAPushDuringAMergeIsNeverLost(t *testing.T) {
 
 // A merge whose request ended before Git said what became of it is recorded by the job, for the one who merged, once.
 func TestAMergeWhoseRequestEndedIsRecordedByTheJob(t *testing.T) {
-	for name, held := range map[string]bool{"Git made it": true, "Git did not": false} {
+	for name, c := range map[string]struct{ held, stays bool }{"Git made it": {true, false}, "another made it and kept the branch": {true, true}, "Git did not": {false, true}} {
 		t.Run(name, func(t *testing.T) {
+			held := c.held
 			s := newMergeServer(t)
 			s.fb.publishErr, s.fb.holdsIt = gitview.ErrUnknown, held
 			expect(t, "merge", s.merge(t, "cy", ofHead(tipSource, `,"delete_branch":true`)), 503, "detail~", "not known whether")
+			s.fb.tips = map[string]string{"refs/heads/trunk": hex("d")}
+			if c.stays {
+				s.fb.tips["refs/heads/topic"] = tipSource
+			}
 			w := commitWorld{&heldServer{pullServer: s.pullServer, q: s.q}, nil}
 			w.settle(t)
 			w.settle(t)
@@ -405,7 +410,7 @@ func TestAMergeWhoseRequestEndedIsRecordedByTheJob(t *testing.T) {
 				state, entries = "merged", 1
 			}
 			expect(t, "the pull request", s.w.as(t, "ann", "GET", pullOne, ""), 200, "state", state)
-			if got := w.entries(t, git.KindPullMerged); len(got) != entries || held && (got[0]["by"] != cy.String() || !flag(got[0]["branch_deleted"])) {
+			if got := w.entries(t, git.KindPullMerged); len(got) != entries || held && (got[0]["by"] != cy.String() || flag(got[0]["branch_deleted"]) == c.stays) {
 				t.Errorf("the entries of the merge: %v", got)
 			}
 			if n := len(w.rows(t)); n != 0 {
