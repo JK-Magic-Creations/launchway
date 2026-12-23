@@ -228,8 +228,19 @@ func TestARuleAsksForChecksByName(t *testing.T) {
 	made := send("POST", rules, body(`,"required_checks":["build","build/test","build"]`))
 	expect(t, "make", made, 201, "required_checks", "[build build/test]", "warnings~", "No run has reported a check named build or build/test in the last 30 days")
 	at := rules + "/" + fmt.Sprint(made.body["id"])
+	const direct = "whoever may push to these refs goes round the checks"
+	expect(t, "with a direct push", made, 201, "warnings~", direct)
+	closed := send("PUT", at, strings.Replace(body(`,"required_checks":["build"]`), `"allow_direct":true`, `"allow_direct":false`, 1))
+	expect(t, "without a direct push", closed, 200, "allow_direct", "false", "warnings~", "No run has reported")
+	if strings.Contains(fmt.Sprint(closed.body["warnings"]), direct) {
+		t.Errorf("a rule without a direct push warns of one: %v", closed.body["warnings"])
+	}
 	expect(t, "a change that leaves them out", send("PUT", at, body(`,"approvals":{"required":0,"fresh_only":false,"not_by_author":false,"not_by_pusher":false}`)), 422, "detail~", "required_checks")
-	expect(t, "a change that takes them off", send("PUT", at, body(`,"required_checks":[]`)), 200, "required_checks", "[]")
+	off := send("PUT", at, body(`,"required_checks":[]`))
+	expect(t, "a change that takes them off", off, 200, "required_checks", "[]")
+	if off.body["warnings"] != nil {
+		t.Errorf("a rule that asks for no check warns: %v", off.body["warnings"])
+	}
 	for _, bad := range []string{`[" a"]`, `["a/"]`, `["a\nb"]`} {
 		expect(t, "the name "+bad, send("PUT", at, body(`,"required_checks":`+bad)), 422)
 	}

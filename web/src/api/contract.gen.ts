@@ -2247,7 +2247,7 @@ export interface Schemas {
     readonly required_checks: readonly string[];
     /** Where the rule is made, in one repository or in the Organization (which every repository inherits). */
     readonly scope: "repository" | "organization";
-    /** Said in the answer to a rule that is saved, and only there. It names the required checks that no run reported in the last 30 days, as a name that is wrong holds every merge back. */
+    /** Said in the answer to a rule that is saved, and only there. It names the required checks that no run reported in the last 30 days, as a name that is wrong holds every merge back, and says so when the rule asks for checks and allows a direct push, which goes round them. */
     readonly warnings?: readonly string[];
   };
   /** A page of rules of refs. */

@@ -46,7 +46,7 @@ type RefRuleBody struct {
 	Default        bool      `json:"default"`
 	CreatedAt      time.Time `json:"created_at"`
 	MadeBy         string    `json:"made_by,omitempty"`
-	// Warnings is said when a rule is saved: the checks it asks for that no run has reported.
+	// Warnings is said when a rule is saved: the checks it asks for that no run has reported, and that a direct push goes round them.
 	Warnings []string `json:"warnings,omitempty"`
 }
 
@@ -349,7 +349,11 @@ func madeBy(id uuid.UUID) string {
 	return id.String()
 }
 
-// savedRule is the answer to a rule that was saved: with a warning when it asks for a check nobody has seen, which would hold every merge back.
+// directPushWarning says that the checks of a rule hold merges only.
+const directPushWarning = "The rule asks for checks and allows a direct push, so whoever may push to these refs goes round the checks: set allow_direct to false to have every change come by a pull request."
+
+// savedRule is the answer to a rule that was saved: with a warning when it asks for a check nobody has seen, which would hold every merge back,
+// and when it asks for checks that a direct push goes round.
 func (*Hosting) savedRule(ctx context.Context, u *work.Unit, scope uuid.UUID, r RefRule) (RefRuleBody, error) {
 	out := ruleBodyOf(r)
 	unseen, err := unseenChecks(ctx, u, scope, r.Checks)
@@ -358,6 +362,9 @@ func (*Hosting) savedRule(ctx context.Context, u *work.Unit, scope uuid.UUID, r 
 	}
 	if len(unseen) > 0 {
 		out.Warnings = []string{pulls.UnseenChecks(unseen) + "."}
+	}
+	if len(r.Checks) > 0 && r.AllowDirect {
+		out.Warnings = append(out.Warnings, directPushWarning)
 	}
 	return out, nil
 }

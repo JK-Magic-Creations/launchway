@@ -4780,8 +4780,8 @@ components:
       properties:
         warnings:
           type: array
-          maxItems: 1
-          description: Said in the answer to a rule that is saved, and only there. It names the required checks that no run reported in the last 30 days, as a name that is wrong holds every merge back.
+          maxItems: 2
+          description: Said in the answer to a rule that is saved, and only there. It names the required checks that no run reported in the last 30 days, as a name that is wrong holds every merge back, and says so when the rule asks for checks and allows a direct push, which goes round them.
           items:
             type: string
             maxLength: 5000
