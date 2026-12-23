@@ -203,6 +203,14 @@ type diskOptions struct {
 	served bool
 }
 
+// register gives the modules the register of resources and the graph, as the server does.
+func register(t *testing.T, set *module.Set, deps *module.Deps) {
+	t.Helper()
+	if err := moduletest.Register(set, deps); err != nil {
+		t.Fatal(err)
+	}
+}
+
 func newDiskWorld(t *testing.T, o diskOptions) *diskWorld {
 	t.Helper()
 	link := gitmodule.NewDiskLink()
@@ -210,10 +218,10 @@ func newDiskWorld(t *testing.T, o diskOptions) *diskWorld {
 	if err != nil {
 		t.Fatal(err)
 	}
-	reg, late := operate.NewRegistry(), &jobs.Late{}
-	keys := crypttest.New(t)
+	reg, late, keys := operate.NewRegistry(), &jobs.Late{}, crypttest.New(t)
 	deps := moduletest.Deps()
 	deps.Jobs, deps.Queue, deps.Crypt = jobs.RegistryOf(reg), late.Units(), keys
+	register(t, set, &deps)
 	started, err := set.Start(t.Context(), deps)
 	if err != nil {
 		t.Fatal(err)
@@ -613,6 +621,7 @@ func TestAModuleWithADiskDoesNotStartWithoutAJobQueue(t *testing.T) {
 	}
 	deps := moduletest.Deps()
 	deps.Crypt = crypttest.New(t)
+	register(t, set, &deps)
 	if _, err = set.Start(t.Context(), deps); !errors.Is(err, module.ErrStart) {
 		t.Errorf("start with no queue: %v", err)
 	}

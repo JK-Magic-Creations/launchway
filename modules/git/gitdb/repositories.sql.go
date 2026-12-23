@@ -131,6 +131,18 @@ func (q *Queries) CommitIntentOf(ctx context.Context, arg CommitIntentOfParams) 
 	return id, err
 }
 
+const countPublicRepositories = `-- name: CountPublicRepositories :one
+SELECT count(*) FROM git.repositories WHERE org_id = $1 AND visibility = 'public' AND state = 'live'
+`
+
+// How many live repositories of the Organization anyone may read.
+func (q *Queries) CountPublicRepositories(ctx context.Context, orgID uuid.UUID) (int64, error) {
+	row := q.db.QueryRow(ctx, countPublicRepositories, orgID)
+	var count int64
+	err := row.Scan(&count)
+	return count, err
+}
+
 const countRepositoriesMade = `-- name: CountRepositoriesMade :one
 SELECT count(*) FILTER (WHERE state = 'live') AS live,
        count(*) FILTER (WHERE created_at > now() - interval '1 minute') AS last_minute
@@ -300,6 +312,36 @@ func (q *Queries) EraseRepositories(ctx context.Context, arg EraseRepositoriesPa
 		return 0, err
 	}
 	return result.RowsAffected(), nil
+}
+
+const existingRepositories = `-- name: ExistingRepositories :many
+SELECT id FROM git.repositories WHERE org_id = $1 AND id = ANY($2::uuid[])
+`
+
+type ExistingRepositoriesParams struct {
+	OrgID uuid.UUID
+	Ids   []uuid.UUID
+}
+
+// Which of the ids name a repository, in any state: a page of the register asks.
+func (q *Queries) ExistingRepositories(ctx context.Context, arg ExistingRepositoriesParams) ([]uuid.UUID, error) {
+	rows, err := q.db.Query(ctx, existingRepositories, arg.OrgID, arg.Ids)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []uuid.UUID{}
+	for rows.Next() {
+		var id uuid.UUID
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		items = append(items, id)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const getCommitIntent = `-- name: GetCommitIntent :one
@@ -906,6 +948,50 @@ func (q *Queries) ReleaseAlias(ctx context.Context, arg ReleaseAliasParams) (int
 		return 0, err
 	}
 	return result.RowsAffected(), nil
+}
+
+const repositoriesToPlace = `-- name: RepositoriesToPlace :many
+SELECT id, name, visibility, state FROM git.repositories WHERE org_id = $1 AND id > $2 ORDER BY id LIMIT $3 FOR UPDATE
+`
+
+type RepositoriesToPlaceParams struct {
+	OrgID    uuid.UUID
+	After    uuid.UUID
+	RowLimit int32
+}
+
+type RepositoriesToPlaceRow struct {
+	ID         uuid.UUID
+	Name       string
+	Visibility string
+	State      string
+}
+
+// The repositories after an id, those in the trash included, locked so that none is removed while it is given a place, at most
+// row_limit.
+func (q *Queries) RepositoriesToPlace(ctx context.Context, arg RepositoriesToPlaceParams) ([]RepositoriesToPlaceRow, error) {
+	rows, err := q.db.Query(ctx, repositoriesToPlace, arg.OrgID, arg.After, arg.RowLimit)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []RepositoriesToPlaceRow{}
+	for rows.Next() {
+		var i RepositoriesToPlaceRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.Name,
+			&i.Visibility,
+			&i.State,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const repositoryExists = `-- name: RepositoryExists :one

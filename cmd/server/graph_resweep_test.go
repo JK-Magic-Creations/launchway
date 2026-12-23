@@ -15,6 +15,7 @@ import (
 	"github.com/jk-magic-creations/launchway-kernel/kernel/jobs/operate"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/projects"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/records/entry"
+	"github.com/jk-magic-creations/launchway-kernel/kernel/records/graph"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/tenancy"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/tenancy/admin"
 )
@@ -206,4 +207,93 @@ func TestASuspendedOrganizationIsLookedAtWhenItIsResumed(t *testing.T) {
 	ticks()
 	ticks()
 	w.onceEach(t, 1)
+}
+
+// After the look, the look fills what an older build left out: batch after batch, each in a transaction of its own, until a batch
+// finds nothing.
+func TestTheLookFillsBatchAfterBatchUntilNoneAreLeft(t *testing.T) {
+	w := newSweepWorld(t)
+	r := newResweeper(w.cell, w.places, clock.NewFake(time.Now()), 0, "build-a")
+	r.look = w.seen.look
+	r.fenced = func(context.Context, operate.Lease, tenancy.Tx) error { return nil }
+	left, batches, inOne := map[uuid.UUID]int{}, map[uuid.UUID]int{}, map[tenancy.Tx]int{}
+	for _, o := range w.orgs {
+		left[o.Organization().ID()] = 5
+	}
+	clk := clock.NewFake(time.Now())
+	r.clock = clk
+	asked, answers := make(chan struct{}), make(chan projects.Sweep)
+	defer close(asked)
+	go func() {
+		for range asked {
+			answers <- w.sweep(t)
+		}
+	}()
+	r.fill = func(_ context.Context, tx tenancy.Tx, scope tenancy.Scope, after graph.FillPosition) (int, graph.FillPosition, error) {
+		// Each batch takes most of what a look may be silent for: the record must never be found older than that.
+		// Read outside the fill: its transaction is this one's, and the record is the cell's.
+		asked <- struct{}{}
+		seen := <-answers
+		if silent := clk.Now().Sub(seen.SeenAt); silent > resweepGap {
+			t.Errorf("the record of the look is %v old in the middle of a fill", silent)
+		}
+		clk.Advance(2 * time.Minute)
+		id := scope.Organization().ID()
+		n := min(2, left[id])
+		left[id] -= n
+		batches[id]++
+		inOne[tx]++
+		return n, after, nil
+	}
+	if err := r.run(t.Context(), operate.Lease{}); err != nil {
+		t.Fatal(err)
+	}
+	for _, o := range w.orgs {
+		id := o.Organization().ID()
+		if left[id] != 0 || batches[id] != 5 { // 2, 2, 1, the one that finds no more, and a pass from the front that finds nothing
+			t.Errorf("%d rows are left after %d batches", left[id], batches[id])
+		}
+	}
+	if len(inOne) != 5*len(w.orgs) {
+		t.Errorf("%d transactions for %d batches", len(inOne), 5*len(w.orgs))
+	}
+}
+
+// A batch that took longer than a look may be silent for leaves the record old: a rollback and a return in that time looks no
+// different, so the next server must begin the look again.
+func TestAFillThatWasSilentTooLongDoesNotSayTheBuildWasThere(t *testing.T) {
+	w := newSweepWorld(t)
+	clk := clock.NewFake(time.Now())
+	r := newResweeper(w.cell, w.places, clk, 0, "build-a")
+	r.look = w.seen.look
+	r.fenced = func(context.Context, operate.Lease, tenancy.Tx) error { return nil }
+	began := clk.Now().Truncate(time.Microsecond)
+	r.fill = func(_ context.Context, _ tenancy.Tx, _ tenancy.Scope, after graph.FillPosition) (int, graph.FillPosition, error) {
+		if clk.Now().Truncate(time.Microsecond).Equal(began) {
+			clk.Advance(2 * resweepGap)
+		}
+		return 0, after, nil
+	}
+	if err := r.run(t.Context(), operate.Lease{}); err != nil {
+		t.Fatal(err)
+	}
+	if err := r.stillThere(t.Context(), operate.Lease{}, clk.Now().Add(3*resweepGap)); err != nil {
+		t.Fatal(err)
+	}
+	seen := w.sweep(t)
+	if late := clk.Now().Add(3 * resweepGap); seen.SeenAt.After(late.Add(-resweepGap)) {
+		t.Errorf("the record says the build was there at %v, after a silence", seen.SeenAt)
+	}
+}
+
+// sweep is the record of the look as it is kept.
+func (w *sweepWorld) sweep(t *testing.T) (seen projects.Sweep) {
+	t.Helper()
+	if err := admin.Housekeep(t.Context(), w.cell, func(ctx context.Context, tx tenancy.Tx) (err error) {
+		seen, _, err = w.places.LockSweep(ctx, tx, resweepName)
+		return err
+	}); err != nil {
+		t.Error(err)
+	}
+	return seen
 }

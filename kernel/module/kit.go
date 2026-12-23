@@ -412,6 +412,17 @@ func (s *Set) ResourceKinds() map[string][]projects.KindDecl {
 	return out
 }
 
+// PlaceJobs are the modules' jobs that place what has no place (Manifest.PlaceJob).
+func (s *Set) PlaceJobs() []string {
+	var out []string
+	for _, m := range s.manifests {
+		if m.PlaceJob != "" {
+			out = append(out, m.PlaceJob)
+		}
+	}
+	return out
+}
+
 // BlobKinds are the modules' kinds of stored object.
 func (s *Set) BlobKinds() []blob.KindDecl {
 	var out []blob.KindDecl

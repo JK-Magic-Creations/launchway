@@ -103,6 +103,9 @@ func newServer(t *testing.T) *server {
 	deps := moduletest.Deps()
 	deps.Crypt = keys
 	deps.Authorizer, deps.Organizations = contractRoles, api.CellOrganizations(cell) // the module asks what the door would answer
+	if err = moduletest.Register(set, &deps); err != nil {
+		t.Fatal(err)
+	}
 	started, err := set.Start(t.Context(), deps)
 	if err != nil {
 		t.Fatal(err)

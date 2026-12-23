@@ -2,6 +2,7 @@ package projects
 
 import (
 	"context"
+	"errors"
 	"slices"
 	"time"
 
@@ -220,21 +221,43 @@ func (s *Service) homeIn(ctx context.Context, tx tenancy.Tx, q *projectsdb.Queri
 	return s.home(ctx, q, scope, project)
 }
 
-// MoveResource moves a resource of the module to another Project: from then on it takes what is granted there. Neither Project may
-// be frozen.
+// MoveResource moves a resource of the module to another Project, which changes where it is listed; rights are held for the whole
+// Organization. Neither Project may be frozen.
 func (s *Service) MoveResource(ctx context.Context, tx tenancy.Tx, scope tenancy.Scope, module, kind string, id, to uuid.UUID) (Resource, error) {
 	r, full, err := s.owned(ctx, projectsdb.New(tx), scope.Organization().ID(), module, kind, id)
 	if err != nil {
 		return Resource{}, err
 	}
-	return s.moveResource(ctx, tx, scope, r, full, to)
+	out, err := s.moveResource(ctx, tx, scope, r, full, to)
+	if err != nil || out.Project == r.ProjectID {
+		return out, err
+	}
+	return out, s.takeAlong(ctx, tx, scope, id, to)
 }
 
 // MoveResourceOf moves a resource of any module to another Project: the kernel's form, for a person who moves what a module placed
 // (the module's own form is MoveResource). The resource must be in the Project from; a resource that is not found, or is in another
 // Project, is ErrNotFound.
 func (s *Service) MoveResourceOf(ctx context.Context, tx tenancy.Tx, scope tenancy.Scope, from, id, to uuid.UUID) (Resource, error) {
-	r, err := lockResource(ctx, projectsdb.New(tx), scope.Organization().ID(), id)
+	q := projectsdb.New(tx)
+	org := scope.Organization().ID()
+	// What it follows is locked first, as a move of that one locks them in that order.
+	f, err := q.GetFollows(ctx, projectsdb.GetFollowsParams{OrgID: org, ID: id})
+	if tenancy.IsNoRows(err) {
+		return Resource{}, ErrNotFound
+	}
+	if err != nil {
+		return Resource{}, err
+	}
+	leader := uuid.Nil
+	if f.FollowsID != nil {
+		leader = *f.FollowsID
+	}
+	leads, err := s.leaderProject(ctx, q, org, leader)
+	if err != nil {
+		return Resource{}, err
+	}
+	r, err := lockResource(ctx, q, org, id)
 	if tenancy.IsNoRows(err) || err == nil && r.ProjectID != from {
 		return Resource{}, ErrNotFound
 	}
@@ -245,7 +268,15 @@ func (s *Service) MoveResourceOf(ctx context.Context, tx tenancy.Tx, scope tenan
 	if err != nil || out.Project == from {
 		return out, err
 	}
-	return out, s.resourceMoved(ctx, tx, scope.Organization().ID(), id, r.KindName, from, to)
+	if leader != uuid.Nil {
+		if err = s.setFollows(ctx, q, org, id, leader, to == leads); err != nil {
+			return Resource{}, err
+		}
+	}
+	if err = s.resourceMoved(ctx, tx, org, id, r.KindName, from, to); err != nil {
+		return Resource{}, err
+	}
+	return out, s.takeAlong(ctx, tx, scope, id, to)
 }
 
 // moveResource moves a resource that is read to another Project.
@@ -311,7 +342,13 @@ func (s *Service) Remove(ctx context.Context, tx tenancy.Tx, scope tenancy.Scope
 	q := projectsdb.New(tx)
 	org := scope.Organization().ID()
 	r, full, err := s.owned(ctx, q, org, module, kind, id)
+	if errors.Is(err, ErrNotFound) {
+		return errors.Join(err, forgetUnplaced(ctx, q, org, id))
+	}
 	if err != nil {
+		return err
+	}
+	if err = forgetWork(ctx, q, org, id); err != nil {
 		return err
 	}
 	n, err := q.DeleteResource(ctx, projectsdb.DeleteResourceParams{OrgID: org, ID: id, KindName: full})
@@ -320,6 +357,9 @@ func (s *Service) Remove(ctx context.Context, tx tenancy.Tx, scope tenancy.Scope
 	}
 	if n == 0 {
 		return ErrNotFound
+	}
+	if err = q.Unfollow(ctx, projectsdb.UnfollowParams{OrgID: org, FollowsID: &id}); err != nil {
+		return err
 	}
 	if err = s.graphUnhold(ctx, tx, scope, r.ProjectID, full, id); err != nil {
 		return err
@@ -343,15 +383,23 @@ func (s *Service) Resources(ctx context.Context, tx tenancy.Tx, scope tenancy.Sc
 
 // resources is Resources, leaving out the private resources unless withPrivate: they are left out before the page is taken.
 func (s *Service) resources(ctx context.Context, tx tenancy.Tx, scope tenancy.Scope, project uuid.UUID, kind string, after uuid.UUID, limit int, withPrivate bool) ([]Resource, error) {
-	rows, err := projectsdb.New(tx).ListResources(ctx, projectsdb.ListResourcesParams{OrgID: scope.Organization().ID(), ProjectID: project, KindName: kind, After: after, WithPrivate: withPrivate, RowLimit: s.limit(limit)})
-	if err != nil {
-		return nil, err
+	q, params := projectsdb.New(tx), projectsdb.ListResourcesParams{OrgID: scope.Organization().ID(), ProjectID: project, KindName: kind, After: after, RowLimit: s.limit(limit)}
+	if !withPrivate {
+		rows, err := q.ListVisibleResources(ctx, projectsdb.ListVisibleResourcesParams(params))
+		return resourcesOf(rows, func(r projectsdb.ListVisibleResourcesRow) projectsdb.GetResourceRow {
+			return projectsdb.GetResourceRow(r)
+		}), err
 	}
+	rows, err := q.ListResources(ctx, params)
+	return resourcesOf(rows, func(r projectsdb.ListResourcesRow) projectsdb.GetResourceRow { return projectsdb.GetResourceRow(r) }), err
+}
+
+func resourcesOf[T any](rows []T, row func(T) projectsdb.GetResourceRow) []Resource {
 	out := make([]Resource, 0, len(rows))
 	for _, r := range rows {
-		out = append(out, resource(projectsdb.GetResourceRow(r)))
+		out = append(out, resource(row(r)))
 	}
-	return out, nil
+	return out
 }
 
 // Held returns the resources of every kind in a Project after a kind and an id, in the order of kind and id, at most limit. kind,
@@ -372,4 +420,13 @@ func (s *Service) Held(ctx context.Context, tx tenancy.Tx, scope tenancy.Scope, 
 		out = append(out, resource(projectsdb.GetResourceRow(r)))
 	}
 	return out, nil
+}
+
+// forgetUnplaced removes the reports of a resource that was removed before it had a place. One that another module holds is left.
+func forgetUnplaced(ctx context.Context, q *projectsdb.Queries, org, id uuid.UUID) error {
+	_, err := q.GetResource(ctx, projectsdb.GetResourceParams{OrgID: org, ID: id})
+	if tenancy.IsNoRows(err) {
+		return forgetWork(ctx, q, org, id)
+	}
+	return err
 }

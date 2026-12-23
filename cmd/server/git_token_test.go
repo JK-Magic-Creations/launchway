@@ -251,6 +251,8 @@ func gitTokenWorldOf(t *testing.T, s setup, public string, wired wiring, extra .
 		return admin.OrgScope(org)
 	}
 	w.acme, w.beta = scope("acme"), scope("beta")
+	// The tests of this world read public repositories, which acme allows.
+	testlib.Seed(t, s.url, w.acme.Organization().ID(), script(t, "allow_public.sql"))
 	w.owner, w.viewer, w.stranger = w.mint(t, w.acme, access.RoleOwner), w.mint(t, w.acme, access.RoleViewer), w.mint(t, w.beta, access.RoleOwner)
 	t.Cleanup(func() {
 		r.stop()

@@ -26,6 +26,13 @@ func Said(ctx context.Context, tx tenancy.Tx, org, scope uuid.UUID) ([]uuid.UUID
 	return out, err
 }
 
+// SetFarIDs gives the edges named the far ids given, both ends the same, and none where far is shorter: what a build that does not
+// know them leaves, and what a wrong id looks like.
+func SetFarIDs(ctx context.Context, tx tenancy.Tx, org uuid.UUID, ids, far []uuid.UUID) error {
+	_, err := recordsdb.New(tx).FillEdgeFarIDs(ctx, recordsdb.FillEdgeFarIDsParams{OrgID: org, Ids: ids, OutFarIds: far, InFarIds: far})
+	return err
+}
+
 // ScopeID and EvidenceID are the ids of a scope and of the row of a node it says, for the plans of the statements on them.
 func ScopeID(org uuid.UUID, writer string, s EvidenceScope) uuid.UUID { return scopeID(org, writer, s) }
 

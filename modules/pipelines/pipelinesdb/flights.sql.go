@@ -97,6 +97,75 @@ func (q *Queries) CancelStepAttempt(ctx context.Context, arg CancelStepAttemptPa
 	return result.RowsAffected(), nil
 }
 
+const countFlightDays = `-- name: CountFlightDays :many
+SELECT 1::int4 AS part, d.day::int4 AS day, sum(d.runs)::int8 AS runs, sum(d.failed)::int8 AS failed, '00000000-0000-0000-0000-000000000000'::uuid AS flight_id
+FROM (
+    SELECT floor(extract(epoch FROM f.finished_at) / 86400)::int4 AS day, count(*) AS runs, 0::int8 AS failed FROM pipelines.flights f
+    WHERE f.org_id = $1 AND f.pipeline_id = $2 AND f.finished_at >= $3::timestamptz
+    GROUP BY 1
+    UNION ALL
+    SELECT floor(extract(epoch FROM f.finished_at) / 86400)::int4, 0::int8, count(*) FROM pipelines.flights f
+    WHERE f.org_id = $1 AND f.pipeline_id = $2 AND f.finished_at >= $3::timestamptz AND f.status = 'failed'
+    GROUP BY 1
+) d
+GROUP BY d.day
+UNION ALL
+(SELECT 2, 0, 0, 0, f.id FROM pipelines.flights f
+WHERE f.org_id = $1 AND f.pipeline_id = $2 AND f.finished_at >= $4::timestamptz
+ORDER BY f.finished_at DESC LIMIT $5)
+`
+
+type CountFlightDaysParams struct {
+	OrgID      uuid.UUID
+	PipelineID uuid.UUID
+	Since      time.Time
+	Recent     time.Time
+	RowLimit   int32
+}
+
+type CountFlightDaysRow struct {
+	Part     int32
+	Day      int32
+	Runs     int64
+	Failed   int64
+	FlightID uuid.UUID
+}
+
+// One statement, so that all of it is of one moment: the Flights of a pipeline that ended on each day from since on, counted
+// (part 1), and the ids of those that ended at or after recent, newest first, at most row_limit (part 2). All and failed are
+// counted by an index each: an index names no column of text.
+func (q *Queries) CountFlightDays(ctx context.Context, arg CountFlightDaysParams) ([]CountFlightDaysRow, error) {
+	rows, err := q.db.Query(ctx, countFlightDays,
+		arg.OrgID,
+		arg.PipelineID,
+		arg.Since,
+		arg.Recent,
+		arg.RowLimit,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []CountFlightDaysRow{}
+	for rows.Next() {
+		var i CountFlightDaysRow
+		if err := rows.Scan(
+			&i.Part,
+			&i.Day,
+			&i.Runs,
+			&i.Failed,
+			&i.FlightID,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const countFlightHoldings = `-- name: CountFlightHoldings :one
 SELECT
     (SELECT count(*) FROM pipelines.definitions d WHERE d.org_id = $1::uuid)::bigint AS definitions,
@@ -177,6 +246,23 @@ func (q *Queries) CountWaitingPushes(ctx context.Context, arg CountWaitingPushes
 	var waiting int64
 	err := row.Scan(&waiting)
 	return waiting, err
+}
+
+const defaultBranchOf = `-- name: DefaultBranchOf :one
+SELECT default_branch FROM pipelines.pipelines WHERE org_id = $1 AND id = $2
+`
+
+type DefaultBranchOfParams struct {
+	OrgID uuid.UUID
+	ID    uuid.UUID
+}
+
+// The default branch of a pipeline.
+func (q *Queries) DefaultBranchOf(ctx context.Context, arg DefaultBranchOfParams) (string, error) {
+	row := q.db.QueryRow(ctx, defaultBranchOf, arg.OrgID, arg.ID)
+	var default_branch string
+	err := row.Scan(&default_branch)
+	return default_branch, err
 }
 
 const delayDefinitionRead = `-- name: DelayDefinitionRead :one
@@ -903,6 +989,58 @@ func (q *Queries) GetStepAttempt(ctx context.Context, arg GetStepAttemptParams) 
 		&i.PoolID,
 	)
 	return i, err
+}
+
+const goingFlights = `-- name: GoingFlights :many
+SELECT f.id, f.number, f.status, f.ref, f.ref_kind, f.trigger_ref_kind, f.finished_at, f.created_at FROM pipelines.flights f
+WHERE f.org_id = $1 AND f.pipeline_id = $2 AND f.status IN ('queued', 'running') LIMIT $3
+`
+
+type GoingFlightsParams struct {
+	OrgID      uuid.UUID
+	PipelineID uuid.UUID
+	RowLimit   int32
+}
+
+type GoingFlightsRow struct {
+	ID             uuid.UUID
+	Number         int64
+	Status         string
+	Ref            string
+	RefKind        *string
+	TriggerRefKind *string
+	FinishedAt     *time.Time
+	CreatedAt      time.Time
+}
+
+// The Flights of a pipeline that go on, at most row_limit (the index of the open ones).
+func (q *Queries) GoingFlights(ctx context.Context, arg GoingFlightsParams) ([]GoingFlightsRow, error) {
+	rows, err := q.db.Query(ctx, goingFlights, arg.OrgID, arg.PipelineID, arg.RowLimit)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []GoingFlightsRow{}
+	for rows.Next() {
+		var i GoingFlightsRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.Number,
+			&i.Status,
+			&i.Ref,
+			&i.RefKind,
+			&i.TriggerRefKind,
+			&i.FinishedAt,
+			&i.CreatedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const hasOpenOlderPush = `-- name: HasOpenOlderPush :one
@@ -2329,6 +2467,112 @@ func (q *Queries) NewerPushes(ctx context.Context, arg NewerPushesParams) ([]Pip
 			&i.ReadRepository,
 			&i.FileID,
 			&i.FileReadAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const newestDecidedFlight = `-- name: NewestDecidedFlight :many
+SELECT f.id, f.number, f.status, f.ref, f.ref_kind, f.trigger_ref_kind, f.finished_at, f.created_at FROM pipelines.flights f
+WHERE f.org_id = $1 AND f.pipeline_id = $2 AND f.ref = $3 AND f.status IN ('succeeded', 'failed')
+    AND coalesce(f.trigger_ref_kind, f.ref_kind, '') IN ('', 'branch')
+ORDER BY f.number DESC LIMIT 1
+`
+
+type NewestDecidedFlightParams struct {
+	OrgID      uuid.UUID
+	PipelineID uuid.UUID
+	Ref        string
+}
+
+type NewestDecidedFlightRow struct {
+	ID             uuid.UUID
+	Number         int64
+	Status         string
+	Ref            string
+	RefKind        *string
+	TriggerRefKind *string
+	FinishedAt     *time.Time
+	CreatedAt      time.Time
+}
+
+// The newest Flight of a pipeline at a ref that succeeded or failed. It walks the pipeline's Flights from the newest until one
+// is found: no index names the ref, which is text a build before still writes.
+func (q *Queries) NewestDecidedFlight(ctx context.Context, arg NewestDecidedFlightParams) ([]NewestDecidedFlightRow, error) {
+	rows, err := q.db.Query(ctx, newestDecidedFlight, arg.OrgID, arg.PipelineID, arg.Ref)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []NewestDecidedFlightRow{}
+	for rows.Next() {
+		var i NewestDecidedFlightRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.Number,
+			&i.Status,
+			&i.Ref,
+			&i.RefKind,
+			&i.TriggerRefKind,
+			&i.FinishedAt,
+			&i.CreatedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const newestFlight = `-- name: NewestFlight :many
+SELECT f.id, f.number, f.status, f.ref, f.ref_kind, f.trigger_ref_kind, f.finished_at, f.created_at FROM pipelines.flights f
+WHERE f.org_id = $1 AND f.pipeline_id = $2 ORDER BY f.number DESC LIMIT 1
+`
+
+type NewestFlightParams struct {
+	OrgID      uuid.UUID
+	PipelineID uuid.UUID
+}
+
+type NewestFlightRow struct {
+	ID             uuid.UUID
+	Number         int64
+	Status         string
+	Ref            string
+	RefKind        *string
+	TriggerRefKind *string
+	FinishedAt     *time.Time
+	CreatedAt      time.Time
+}
+
+// The newest Flight of a pipeline.
+func (q *Queries) NewestFlight(ctx context.Context, arg NewestFlightParams) ([]NewestFlightRow, error) {
+	rows, err := q.db.Query(ctx, newestFlight, arg.OrgID, arg.PipelineID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []NewestFlightRow{}
+	for rows.Next() {
+		var i NewestFlightRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.Number,
+			&i.Status,
+			&i.Ref,
+			&i.RefKind,
+			&i.TriggerRefKind,
+			&i.FinishedAt,
+			&i.CreatedAt,
 		); err != nil {
 			return nil, err
 		}

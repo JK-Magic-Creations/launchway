@@ -10,11 +10,14 @@ import (
 	"time"
 
 	"github.com/jk-magic-creations/launchway-kernel/internal/testlib/crypttest"
+	"github.com/jk-magic-creations/launchway-kernel/internal/testlib/recordtest"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/clock"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/crypt"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/jobs"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/jobs/operate"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/module"
+	"github.com/jk-magic-creations/launchway-kernel/kernel/projects"
+	"github.com/jk-magic-creations/launchway-kernel/kernel/records/entry"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/records/graph"
 )
 
@@ -53,7 +56,7 @@ func try(ctx context.Context, keys *crypt.Service, mods []module.Module) (Starte
 	reg := operate.NewRegistry()
 	deps := Deps()
 	deps.Jobs, deps.Crypt = jobs.RegistryOf(reg), keys
-	if deps.Graph, err = set.NewGraph(graph.Settings{}); err != nil {
+	if err = Register(set, &deps); err != nil {
 		return Started{}, err
 	}
 	started, err := set.Start(ctx, deps)
@@ -74,4 +77,23 @@ func Deps() module.Deps {
 		Jobs: jobs.RegistryOf(operate.NewRegistry()), Clock: clock.NewFake(time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC)),
 		Logger: slog.New(slog.NewTextHandler(io.Discard, nil)),
 	}
+}
+
+// Register gives deps the two registers the server keeps what modules declare in, built as it builds them: the software graph, and
+// the Projects, whose entries go to a recorder in memory. A test that starts its set of modules itself calls it for a set that
+// declares kinds of resource.
+func Register(set *module.Set, deps *module.Deps) (err error) {
+	if deps.Graph, err = set.NewGraph(graph.Settings{}); err != nil {
+		return err
+	}
+	kept := recordtest.Memory(entry.WithClock(deps.Clock))
+	if err = projects.DeclareKinds(kept.Registry()); err != nil {
+		return err
+	}
+	places, err := projects.New(projects.Config{Recorder: kept, Clock: deps.Clock, Kinds: set.ResourceKinds(), Hooks: set.ProjectHooks(), Graph: deps.Graph})
+	if err != nil {
+		return err
+	}
+	deps.Projects = places.Units()
+	return nil
 }

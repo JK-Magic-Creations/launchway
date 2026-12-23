@@ -17,6 +17,7 @@ import (
 	"github.com/jk-magic-creations/launchway-kernel/kernel/clock"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/jobs/operate"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/projects"
+	"github.com/jk-magic-creations/launchway-kernel/kernel/records/graph"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/tenancy"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/tenancy/admin"
 )
@@ -53,6 +54,9 @@ type resweeper struct {
 	// look is what is done for each Organization, in a transaction of it; fenced refuses a server that no longer holds the lease.
 	look   func(ctx context.Context, tx tenancy.Tx, scope tenancy.Scope) error
 	fenced func(ctx context.Context, lease operate.Lease, tx tenancy.Tx) error
+	// fill fills one batch of what an older build wrote without, after look, each batch in a transaction of its own and from
+	// where the one before ended; none left is 0.
+	fill func(ctx context.Context, tx tenancy.Tx, scope tenancy.Scope, after graph.FillPosition) (int, graph.FillPosition, error)
 
 	mu   sync.Mutex
 	next time.Time
@@ -63,6 +67,9 @@ type resweeper struct {
 
 func newResweeper(cell *admin.Cell, places *projects.Service, clk clock.Clock, settle time.Duration, build string) *resweeper {
 	return &resweeper{cell: cell, places: places, clock: clk, settle: settle, build: build, look: places.Resweep,
+		fill: func(_ context.Context, _ tenancy.Tx, _ tenancy.Scope, after graph.FillPosition) (int, graph.FillPosition, error) {
+			return 0, after, nil
+		},
 		fenced: func(ctx context.Context, lease operate.Lease, tx tenancy.Tx) error { return lease.Fenced(ctx, tx) }}
 }
 
@@ -156,7 +163,7 @@ func (r *resweeper) page(ctx context.Context, lease operate.Lease, orgs []tenanc
 				return r.places.Owe(ctx, tx, resweepName, o.ID(), r.build, r.clock.Now())
 			})
 		} else {
-			err = r.one(ctx, admin.OrgScope(o))
+			err = r.one(ctx, lease, admin.OrgScope(o))
 		}
 		// One being deleted has nothing to fill.
 		if err != nil && !errors.Is(err, tenancy.ErrGone) && !errors.Is(err, tenancy.ErrNotFound) {
@@ -167,9 +174,59 @@ func (r *resweeper) page(ctx context.Context, lease operate.Lease, orgs []tenanc
 	return failed, nil
 }
 
-// one looks at an Organization, in a transaction of it.
-func (r *resweeper) one(ctx context.Context, scope tenancy.Scope) error {
-	return admin.Operate(ctx, scope, tenancy.Options{}, func(ctx context.Context, tx tenancy.Tx) error { return r.look(ctx, tx, scope) })
+// one looks at an Organization and then fills what an older build left out, batch after batch.
+func (r *resweeper) one(ctx context.Context, lease operate.Lease, scope tenancy.Scope) error {
+	err := admin.Operate(ctx, scope, tenancy.Options{}, func(ctx context.Context, tx tenancy.Tx) error { return r.look(ctx, tx, scope) })
+	if err != nil {
+		return err
+	}
+	return r.fillAll(ctx, lease, scope)
+}
+
+// fillAll passes over what an older build left out, a batch a transaction, until a whole pass from the front finds nothing: a
+// server of that build may write behind the pass while it goes. A long fill says once a beat that the build is still there:
+// without it, the record would be older than resweepGap and the next server to read it would begin the look again.
+func (r *resweeper) fillAll(ctx context.Context, lease operate.Lease, scope tenancy.Scope) error {
+	var after graph.FillPosition
+	beat, inPass := r.clock.Now(), 0
+	for {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		lease.Progress()
+		filled := 0
+		if err := admin.Operate(ctx, scope, tenancy.Options{}, func(ctx context.Context, tx tenancy.Tx) (ferr error) {
+			filled, after, ferr = r.fill(ctx, tx, scope, after)
+			return ferr
+		}); err != nil {
+			return err
+		}
+		if now := r.clock.Now().Truncate(time.Microsecond); now.Sub(beat) >= resweepBeat {
+			beat = now
+			if err := r.stillThere(ctx, lease, now); err != nil {
+				return err
+			}
+		}
+		if inPass += filled; filled > 0 {
+			continue
+		}
+		if inPass == 0 {
+			return nil
+		}
+		after, inPass = graph.FillPosition{}, 0
+	}
+}
+
+// stillThere records that this build is there, unless the record is already older than resweepGap: then no server of it was there
+// for that long, and the look is to be begun again, which a record made now would hide.
+func (r *resweeper) stillThere(ctx context.Context, lease operate.Lease, now time.Time) error {
+	_, err := r.record(ctx, lease, func(sw projects.Sweep, _ bool) projects.Sweep {
+		if sw.Build == r.build && now.Sub(sw.SeenAt) <= resweepGap {
+			sw.SeenAt = now
+		}
+		return sw
+	})
+	return err
 }
 
 // payOwed tries, once a beat, the next page of the Organizations still owed a look. Nothing tells it of a resume: a resumed
@@ -209,7 +266,7 @@ func (r *resweeper) pay(ctx context.Context, lease operate.Lease, id uuid.UUID) 
 		if o.State() == tenancy.Suspended {
 			return nil
 		}
-		err = r.one(ctx, admin.OrgScope(o))
+		err = r.one(ctx, lease, admin.OrgScope(o))
 	}
 	if err != nil && !errors.Is(err, tenancy.ErrGone) && !errors.Is(err, tenancy.ErrNotFound) {
 		return err

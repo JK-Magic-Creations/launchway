@@ -9,6 +9,7 @@ import (
 	"github.com/jk-magic-creations/launchway-kernel/kernel/blob"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/jobs"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/module"
+	"github.com/jk-magic-creations/launchway-kernel/kernel/projects"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/tenancy"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/work"
 	"github.com/jk-magic-creations/launchway-kernel/modules/pipelines/pipelinesdb"
@@ -42,16 +43,22 @@ type Module struct {
 // deletion of an Organization.
 func (Module) Manifest() module.Manifest {
 	return module.Manifest{
-		Name:          Name,
-		Explain:       "Keeps the records of an Organization's pipelines: the repository each one reads its definition from, the credential reference it uses and the branch and file it names.",
-		Migrations:    &module.Migrations{FS: migrations},
-		Contract:      contractYAML,
-		Decisions:     []string{PermissionCredentials},
-		Asks:          []string{PermissionCredentials, PermissionGitRead},
-		Records:       append(append(append(append(kinds(), flightKinds()...), triggerKinds()...), grantKinds()...), append(cloneKinds(), secretRefKinds()...)...),
-		Needs:         []string{"git"},
+		Name:       Name,
+		Explain:    "Keeps the records of an Organization's pipelines: the repository each one reads its definition from, the credential reference it uses and the branch and file it names.",
+		Migrations: &module.Migrations{FS: migrations},
+		Contract:   contractYAML,
+		Decisions:  []string{PermissionCredentials},
+		Asks:       []string{PermissionCredentials, PermissionGitRead, permissionPlace},
+		Records:    append(append(append(append(kinds(), flightKinds()...), triggerKinds()...), grantKinds()...), append(cloneKinds(), secretRefKinds()...)...),
+		Needs:      []string{"git"},
+		Resources:  []projects.KindDecl{{Name: resourcePipeline, Explain: "A pipeline of the Organization.", Read: "pipelines.read"}},
+		Graph: module.GraphDecl{Nodes: []module.GraphNodeKind{{Name: TargetPipeline, Explain: "A pipeline of the Organization, by its id.",
+			Props: []module.GraphProp{{Name: "name", Type: module.GraphString, Max: nameBound}}}}},
+		PlaceJob:      KindPlace,
 		Subscriptions: []module.Subscription{{Signal: SignalRefUpdated, Job: JobPush}, {Signal: SignalRemoved, Job: JobUnlink}},
 		Jobs: []module.JobKind{
+			{Kind: KindCount, Explain: "Counts the Flights of one pipeline for the sums its Project is shown with, after a change of build or of the default branch."},
+			{Kind: KindPlace, Explain: "Gives a page of the pipelines that have no place in a Project one, beside their repositories, and queues itself while there are more."},
 			{Kind: JobUnlink, Explain: "Takes the link to a hosted repository off the pipelines linked to it, once the repository is removed for good, and records why."},
 			{Kind: JobPushStart, Explain: "Starts the Flight of one pipeline for one push, as the pusher, once; it records why when it starts none, and is retried when the pipeline or its repository is at a limit."},
 			{Kind: JobPush, Explain: "Queues the start of a Flight for each pipeline linked to a repository, for a push to one of its branches or tags, once for each pipeline however often the push is delivered."},
@@ -105,6 +112,7 @@ func (m Module) Start(_ context.Context, kit *module.Kit) error {
 		return ErrNoJobs
 	}
 	records.WithBytes(flights.blobs, queue)
+	records.withKitRegister(kit)
 	h := &handlers{Records: records, Flights: flights, check: m.check, covered: m.Covered}
 	if h.check == nil {
 		h.check = Check
@@ -160,7 +168,9 @@ func bindJobs(kit *module.Kit, h *handlers) error {
 		kit.Job(JobPush, h.OnPush, jobs.KindOptions{}),
 		kit.Job(JobPushStart, h.StartPush, jobs.KindOptions{}),
 		kit.Job(JobUnlink, Unlink, jobs.KindOptions{}),
-		kit.Job(JobPlanLost, PlanLost, jobs.KindOptions{}),
+		kit.Job(KindPlace, h.PlaceJob, jobs.KindOptions{}),
+		kit.Job(KindCount, h.CountJob, jobs.KindOptions{}),
+		kit.Job(JobPlanLost, h.PlanLost, jobs.KindOptions{}),
 		kit.Job(JobStepLost, h.StepLost, jobs.KindOptions{}),
 		kit.Job(JobDeadline, h.Deadline, jobs.KindOptions{}),
 		kit.Job(JobReplace, h.Replace, jobs.KindOptions{}),

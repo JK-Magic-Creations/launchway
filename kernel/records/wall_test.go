@@ -86,7 +86,7 @@ func seedGraph(ctx context.Context, q *recordsdb.Queries, org uuid.UUID, tag str
 		Props: [][]byte{props, props}, Hows: []string{"observed", "observed"}}); err != nil {
 		return err
 	}
-	_, err := q.InsertEdges(ctx, recordsdb.InsertEdgesParams{OrgID: org, Writer: wallWriter, Operation: "wall.seed", Request: wallRequest, Ids: []uuid.UUID{uuid.New()},
+	_, err := q.InsertEdges(ctx, recordsdb.InsertEdgesParams{OrgID: org, Writer: wallWriter, Operation: "wall.seed", Request: wallRequest, Ids: []uuid.UUID{seedEdge(org)},
 		FromIds: []uuid.UUID{seedNode(org, 0)}, Kinds: []string{"wall.edge"}, ToIds: []uuid.UUID{seedNode(org, 1)}, Props: [][]byte{props}, Hows: []string{"observed"}})
 	return err
 }
@@ -96,6 +96,7 @@ func seedGraph(ctx context.Context, q *recordsdb.Queries, org uuid.UUID, tag str
 func tuneGraph(params any) {
 	tuneGraphWrites(params)
 	tuneGraphReads(params)
+	tuneFarReads(params)
 	tuneEvidence(params)
 }
 
@@ -193,6 +194,32 @@ func tuneGraphReads(params any) {
 		p.UntilAt, p.AfterAt, p.AfterID, p.PageSize = wallUntil, wallFrom, uuid.Nil, 100
 	}
 }
+
+// tuneFarReads names the rows of the reads of some kinds of node and of the filling of the far ids.
+func tuneFarReads(params any) {
+	switch p := params.(type) {
+	case *recordsdb.GraphOutHoldingAmongParams:
+		p.FarIds, p.Allowed, p.NodeID, p.Kind, p.PageSize = wallFar(), []string{"wall.node"}, seedNode(p.OrgID, 0), "wall.edge", 100
+	case *recordsdb.GraphInHoldingAmongParams:
+		p.FarIds, p.Allowed, p.NodeID, p.Kind, p.PageSize = wallFar(), []string{"wall.node"}, seedNode(p.OrgID, 1), "wall.edge", 100
+	case *recordsdb.GraphOutEndedAfterAmongParams:
+		p.FarIds, p.Allowed, p.NodeID, p.Kind, p.At, p.AfterAt, p.PageSize = wallFar(), []string{"wall.node"}, seedNode(p.OrgID, 0), "wall.edge", wallFrom, wallFrom, 100
+	case *recordsdb.GraphInEndedAfterAmongParams:
+		p.FarIds, p.Allowed, p.NodeID, p.Kind, p.At, p.AfterAt, p.PageSize = wallFar(), []string{"wall.node"}, seedNode(p.OrgID, 1), "wall.edge", wallFrom, wallFrom, 100
+	case *recordsdb.GraphFrontierOutAmongParams:
+		p.FarIds, p.Allowed, p.NodeIds, p.Kinds, p.At, p.Most = wallFar(), []string{"wall.node"}, []uuid.UUID{seedNode(p.OrgID, 0), seedNode(p.OrgID, 1)}, []string{"wall.edge"}, wallUntil, 100
+	case *recordsdb.GraphFrontierInAmongParams:
+		p.FarIds, p.Allowed, p.NodeIds, p.Kinds, p.At, p.Most = wallFar(), []string{"wall.node"}, []uuid.UUID{seedNode(p.OrgID, 0), seedNode(p.OrgID, 1)}, []string{"wall.edge"}, wallUntil, 100
+	case *recordsdb.UnfilledEdgesParams:
+		p.AfterEnded = "-infinity"
+	case *recordsdb.FillEdgeFarIDsParams:
+		p.Ids, p.OutFarIds, p.InFarIds = []uuid.UUID{seedEdge(p.OrgID)}, wallFar(), wallFar()
+	}
+}
+
+func wallFar() []uuid.UUID { return []uuid.UUID{uuid.NewSHA1(uuid.Nil, []byte("far"))} }
+
+func seedEdge(org uuid.UUID) uuid.UUID { return uuid.NewSHA1(org, []byte("edge")) }
 
 func seedEvidenceID(org uuid.UUID) uuid.UUID { return uuid.NewSHA1(org, []byte("evidence")) }
 

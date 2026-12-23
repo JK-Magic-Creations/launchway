@@ -165,7 +165,7 @@ func TestTheSweepFindsTheTablesFromTheCatalogue(t *testing.T) {
 		"kernel.blob_placements", "kernel.blob_quota_changes", "kernel.blob_quota_slices", "kernel.blob_quota_totals", "kernel.blob_refs",
 		"kernel.blob_sessions", "kernel.external_identities", "kernel.graph_edges", "kernel.graph_evidence", "kernel.graph_nodes", "kernel.graph_scopes", "kernel.graph_subjects", "kernel.idempotency_keys", "kernel.identity_ceremonies", "kernel.identity_connections",
 		"kernel.invitations", "kernel.jobs", "kernel.member_invitations", "kernel.member_names", "kernel.members", "kernel.module_settings", "kernel.org_keys",
-		"kernel.organization_limits", "kernel.organization_profiles", "kernel.project_aliases", "kernel.project_hook_marks", "kernel.project_settings", "kernel.projects", "kernel.resources",
+		"kernel.organization_limits", "kernel.organization_profiles", "kernel.project_aliases", "kernel.project_hook_marks", "kernel.project_settings", "kernel.projects", "kernel.resource_days", "kernel.resource_reports", "kernel.resource_work", "kernel.resources",
 		"kernel.service_accounts", "kernel.station_claim_assertions", "kernel.station_items", "kernel.station_join_codes",
 		"kernel.station_objects", "kernel.station_pools", "kernel.station_seen", "kernel.stations", "kernel.token_use", "kernel.tokens"}
 	if fmt.Sprint(names) != fmt.Sprint(want) {

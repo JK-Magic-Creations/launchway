@@ -460,6 +460,9 @@ func (f *Flights) begin(ctx context.Context, u *work.Unit, row pipelinesdb.Pipel
 	if err != nil {
 		return Flight{}, err
 	}
+	if err = f.records.report(ctx, u, inserted, ""); err != nil {
+		return Flight{}, err
+	}
 	if err = f.watch(ctx, u, JobDeadline, inserted.ID, inserted.DeadlineAt); err != nil {
 		return Flight{}, err
 	}

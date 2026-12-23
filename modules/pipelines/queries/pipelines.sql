@@ -175,3 +175,12 @@ SELECT * FROM pipelines.pipelines WHERE org_id = @org_id AND repository_id = @re
 SELECT * FROM pipelines.secret_grants g
 WHERE g.org_id = @org_id AND g.use = 'secret' AND ((g.target_kind = 'repository' AND g.target_id = @repository_id::uuid)
     OR (g.target_kind = 'pipeline' AND g.target_id IN (SELECT p.id FROM pipelines.pipelines p WHERE p.org_id = @org_id AND p.repository_id = @repository_id::uuid)));
+
+-- name: ExistingPipelines :many
+-- Which of the ids name a pipeline, in any state: a page of the register asks.
+SELECT id FROM pipelines.pipelines WHERE org_id = @org_id AND id = ANY(@ids::uuid[]);
+
+-- name: PipelinesToPlace :many
+-- The pipelines after an id, those in the trash included, locked so that none is removed while it is given a place, at most
+-- row_limit.
+SELECT id, name, repository_id, (trashed_at IS NOT NULL)::bool AS is_trashed FROM pipelines.pipelines WHERE org_id = @org_id AND id > @after ORDER BY id LIMIT @row_limit FOR UPDATE;

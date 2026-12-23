@@ -191,14 +191,55 @@ DELETE FROM kernel.resources WHERE org_id = @org_id AND id = @id AND kind_name =
 -- name: ListResources :many
 -- The resources of a kind in a Project after an id, in the order of their ids: at most row_limit.
 SELECT id, kind_name, project_id, visibility, created_at, updated_at FROM kernel.resources
-WHERE org_id = @org_id AND project_id = @project_id AND kind_name = @kind_name AND id > @after AND (@with_private::bool OR visibility <> 'private') ORDER BY id LIMIT @row_limit;
+WHERE org_id = @org_id AND project_id = @project_id AND kind_name = @kind_name AND id > @after AND hidden_at IS NULL ORDER BY id LIMIT @row_limit;
+
+-- name: ListVisibleResources :many
+-- ListResources for a caller who may not see the private ones. The condition is written out, so the statement can read the index of
+-- the resources that are not private (resources_org_id_project_id_id_idx) and none of the others.
+SELECT id, kind_name, project_id, visibility, created_at, updated_at FROM kernel.resources
+WHERE org_id = @org_id AND project_id = @project_id AND kind_name = @kind_name AND id > @after AND hidden_at IS NULL AND visibility <> 'private' ORDER BY id LIMIT @row_limit;
+
+-- name: GetFollows :one
+-- What a resource follows, and whether it goes where that one is moved.
+SELECT follows_id, (follow_stopped_at IS NULL)::bool AS is_following FROM kernel.resources WHERE org_id = @org_id AND id = @id;
+
+-- name: SetFollows :exec
+-- Sets what a resource follows, and whether it goes where that one is moved.
+UPDATE kernel.resources SET follows_id = sqlc.narg(follows_id), follow_stopped_at = CASE WHEN @is_following::bool THEN NULL ELSE @now::timestamptz END
+WHERE org_id = @org_id AND id = @id;
+
+-- name: LeaderProject :one
+-- The Project of the resource another follows, locked against a move for the rest of the transaction.
+SELECT project_id FROM kernel.resources WHERE org_id = @org_id AND id = @id FOR SHARE;
+
+-- name: LockFollowers :many
+-- The resources that go where one resource is moved, locked, in the order of their ids: at most row_limit.
+SELECT id, kind_name, project_id, visibility, created_at, updated_at FROM kernel.resources
+WHERE org_id = @org_id AND follows_id = @follows_id AND follow_stopped_at IS NULL ORDER BY id LIMIT @row_limit FOR UPDATE;
+
+-- name: Unfollow :exec
+-- Lets go of every resource that followed one that is removed: each stays where it is.
+UPDATE kernel.resources SET follows_id = NULL, follow_stopped_at = NULL WHERE org_id = @org_id AND follows_id = @follows_id;
+
+-- name: PlacedResources :many
+-- What the register holds of the ids named: who may read each, and whether it is left out of lists. An id with no place has no row.
+SELECT id, visibility, (hidden_at IS NOT NULL)::bool AS is_hidden FROM kernel.resources WHERE org_id = @org_id AND id = ANY(@ids::uuid[]);
+
+-- name: ResourcesAfter :many
+-- The resources of every kind after an id, in the order of their ids: at most row_limit.
+SELECT id, kind_name FROM kernel.resources WHERE org_id = @org_id AND id > @after ORDER BY id LIMIT @row_limit;
+
+-- name: CarryResource :exec
+-- Who may read a resource and whether it is left out of lists, as its module holds them.
+UPDATE kernel.resources SET visibility = @visibility, hidden_at = CASE WHEN @is_hidden::bool THEN @now::timestamptz END, updated_at = @now::timestamptz
+WHERE org_id = @org_id AND id = @id AND kind_name = @kind_name;
 
 -- name: ListProjectResources :many
 -- The resources of every kind in a Project after a kind and an id, in the order of kind and id: at most row_limit. The index leads with
 -- the Organization, the Project, the kind and the id, so the walk is one range of it. A private resource is left out before the
 -- page is taken unless with_private says the caller may see them, so the size of a page says nothing of the ones left out.
 SELECT id, kind_name, project_id, visibility, created_at, updated_at FROM kernel.resources
-WHERE org_id = @org_id AND project_id = @project_id AND (kind_name, id) > (@after_kind::text, @after_id::uuid) AND (@with_private::bool OR visibility <> 'private') ORDER BY kind_name, id LIMIT @row_limit;
+WHERE org_id = @org_id AND project_id = @project_id AND (kind_name, id) > (@after_kind::text, @after_id::uuid) AND hidden_at IS NULL AND (@with_private::bool OR visibility <> 'private') ORDER BY kind_name, id LIMIT @row_limit;
 
 -- name: LockAncestors :many
 -- The Projects named (a Project and those above it), each locked against a change for the rest of the transaction, with their
@@ -249,3 +290,73 @@ SELECT name, after_id FROM kernel.graph_sweeps WHERE starts_with(name, @prefix::
 
 -- name: DeleteSweep :exec
 DELETE FROM kernel.graph_sweeps WHERE name = @name;
+
+-- name: InsertReport :exec
+-- One report of a run, not yet added into the sums. No report waits for another.
+INSERT INTO kernel.resource_reports (org_id, id, resource_id, run_id, run_number, status, is_on_default, is_tolerated, reported_at)
+VALUES (@org_id, @id, @resource_id, @run_id, @run_number, @status, @on_default, @tolerated, @at::timestamptz);
+
+-- name: TryLockWork :many
+-- Takes the lock under which a resource's reports are added into its sums, for the rest of the transaction, if nobody holds it: the
+-- lock is on the resource's row, so a move or a removal in flight leaves the reports for the next holder.
+SELECT id FROM kernel.resources WHERE org_id = @org_id AND id = @id FOR NO KEY UPDATE SKIP LOCKED;
+
+-- name: LockWork :one
+-- Waits for the lock of TryLockWork: for a recount, which no run's report waits for.
+SELECT id FROM kernel.resources WHERE org_id = @org_id AND id = @id FOR NO KEY UPDATE;
+
+-- name: ReportsOf :many
+-- The reports of a resource not yet added, oldest first: at most row_limit.
+SELECT id, run_id, run_number, status, is_on_default AS on_default, is_tolerated AS tolerated, reported_at AS at FROM kernel.resource_reports
+WHERE org_id = @org_id AND resource_id = @resource_id ORDER BY id LIMIT @row_limit;
+
+-- name: DeleteReports :exec
+DELETE FROM kernel.resource_reports WHERE org_id = @org_id AND id = ANY(@ids::uuid[]);
+
+-- name: DeleteReportsOfRuns :exec
+-- The reports that a recount's reading of the runs already says: every report of a run it saw ended, the start of one it saw going
+-- on (whose end may have been reported since), and every report made before the time given.
+DELETE FROM kernel.resource_reports WHERE org_id = @org_id AND resource_id = @resource_id
+    AND (run_id = ANY(@ended_ids::uuid[]) OR (status = '' AND run_id = ANY(@going_ids::uuid[])) OR reported_at < @before::timestamptz);
+
+-- name: GetWork :many
+SELECT id, last_run_id, last_run_number, last_run_status, last_run_at, decided_number, is_failing, has_tolerated FROM kernel.resource_work
+WHERE org_id = @org_id AND id = ANY(@ids::uuid[]);
+
+-- name: UpsertWork :exec
+INSERT INTO kernel.resource_work (org_id, id, last_run_id, last_run_number, last_run_status, last_run_at, decided_number, is_failing, has_tolerated)
+VALUES (@org_id, @id, @last_run_id, @last_run_number, @last_run_status, @last_run_at::timestamptz, @decided_number, @is_failing, @has_tolerated)
+ON CONFLICT (org_id, id) DO UPDATE SET last_run_id = excluded.last_run_id, last_run_number = excluded.last_run_number, last_run_status = excluded.last_run_status,
+    last_run_at = excluded.last_run_at, decided_number = excluded.decided_number, is_failing = excluded.is_failing, has_tolerated = excluded.has_tolerated;
+
+-- name: AddDay :exec
+-- Adds the runs that ended on a day to what is held of it.
+INSERT INTO kernel.resource_days (org_id, id, resource_id, day, runs, failed)
+VALUES (@org_id, @id, @resource_id, @day, @runs, @failed)
+ON CONFLICT (org_id, resource_id, day) DO UPDATE SET runs = kernel.resource_days.runs + excluded.runs, failed = kernel.resource_days.failed + excluded.failed;
+
+-- name: DeleteDays :exec
+-- Removes what a resource ran before a day (the days no longer kept), or from it on (a recount writes them again).
+DELETE FROM kernel.resource_days WHERE org_id = @org_id AND resource_id = @resource_id AND (day >= @from_day::int4) = @is_from::boolean;
+
+-- name: WorkRows :many
+-- All that says what the runs of the resources named add up to, in one statement, so that reports added meanwhile are counted once:
+-- the sums (part 1), the days from since on (part 2) and the reports not yet added (part 3), oldest first, at most row_limit.
+SELECT 1::int4 AS part, w.id AS resource_id, w.id AS row_id, w.last_run_id AS run_id, w.last_run_number AS run_number, w.last_run_status AS status,
+    false AS on_default, w.has_tolerated AS tolerated, w.is_failing AS failing, w.last_run_at AS at, w.decided_number AS decided,
+    0::int4 AS day, 0::int8 AS runs, 0::int8 AS failed
+FROM kernel.resource_work w WHERE w.org_id = @org_id AND w.id = ANY(@ids::uuid[])
+UNION ALL
+SELECT 2, d.resource_id, d.id, d.id, 0, '', false, false, false, now(), 0, d.day, d.runs, d.failed
+FROM kernel.resource_days d WHERE d.org_id = @org_id AND d.resource_id = ANY(@ids::uuid[]) AND d.day >= @since
+UNION ALL
+(SELECT 3, r.resource_id, r.id, r.run_id, r.run_number, r.status, r.is_on_default, r.is_tolerated, false, r.reported_at, 0, 0, 0, 0
+FROM kernel.resource_reports r WHERE r.org_id = @org_id AND r.resource_id = ANY(@ids::uuid[])
+    AND EXISTS (SELECT 1 FROM kernel.resources p WHERE p.org_id = @org_id AND p.id = r.resource_id) ORDER BY r.id LIMIT @row_limit)
+ORDER BY 1, 3;
+
+-- name: ForgetWork :exec
+-- Removes the sums of a resource that was removed, its days and the reports not yet added.
+WITH sums AS (DELETE FROM kernel.resource_work w WHERE w.org_id = @org_id AND w.id = @id),
+    reports AS (DELETE FROM kernel.resource_reports r WHERE r.org_id = @org_id AND r.resource_id = @id)
+DELETE FROM kernel.resource_days d WHERE d.org_id = @org_id AND d.resource_id = @id;

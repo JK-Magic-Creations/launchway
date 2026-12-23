@@ -19,8 +19,17 @@ import (
 // projectCalls is every query of the Projects part's generated package.
 func projectCalls() call.Table[projectsdb.Queries] {
 	return call.Table[projectsdb.Queries]{
-		Names: []string{"AnyChildOf", "AnyProjectChangedSince", "AnyResourceIn", "ArchivedIn", "CountAliases", "CountProjects", "DeleteAlias", "DeleteAliasesIn", "DeleteProject", "DeleteResource", "DeleteSweep", "DropOldestAliases", "ExistingProjects", "FindAliases", "GetProject", "GetProjectByPath", "GetResource", "GetSettings", "InsertAlias", "InsertDefaultProject", "InsertProject", "InsertResource", "ListChildProjects", "ListHookMarks", "ListProjectRange", "ListProjectResources", "ListProjectsAfterID", "ListProjectsAmong", "ListProjectsFiltered", "ListProjectsSinceAfterID", "ListResources", "ListTopProjects", "ListWaitingSweeps", "LockAncestors", "LockProject", "LockResource", "LockSweep", "MoveDescendants", "MoveResource", "ReopenHookMark", "SaveSweep", "SetProjectState", "SetResourceVisibility", "SubtreeIDs", "SubtreeSize", "UpdateProjectPlace", "UpsertHookMark", "UpsertSettings"},
+		Names: []string{"AddDay", "AnyChildOf", "AnyProjectChangedSince", "AnyResourceIn", "ArchivedIn", "CarryResource", "CountAliases", "CountProjects", "DeleteAlias", "DeleteAliasesIn", "DeleteDays", "DeleteProject", "DeleteReports", "DeleteReportsOfRuns", "DeleteResource", "DeleteSweep", "DropOldestAliases", "ExistingProjects", "FindAliases", "ForgetWork", "GetFollows", "GetProject", "GetProjectByPath", "GetResource", "GetSettings", "GetWork", "InsertAlias", "InsertDefaultProject", "InsertProject", "InsertReport", "InsertResource", "LeaderProject", "ListChildProjects", "ListHookMarks", "ListProjectRange", "ListProjectResources", "ListProjectsAfterID", "ListProjectsAmong", "ListProjectsFiltered", "ListProjectsSinceAfterID", "ListResources", "ListTopProjects", "ListVisibleResources", "ListWaitingSweeps", "LockAncestors", "LockFollowers", "LockProject", "LockResource", "LockSweep", "LockWork", "MoveDescendants", "MoveResource", "PlacedResources", "ReopenHookMark", "ReportsOf", "ResourcesAfter", "SaveSweep", "SetFollows", "SetProjectState", "SetResourceVisibility", "SubtreeIDs", "SubtreeSize", "TryLockWork", "Unfollow", "UpdateProjectPlace", "UpsertHookMark", "UpsertSettings", "UpsertWork", "WorkRows"},
 		Calls: []call.Call[projectsdb.Queries]{
+			{Name: "AddDay", Run: runAddDay},
+			{Name: "DeleteDays", Run: runDeleteDays},
+			{Name: "DeleteReports", Run: runDeleteReports},
+			{Name: "DeleteReportsOfRuns", Run: runDeleteReportsOfRuns},
+			{Name: "GetWork", Run: runGetWork},
+			{Name: "InsertReport", Run: runInsertReport},
+			{Name: "LockWork", Run: runLockWork}, {Name: "ReportsOf", Run: runReportsOf},
+			{Name: "TryLockWork", Run: runTryLockWork}, {Name: "UpsertWork", Run: runUpsertWork},
+			{Name: "WorkRows", Run: runWorkRows},
 			{Name: "AnyChildOf", Run: runAnyChildOf},
 			{Name: "AnyProjectChangedSince", Run: runAnyProjectChangedSince},
 			{Name: "AnyResourceIn", Run: runAnyResourceIn},
@@ -33,10 +42,17 @@ func projectCalls() call.Table[projectsdb.Queries] {
 			{Name: "DeleteResource", Run: runDeleteResource},
 			{Name: "DropOldestAliases", Run: runDropOldestAliases},
 			{Name: "ExistingProjects", Run: runExistingProjects},
-			{Name: "FindAliases", Run: runFindAliases},
-			{Name: "GetProject", Run: runGetProject},
-			{Name: "GetProjectByPath", Run: runGetProjectByPath},
+			{Name: "FindAliases", Run: runFindAliases}, {Name: "ForgetWork", Run: runForgetWork},
+			{Name: "GetProject", Run: runGetProject}, {Name: "GetProjectByPath", Run: runGetProjectByPath},
+			{Name: "GetFollows", Run: runGetFollows},
 			{Name: "GetResource", Run: runGetResource},
+			{Name: "LeaderProject", Run: runLeaderProject},
+			{Name: "LockFollowers", Run: runLockFollowers},
+			{Name: "SetFollows", Run: runSetFollows},
+			{Name: "Unfollow", Run: runUnfollow},
+			{Name: "PlacedResources", Run: runPlacedResources},
+			{Name: "CarryResource", Run: runCarryResource},
+			{Name: "ResourcesAfter", Run: runResourcesAfter},
 			{Name: "GetSettings", Run: runGetSettings},
 			{Name: "InsertAlias", Run: runInsertAlias},
 			{Name: "InsertDefaultProject", Run: runInsertDefaultProject},
@@ -51,6 +67,7 @@ func projectCalls() call.Table[projectsdb.Queries] {
 			{Name: "ListProjectsAmong", Run: runListProjectsAmong},
 			{Name: "ListProjectsFiltered", Run: runListProjectsFiltered},
 			{Name: "ListResources", Run: runListResources},
+			{Name: "ListVisibleResources", Run: runListVisibleResources},
 			{Name: "ListTopProjects", Run: runListTopProjects},
 			{Name: "LockAncestors", Run: runLockAncestors},
 			{Name: "LockProject", Run: runLockProject},
@@ -864,7 +881,6 @@ func makeprojectsdbListProjectResourcesParams(v call.Values) projectsdb.ListProj
 	out.ProjectID = v.ID()
 	out.AfterKind = v.Text()
 	out.AfterID = v.ID()
-	out.WithPrivate = true
 	out.RowLimit = int32(100)
 	return out
 }
@@ -916,7 +932,6 @@ func makeprojectsdbListResourcesParams(v call.Values) projectsdb.ListResourcesPa
 	out.ProjectID = v.ID()
 	out.KindName = v.Text()
 	out.After = v.ID()
-	out.WithPrivate = true
 	out.RowLimit = int32(100)
 	return out
 }
@@ -1188,5 +1203,273 @@ func runListWaitingSweeps(ctx context.Context, qr *projectsdb.Queries, _ call.Va
 func runDeleteSweep(ctx context.Context, qr *projectsdb.Queries, _ call.Values, _ call.TuneFunc) call.Outcome {
 	var out call.Outcome
 	out.Err = qr.DeleteSweep(ctx, "wall")
+	return out
+}
+
+func runListVisibleResources(ctx context.Context, qr *projectsdb.Queries, v call.Values, tune call.TuneFunc) call.Outcome {
+	var out call.Outcome
+	a1 := projectsdb.ListVisibleResourcesParams(makeprojectsdbListResourcesParams(v))
+	call.Tune(tune, "ListVisibleResources", &a1)
+	collectprojectsdbListResourcesParams(&out.Given, projectsdb.ListResourcesParams(a1))
+	r0, err := qr.ListVisibleResources(ctx, a1)
+	out.Err = err
+	call.Each(&out.Returned, r0, func(dst *[]string, r projectsdb.ListVisibleResourcesRow) {
+		collectprojectsdbListResourcesRow(dst, projectsdb.ListResourcesRow(r))
+	})
+	return out
+}
+
+func runGetFollows(ctx context.Context, qr *projectsdb.Queries, v call.Values, tune call.TuneFunc) call.Outcome {
+	var out call.Outcome
+	a1 := projectsdb.GetFollowsParams{OrgID: v.OrgID(), ID: v.ID()}
+	call.Tune(tune, "GetFollows", &a1)
+	call.ID(&out.Given, a1.OrgID)
+	call.ID(&out.Given, a1.ID)
+	r0, err := qr.GetFollows(ctx, a1)
+	out.Err = err
+	call.IDPtr(&out.Returned, r0.FollowsID)
+	return out
+}
+
+func runLeaderProject(ctx context.Context, qr *projectsdb.Queries, v call.Values, tune call.TuneFunc) call.Outcome {
+	var out call.Outcome
+	a1 := projectsdb.LeaderProjectParams{OrgID: v.OrgID(), ID: v.ID()}
+	call.Tune(tune, "LeaderProject", &a1)
+	call.ID(&out.Given, a1.OrgID)
+	call.ID(&out.Given, a1.ID)
+	r0, err := qr.LeaderProject(ctx, a1)
+	out.Err = err
+	call.ID(&out.Returned, r0)
+	return out
+}
+
+func runLockFollowers(ctx context.Context, qr *projectsdb.Queries, v call.Values, tune call.TuneFunc) call.Outcome {
+	var out call.Outcome
+	leader := v.ID()
+	a1 := projectsdb.LockFollowersParams{OrgID: v.OrgID(), FollowsID: &leader, RowLimit: 100}
+	call.Tune(tune, "LockFollowers", &a1)
+	call.ID(&out.Given, a1.OrgID)
+	call.IDPtr(&out.Given, a1.FollowsID)
+	r0, err := qr.LockFollowers(ctx, a1)
+	out.Err = err
+	for _, row := range r0 {
+		call.ID(&out.Returned, row.ID)
+		call.ID(&out.Returned, row.ProjectID)
+	}
+	return out
+}
+
+func runSetFollows(ctx context.Context, qr *projectsdb.Queries, v call.Values, tune call.TuneFunc) call.Outcome {
+	var out call.Outcome
+	leader := v.ID()
+	a1 := projectsdb.SetFollowsParams{OrgID: v.OrgID(), ID: v.ID(), FollowsID: &leader, IsFollowing: true}
+	call.Tune(tune, "SetFollows", &a1)
+	call.ID(&out.Given, a1.OrgID)
+	call.ID(&out.Given, a1.ID)
+	call.IDPtr(&out.Given, a1.FollowsID)
+	out.Err = qr.SetFollows(ctx, a1)
+	return out
+}
+
+func runUnfollow(ctx context.Context, qr *projectsdb.Queries, v call.Values, tune call.TuneFunc) call.Outcome {
+	var out call.Outcome
+	leader := v.ID()
+	a1 := projectsdb.UnfollowParams{OrgID: v.OrgID(), FollowsID: &leader}
+	call.Tune(tune, "Unfollow", &a1)
+	call.ID(&out.Given, a1.OrgID)
+	call.IDPtr(&out.Given, a1.FollowsID)
+	out.Err = qr.Unfollow(ctx, a1)
+	return out
+}
+
+func runPlacedResources(ctx context.Context, qr *projectsdb.Queries, v call.Values, tune call.TuneFunc) call.Outcome {
+	var out call.Outcome
+	a1 := projectsdb.PlacedResourcesParams{OrgID: v.OrgID(), Ids: []uuid.UUID{v.ID()}}
+	call.Tune(tune, "PlacedResources", &a1)
+	call.ID(&out.Given, a1.OrgID)
+	call.IDs(&out.Given, a1.Ids)
+	r0, err := qr.PlacedResources(ctx, a1)
+	out.Err = err
+	for _, row := range r0 {
+		call.ID(&out.Returned, row.ID)
+	}
+	return out
+}
+
+func runResourcesAfter(ctx context.Context, qr *projectsdb.Queries, v call.Values, tune call.TuneFunc) call.Outcome {
+	var out call.Outcome
+	a1 := projectsdb.ResourcesAfterParams{OrgID: v.OrgID(), RowLimit: 100}
+	call.Tune(tune, "ResourcesAfter", &a1)
+	call.ID(&out.Given, a1.OrgID)
+	r0, err := qr.ResourcesAfter(ctx, a1)
+	out.Err = err
+	for _, row := range r0 {
+		call.ID(&out.Returned, row.ID)
+	}
+	return out
+}
+
+func runCarryResource(ctx context.Context, qr *projectsdb.Queries, v call.Values, tune call.TuneFunc) call.Outcome {
+	var out call.Outcome
+	a1 := projectsdb.CarryResourceParams{OrgID: v.OrgID(), ID: v.ID(), KindName: "git.repository", Visibility: "private"}
+	call.Tune(tune, "CarryResource", &a1)
+	call.ID(&out.Given, a1.OrgID)
+	call.ID(&out.Given, a1.ID)
+	out.Err = qr.CarryResource(ctx, a1)
+	return out
+}
+
+func runAddDay(ctx context.Context, qr *projectsdb.Queries, v call.Values, tune call.TuneFunc) call.Outcome {
+	var out call.Outcome
+	a1 := projectsdb.AddDayParams{OrgID: v.OrgID(), ID: v.ID(), ResourceID: v.ID(), Day: 1, Runs: 1}
+	call.Tune(tune, "AddDay", &a1)
+	call.ID(&out.Given, a1.OrgID)
+	call.ID(&out.Given, a1.ResourceID)
+	out.Err = qr.AddDay(ctx, a1)
+	return out
+}
+
+func runDeleteDays(ctx context.Context, qr *projectsdb.Queries, v call.Values, tune call.TuneFunc) call.Outcome {
+	var out call.Outcome
+	a1 := projectsdb.DeleteDaysParams{OrgID: v.OrgID(), ResourceID: v.ID(), FromDay: 1, IsFrom: true}
+	call.Tune(tune, "DeleteDays", &a1)
+	call.ID(&out.Given, a1.OrgID)
+	call.ID(&out.Given, a1.ResourceID)
+	out.Err = qr.DeleteDays(ctx, a1)
+	return out
+}
+
+func runDeleteReports(ctx context.Context, qr *projectsdb.Queries, v call.Values, tune call.TuneFunc) call.Outcome {
+	var out call.Outcome
+	a1 := projectsdb.DeleteReportsParams{OrgID: v.OrgID(), Ids: []uuid.UUID{v.ID()}}
+	call.Tune(tune, "DeleteReports", &a1)
+	call.ID(&out.Given, a1.OrgID)
+	for _, id := range a1.Ids {
+		call.ID(&out.Given, id)
+	}
+	out.Err = qr.DeleteReports(ctx, a1)
+	return out
+}
+
+func runDeleteReportsOfRuns(ctx context.Context, qr *projectsdb.Queries, v call.Values, tune call.TuneFunc) call.Outcome {
+	var out call.Outcome
+	a1 := projectsdb.DeleteReportsOfRunsParams{OrgID: v.OrgID(), ResourceID: v.ID(), EndedIds: []uuid.UUID{v.ID()}, GoingIds: []uuid.UUID{v.ID()}}
+	call.Tune(tune, "DeleteReportsOfRuns", &a1)
+	call.ID(&out.Given, a1.OrgID)
+	call.ID(&out.Given, a1.ResourceID)
+	out.Err = qr.DeleteReportsOfRuns(ctx, a1)
+	return out
+}
+
+func runInsertReport(ctx context.Context, qr *projectsdb.Queries, v call.Values, tune call.TuneFunc) call.Outcome {
+	var out call.Outcome
+	a1 := projectsdb.InsertReportParams{OrgID: v.OrgID(), ID: v.ID(), ResourceID: v.ID(), RunID: v.ID(), RunNumber: 1, Status: "succeeded", At: callTime()}
+	call.Tune(tune, "InsertReport", &a1)
+	call.ID(&out.Given, a1.OrgID)
+	call.ID(&out.Given, a1.ResourceID)
+	out.Err = qr.InsertReport(ctx, a1)
+	return out
+}
+
+func runUpsertWork(ctx context.Context, qr *projectsdb.Queries, v call.Values, tune call.TuneFunc) call.Outcome {
+	var out call.Outcome
+	a1 := projectsdb.UpsertWorkParams{OrgID: v.OrgID(), ID: v.ID(), LastRunID: v.ID(), LastRunNumber: 1, LastRunStatus: "succeeded", LastRunAt: callTime()}
+	call.Tune(tune, "UpsertWork", &a1)
+	call.ID(&out.Given, a1.OrgID)
+	call.ID(&out.Given, a1.ID)
+	out.Err = qr.UpsertWork(ctx, a1)
+	return out
+}
+
+// forOne runs a statement that names the Organization and one id: given says which they are after any tuning.
+func forOne[P any](tune call.TuneFunc, name string, a1 P, given func(P) (uuid.UUID, uuid.UUID), do func(P) ([]uuid.UUID, error)) call.Outcome {
+	var out call.Outcome
+	call.Tune(tune, name, &a1)
+	org, id := given(a1)
+	call.ID(&out.Given, org)
+	call.ID(&out.Given, id)
+	returned, err := do(a1)
+	out.Err = err
+	for _, r := range returned {
+		call.ID(&out.Returned, r)
+	}
+	return out
+}
+
+func runForgetWork(ctx context.Context, qr *projectsdb.Queries, v call.Values, tune call.TuneFunc) call.Outcome {
+	return forOne(tune, "ForgetWork", projectsdb.ForgetWorkParams{OrgID: v.OrgID(), ID: v.ID()},
+		func(a projectsdb.ForgetWorkParams) (uuid.UUID, uuid.UUID) { return a.OrgID, a.ID },
+		func(a projectsdb.ForgetWorkParams) ([]uuid.UUID, error) { return nil, qr.ForgetWork(ctx, a) })
+}
+
+func runLockWork(ctx context.Context, qr *projectsdb.Queries, v call.Values, tune call.TuneFunc) call.Outcome {
+	return forOne(tune, "LockWork", projectsdb.LockWorkParams{OrgID: v.OrgID(), ID: v.ID()},
+		func(a projectsdb.LockWorkParams) (uuid.UUID, uuid.UUID) { return a.OrgID, a.ID },
+		func(a projectsdb.LockWorkParams) ([]uuid.UUID, error) {
+			id, err := qr.LockWork(ctx, a)
+			return []uuid.UUID{id}, err
+		})
+}
+
+func runTryLockWork(ctx context.Context, qr *projectsdb.Queries, v call.Values, tune call.TuneFunc) call.Outcome {
+	var out call.Outcome
+	a1 := projectsdb.TryLockWorkParams{OrgID: v.OrgID(), ID: v.ID()}
+	call.Tune(tune, "TryLockWork", &a1)
+	call.ID(&out.Given, a1.OrgID)
+	call.ID(&out.Given, a1.ID)
+	r0, err := qr.TryLockWork(ctx, a1)
+	out.Err = err
+	for _, id := range r0 {
+		call.ID(&out.Returned, id)
+	}
+	return out
+}
+
+func runGetWork(ctx context.Context, qr *projectsdb.Queries, v call.Values, tune call.TuneFunc) call.Outcome {
+	var out call.Outcome
+	a1 := projectsdb.GetWorkParams{OrgID: v.OrgID(), Ids: []uuid.UUID{v.ID()}}
+	call.Tune(tune, "GetWork", &a1)
+	call.ID(&out.Given, a1.OrgID)
+	for _, id := range a1.Ids {
+		call.ID(&out.Given, id)
+	}
+	r0, err := qr.GetWork(ctx, a1)
+	out.Err = err
+	call.Each(&out.Returned, r0, func(dst *[]string, r projectsdb.GetWorkRow) {
+		call.ID(dst, r.ID)
+		call.ID(dst, r.LastRunID)
+	})
+	return out
+}
+
+func runReportsOf(ctx context.Context, qr *projectsdb.Queries, v call.Values, tune call.TuneFunc) call.Outcome {
+	var out call.Outcome
+	a1 := projectsdb.ReportsOfParams{OrgID: v.OrgID(), ResourceID: v.ID(), RowLimit: 100}
+	call.Tune(tune, "ReportsOf", &a1)
+	call.ID(&out.Given, a1.OrgID)
+	call.ID(&out.Given, a1.ResourceID)
+	r0, err := qr.ReportsOf(ctx, a1)
+	out.Err = err
+	call.Each(&out.Returned, r0, func(dst *[]string, r projectsdb.ReportsOfRow) {
+		call.ID(dst, r.ID)
+		call.ID(dst, r.RunID)
+	})
+	return out
+}
+
+func runWorkRows(ctx context.Context, qr *projectsdb.Queries, v call.Values, tune call.TuneFunc) call.Outcome {
+	var out call.Outcome
+	a1 := projectsdb.WorkRowsParams{OrgID: v.OrgID(), Ids: []uuid.UUID{v.ID()}, RowLimit: 100}
+	call.Tune(tune, "WorkRows", &a1)
+	call.ID(&out.Given, a1.OrgID)
+	for _, id := range a1.Ids {
+		call.ID(&out.Given, id)
+	}
+	r0, err := qr.WorkRows(ctx, a1)
+	out.Err = err
+	call.Each(&out.Returned, r0, func(dst *[]string, r projectsdb.WorkRowsRow) {
+		call.ID(dst, r.ResourceID)
+		call.ID(dst, r.RunID)
+	})
 	return out
 }

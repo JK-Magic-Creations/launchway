@@ -85,6 +85,8 @@ type NewRepository struct {
 	Visibility    Visibility
 	DefaultBranch string
 	GitServer     uuid.UUID
+	// Project is the Project it is made in; none means the default one.
+	Project uuid.UUID
 }
 
 func invalid(err error) error {
@@ -148,8 +150,8 @@ func (h *Hosting) Create(ctx context.Context, u *work.Unit, in NewRepository) (R
 	if err := h.ValidBranch(in.DefaultBranch); err != nil {
 		return Repository{}, invalid(err)
 	}
-	if in.Visibility != Private {
-		return Repository{}, refuse(ErrInvalid, "a repository is made private; its visibility is changed afterward, by its own operation")
+	if err := h.madePrivate(ctx, u, in.Visibility); err != nil {
+		return Repository{}, err
 	}
 	if err := h.roomForOne(ctx, u); err != nil {
 		return Repository{}, err
@@ -176,6 +178,10 @@ func (h *Hosting) Create(ctx context.Context, u *work.Unit, in NewRepository) (R
 	if err = h.wantDisk(ctx, u, server, id, wantPresent, in.DefaultBranch); err != nil {
 		return Repository{}, err
 	}
+	// Before the entries of the creation, so that the last of them is still the repository's.
+	if err = h.placeMade(ctx, u, id, in); err != nil {
+		return Repository{}, err
+	}
 	// The default branch is protected from the start (no deletion, no forced update); an administrator can change or remove the rule. Its
 	// entry comes before the repository's own, so that the last entry of a creation is still the repository's.
 	if err = h.defaultRefRule(ctx, u, q, id, in.DefaultBranch); err != nil {
@@ -187,6 +193,25 @@ func (h *Hosting) Create(ctx context.Context, u *work.Unit, in NewRepository) (R
 		return Repository{}, err
 	}
 	return fromRow(row), nil
+}
+
+// placeMade gives a repository just made its place in a Project and its node of the graph.
+func (h *Hosting) placeMade(ctx context.Context, u *work.Unit, id uuid.UUID, in NewRepository) error {
+	if err := h.place(ctx, u, id, in.Name, in.Project); err != nil {
+		return err
+	}
+	return h.keep(ctx, u, id, in.Visibility, false)
+}
+
+// madePrivate refuses a new repository that is not private.
+func (h *Hosting) madePrivate(ctx context.Context, u *work.Unit, v Visibility) error {
+	if err := h.publicAllowed(ctx, u, v); err != nil {
+		return err
+	}
+	if v != Private {
+		return refuse(ErrInvalid, "a repository is made private; its visibility is changed afterward, by its own operation")
+	}
+	return nil
 }
 
 // takeName lets the repository self (the zero id for a new one) take a name: it refuses a name a live repository holds, and a
@@ -317,6 +342,9 @@ func (h *Hosting) Update(ctx context.Context, u *work.Unit, id uuid.UUID, versio
 		return Repository{}, taken(err, "")
 	}
 	if renamed {
+		if err = h.describe(ctx, u, id, updated.Name); err != nil {
+			return Repository{}, err
+		}
 		alias, aerr := uuid.NewV7()
 		if aerr != nil {
 			return Repository{}, aerr
@@ -342,7 +370,7 @@ func (h *Hosting) Update(ctx context.Context, u *work.Unit, id uuid.UUID, versio
 // SetVisibility sets who may read a live repository of the unit's Organization, made against version, and records the change. It
 // is its own operation, apart from Update, because it is the one change that can show a repository's code to people who were never
 // given it. Setting the value the repository has changes nothing and records nothing.
-func (*Hosting) SetVisibility(ctx context.Context, u *work.Unit, id uuid.UUID, version int64, v Visibility) (Repository, error) {
+func (h *Hosting) SetVisibility(ctx context.Context, u *work.Unit, id uuid.UUID, version int64, v Visibility) (Repository, error) {
 	if err := checkVisibility(v); err != nil {
 		return Repository{}, err
 	}
@@ -354,11 +382,17 @@ func (*Hosting) SetVisibility(ctx context.Context, u *work.Unit, id uuid.UUID, v
 	if string(v) == row.Visibility {
 		return fromRow(row), nil
 	}
+	if err = h.publicAllowed(ctx, u, v); err != nil {
+		return Repository{}, err
+	}
 	updated, err := q.UpdateRepository(ctx, gitdb.UpdateRepositoryParams{
 		OrgID: org, ID: id, Version: version, Name: row.Name, NameKey: row.NameKey, Visibility: string(v),
 		DefaultBranch: row.DefaultBranch, IsArchived: row.IsArchived,
 	})
 	if err != nil {
+		return Repository{}, err
+	}
+	if err = h.keep(ctx, u, id, v, false); err != nil {
 		return Repository{}, err
 	}
 	return fromRow(updated), u.Record(ctx, entry.Entry{Kind: KindVisibilityChanged, Target: target(id),
@@ -423,6 +457,9 @@ func (h *Hosting) Trash(ctx context.Context, u *work.Unit, id uuid.UUID, version
 	if err = u.Record(ctx, entry.Entry{Kind: KindTrashed, Target: target(id), Facts: map[string]any{"name": row.Name}}); err != nil {
 		return Repository{}, err
 	}
+	if err = h.keep(ctx, u, id, Visibility(row.Visibility), true); err != nil {
+		return Repository{}, err
+	}
 	// A repository in the trash is not pushed to, so its mirrors stop with a reason that stays on record, and a restore does not turn
 	// them on again: a person does, once they have looked at them.
 	return fromRow(trashed), h.disableMirrors(ctx, u, id, ReasonTrashed)
@@ -479,6 +516,9 @@ func (h *Hosting) Restore(ctx context.Context, u *work.Unit, id uuid.UUID, versi
 		return Repository{}, err
 	}
 	// A restore never shows a repository to more people than the trash did: it comes back private, and the change is on the trail.
+	if err = h.keep(ctx, u, id, Private, false); err != nil {
+		return Repository{}, err
+	}
 	if row.Visibility != string(Private) {
 		err = u.Record(ctx, entry.Entry{Kind: KindVisibilityChanged, Target: target(id),
 			Facts: map[string]any{"from": row.Visibility, "to": string(Private)}})
@@ -631,6 +671,9 @@ func (h *Hosting) purgeStep(ctx context.Context, u *work.Unit, row gitdb.GitRepo
 		return false, err
 	}
 	if err = h.onDisk(ctx, u, q, row, wantAbsent); err != nil {
+		return false, err
+	}
+	if err = h.unplace(ctx, u, row.ID); err != nil {
 		return false, err
 	}
 	if err = u.Record(ctx, entry.Entry{Kind: KindPurged, Target: target(row.ID), Facts: map[string]any{"name": row.Name, "pulls": erased}}); err != nil {
