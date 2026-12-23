@@ -156,8 +156,8 @@ func TestGitRestoreRedoesAHalfRestoredRepositoryAndNoOther(t *testing.T) {
 // back and before it wrote that down leaves the disk so.
 func forgetRestored(t *testing.T, root string, e role.BundleEntry) {
 	t.Helper()
-	at := filepath.Join(root, ".restore-progress")
-	text, err := os.ReadFile(at)
+	dir := openRoot(t, root)
+	text, err := dir.ReadFile(".restore-progress")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -167,14 +167,29 @@ func forgetRestored(t *testing.T, root string, e role.BundleEntry) {
 			kept = append(kept, line)
 		}
 	}
-	if err = os.WriteFile(at, []byte(strings.Join(kept, "\n")), 0o600); err != nil {
+	if err = dir.WriteFile(".restore-progress", []byte(strings.Join(kept, "\n")), 0o600); err != nil {
 		t.Fatal(err)
 	}
 }
 
+// openRoot is a directory the test writes in, closed when the test ends.
+func openRoot(t *testing.T, path string) *os.Root {
+	t.Helper()
+	root, err := os.OpenRoot(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		if err := root.Close(); err != nil {
+			t.Error(err)
+		}
+	})
+	return root
+}
+
 func damage(t *testing.T, dir string, e role.BundleEntry) {
 	t.Helper()
-	if err := os.WriteFile(filepath.Join(dir, role.BundlesDir, e.File), []byte("not a bundle"), 0o600); err != nil {
+	if err := openRoot(t, dir).WriteFile(filepath.Join(role.BundlesDir, e.File), []byte("not a bundle"), 0o600); err != nil {
 		t.Fatal(err)
 	}
 }
