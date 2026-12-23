@@ -17,10 +17,13 @@ import (
 // stationCalls is every query of github.com/jk-magic-creations/launchway-kernel/kernel/access/internal/stationdb.
 func stationCalls() call.Table[stationdb.Queries] {
 	return call.Table[stationdb.Queries]{
-		Names: []string{"GetPool", "GetStation", "HoldStation", "InsertJoinCode", "InsertPool", "InsertStation", "ListPools", "ListPoolsMadeBy", "ListStations", "ListStationsMadeBy", "LockStation", "PurgeClaimAssertions", "ReadJoinCode", "RevokeStation", "RotateStationKey", "StationsWithoutMaker", "TakeClaimAssertion", "UseJoinCode", "VoidJoinCode", "VoidJoinCodesMadeBy"},
+		Names: []string{"GetPool", "GetPoolByName", "GetStation", "HoldStation", "InsertJoinCode", "InsertPool", "InsertStation", "ListPools", "ListPoolsMadeBy", "ListStations", "ListStationsMadeBy", "LockStation", "PoolPresence", "PurgeClaimAssertions", "ReadJoinCode", "RevokeStation", "RotateStationKey", "SetPoolServes", "StationsWithoutMaker", "TakeClaimAssertion", "UseJoinCode", "VoidJoinCode", "VoidJoinCodesMadeBy"},
 		Calls: append(poolMakerCalls(), []call.Call[stationdb.Queries]{
 			{Name: "GetPool", Run: runGetPool},
+			{Name: "GetPoolByName", Run: runGetPoolByName},
 			{Name: "GetStation", Run: runGetStation},
+			{Name: "PoolPresence", Run: runPoolPresence},
+			{Name: "SetPoolServes", Run: runSetPoolServes},
 			{Name: "HoldStation", Run: runHoldStation},
 			{Name: "InsertJoinCode", Run: runInsertJoinCode},
 			{Name: "InsertPool", Run: runInsertPool},
@@ -47,6 +50,44 @@ func runGetPool(ctx context.Context, qr *stationdb.Queries, v call.Values, tune 
 	r0, err := qr.GetPool(ctx, a1)
 	out.Err = err
 	collectstationdbGetPoolRow(&out.Returned, r0)
+	return out
+}
+
+func runGetPoolByName(ctx context.Context, qr *stationdb.Queries, v call.Values, tune call.TuneFunc) call.Outcome {
+	var out call.Outcome
+	a1 := stationdb.GetPoolByNameParams{OrgID: v.OrgID(), Name: "probe"}
+	call.Tune(tune, "GetPoolByName", &a1)
+	call.ID(&out.Given, a1.OrgID)
+	r0, err := qr.GetPoolByName(ctx, a1)
+	out.Err = err
+	call.ID(&out.Returned, r0.ID)
+	call.Text(&out.Returned, r0.Name)
+	return out
+}
+
+func runPoolPresence(ctx context.Context, qr *stationdb.Queries, v call.Values, tune call.TuneFunc) call.Outcome {
+	var out call.Outcome
+	a1 := stationdb.PoolPresenceParams{OrgID: v.OrgID(), PoolID: v.ID(), RowLimit: 100}
+	call.Tune(tune, "PoolPresence", &a1)
+	call.ID(&out.Given, a1.OrgID)
+	call.ID(&out.Given, a1.PoolID)
+	r0, err := qr.PoolPresence(ctx, a1)
+	out.Err = err
+	for _, labels := range r0 {
+		call.Texts(&out.Returned, labels)
+	}
+	return out
+}
+
+func runSetPoolServes(ctx context.Context, qr *stationdb.Queries, v call.Values, tune call.TuneFunc) call.Outcome {
+	var out call.Outcome
+	a1 := stationdb.SetPoolServesParams{OrgID: v.OrgID(), ID: v.ID(), Serves: []uuid.UUID{}, ServesSources: []string{}, ServesEvents: []string{}}
+	call.Tune(tune, "SetPoolServes", &a1)
+	call.ID(&out.Given, a1.OrgID)
+	call.ID(&out.Given, a1.ID)
+	r0, err := qr.SetPoolServes(ctx, a1)
+	out.Err = err
+	out.Number, out.HasNumber = r0, true
 	return out
 }
 

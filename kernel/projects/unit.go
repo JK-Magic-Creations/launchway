@@ -149,8 +149,8 @@ func (p *Units) RecountStartIn(ctx context.Context, u *work.Unit, id uuid.UUID) 
 	return p.s.RecountStart(ctx, k.Tx, k.Scope, id)
 }
 
-// RecountIn writes the sums of a resource of the module anew from its runs (see Service.Recount).
-func (p *Units) RecountIn(ctx context.Context, u *work.Unit, id uuid.UUID, runs []Report) error {
+// RecountIn writes the sums of a resource of the module anew from what it counted of its runs (see Service.Recount).
+func (p *Units) RecountIn(ctx context.Context, u *work.Unit, id uuid.UUID, c Counted) error {
 	if err := writable(u); err != nil {
 		return err
 	}
@@ -158,7 +158,7 @@ func (p *Units) RecountIn(ctx context.Context, u *work.Unit, id uuid.UUID, runs 
 	if err != nil {
 		return err
 	}
-	return p.s.Recount(ctx, k.Tx, k.Scope, id, runs)
+	return p.s.Recount(ctx, k.Tx, k.Scope, id, c)
 }
 
 // MoveIn moves a resource of the module to another Project, in the unit's transaction (see Service.MoveResource).

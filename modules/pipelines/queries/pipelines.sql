@@ -1,9 +1,9 @@
 -- name: CreatePipeline :one
 -- A new live pipeline. A name another live pipeline holds is refused by the unique index.
 INSERT INTO pipelines.pipelines (org_id, id, name, name_key, repository_url, credential_store, credential_key, credential_field,
-    default_branch, definition_path, settings, pool_id, repository_id, secret_refs, created_at, updated_at)
+    default_branch, definition_path, settings, pool_id, repository_id, linked_push_order, secret_refs, created_at, updated_at)
 VALUES (@org_id, @id, @name, @name_key, @repository_url, sqlc.narg('credential_store'), sqlc.narg('credential_key'),
-    sqlc.narg('credential_field'), @default_branch, @definition_path, @settings::jsonb, sqlc.narg('pool_id'), sqlc.narg('repository_id'), sqlc.narg('secret_refs')::text[], now(), now())
+    sqlc.narg('credential_field'), @default_branch, @definition_path, @settings::jsonb, sqlc.narg('pool_id'), sqlc.narg('repository_id'), @linked_push_order::bigint, sqlc.narg('secret_refs')::text[], now(), now())
 RETURNING *;
 
 -- name: ClearAccessOfRepository :many
@@ -15,7 +15,7 @@ RETURNING id;
 
 -- name: UnlinkRepository :many
 -- Takes the link to a hosted repository off every pipeline of the Organization that has it, trashed ones too, and answers which.
-UPDATE pipelines.pipelines SET repository_id = NULL, version = version + 1, updated_at = now()
+UPDATE pipelines.pipelines SET repository_id = NULL, linked_push_order = NULL, version = version + 1, updated_at = now()
 WHERE org_id = @org_id AND repository_id = @repository_id
 RETURNING id;
 
@@ -32,12 +32,21 @@ SELECT * FROM pipelines.pipelines WHERE org_id = @org_id AND id = @id AND state 
 -- The pipeline of an id that is being purged, locked: a job that removes it and another one delivered again run one after the other.
 SELECT * FROM pipelines.pipelines WHERE org_id = @org_id AND id = @id AND state = 'trashed' AND purging_at IS NOT NULL FOR UPDATE;
 
+-- name: TimeOfChange :one
+-- The time of the transaction by the clock of the database, which the times of Flights are of too.
+SELECT now()::timestamptz AS changed_at FROM pipelines.pipelines WHERE org_id = @org_id AND id = @id;
+
 -- name: UpdatePipeline :one
--- The new values of a live pipeline, at the version that was read; no row when the version moved.
+-- The new values of a live pipeline, at the version that was read; no row when the version moved. What the pipeline reads is allowed from now on
+-- when it reads from elsewhere.
 UPDATE pipelines.pipelines
 SET repository_url = @repository_url, credential_store = sqlc.narg('credential_store'), credential_key = sqlc.narg('credential_key'),
     credential_field = sqlc.narg('credential_field'), default_branch = @default_branch, definition_path = @definition_path,
-    settings = @settings::jsonb, pool_id = sqlc.narg('pool_id'), repository_id = sqlc.narg('repository_id'), secret_refs = sqlc.narg('secret_refs')::text[], is_archived = @is_archived, version = version + 1, updated_at = now()
+    settings = @settings::jsonb, pool_id = sqlc.narg('pool_id'), repository_id = sqlc.narg('repository_id'), linked_push_order = @linked_push_order::bigint, secret_refs = sqlc.narg('secret_refs')::text[],
+    secret_refs_since = sqlc.narg('secret_refs_since')::jsonb,
+    source_set_at = CASE WHEN repository_url = @repository_url AND definition_path = @definition_path AND repository_id IS NOT DISTINCT FROM sqlc.narg('repository_id')
+        THEN source_set_at ELSE now() END,
+    is_archived = @is_archived, version = version + 1, updated_at = now()
 WHERE org_id = @org_id AND id = @id AND state = 'live' AND version = @version
 RETURNING *;
 
@@ -143,6 +152,19 @@ DELETE FROM pipelines.secret_grants WHERE (org_id, id) IN (SELECT g.org_id, g.id
 -- Where the live pipeline of an id reads from, held as it is until the grant to it stands: a pipeline in the trash keeps its grants, which
 -- are listed, but is not granted to.
 SELECT repository_url, definition_path FROM pipelines.pipelines WHERE org_id = @org_id AND id = @id AND state = 'live' FOR SHARE;
+
+-- name: ListNamedClonePipelines :many
+-- The live pipelines of an Organization that name what their repository is cloned with, by id after the one given.
+SELECT id, created_at FROM pipelines.pipelines
+WHERE org_id = @org_id AND id > @after AND state = 'live' AND credential_store IS NOT NULL
+ORDER BY id LIMIT @page_size;
+
+-- name: ListGuardedRefPipelines :many
+-- The pipelines of an Organization that are linked to a repository and whose secrets may be used on more refs than its default branch, by id
+-- after the one given. An archived one and one in the trash count, because each can be brought back as it was.
+SELECT id, repository_id, secret_refs FROM pipelines.pipelines
+WHERE org_id = @org_id AND id > @after AND repository_id IS NOT NULL AND cardinality(secret_refs) > 0
+ORDER BY id LIMIT @page_size;
 
 -- name: PipelinesOfRepository :many
 -- Every pipeline linked to a repository. An archived one and one in the trash are among them, because each can be brought back as it was.

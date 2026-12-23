@@ -13,7 +13,13 @@ type Server = {
   readonly problem?: string;
   readonly name?: string;
   readonly starts?: readonly string[];
-  readonly steps?: readonly { name: string; needs: readonly string[]; description: string; conditional: boolean }[];
+  readonly steps?: readonly {
+    name: string;
+    needs: readonly string[];
+    description: string;
+    conditional: boolean;
+    after: string;
+  }[];
 };
 type Case = {
   readonly name: string;
@@ -66,6 +72,7 @@ describe("the table of the server's own reading", () => {
     const names = table.map((c) => c.name);
     for (const must of [
       "valid/diamond",
+      "valid/after",
       "invalid/needs",
       "invalid/anchors",
       "m1 flow mapping on the line after its key",

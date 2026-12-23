@@ -2,6 +2,7 @@ package api
 
 import (
 	"context"
+	"errors"
 	"log/slog"
 	"net/http"
 	"slices"
@@ -174,6 +175,15 @@ type UnitAuthorizer interface {
 	// AuthorizeIn decides as Authorize does, inside u, a unit of the request's Organization. A unit that is none or has ended is an error.
 	AuthorizeIn(ctx context.Context, u *work.Unit, req AuthzRequest) error
 }
+
+// MemberAuthorizer is an Authorizer that also says what a member holds who is not the caller: whether the one who approved a change may
+// still approve, for instance. It is asked inside a unit of the member's Organization and answered in its transaction. It decides nothing about
+// a request, and no request is let through by it alone.
+type MemberAuthorizer interface {
+	MemberHolds(ctx context.Context, u *work.Unit, member uuid.UUID, permission string) (bool, error)
+}
+
+var errNoMemberAuthorizer = errors.New("api: the authorizer does not say what a member holds")
 
 // CallerHolder is an Authorizer that decides once more in the transaction of a change. The door asks it first in the transaction of every
 // operation inside an Organization that changes something, before the handler and before a stored answer is given again: it reads what
@@ -364,6 +374,14 @@ func (a agentRule) AuthorizeIn(ctx context.Context, u *work.Unit, req AuthzReque
 		return err
 	}
 	return refuseDriven(req)
+}
+
+// MemberHolds is the next Authorizer's. It is a question about a member and not one of the caller, so the rule for agents does not touch it.
+func (a agentRule) MemberHolds(ctx context.Context, u *work.Unit, member uuid.UUID, permission string) (bool, error) {
+	if m, ok := a.next.(MemberAuthorizer); ok {
+		return m.MemberHolds(ctx, u, member, permission)
+	}
+	return false, errNoMemberAuthorizer
 }
 
 // refuseDriven refuses a caller driven by an agent what an agent may not do.

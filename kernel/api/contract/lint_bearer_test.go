@@ -140,6 +140,7 @@ var (
 	harmless = map[string]string{
 		"AuditActor":           "an id of how an actor came in, not a way in",
 		"FlightStep":           "the exit code of a step",
+		"GitMergeBlocker":      "one of a closed list of reasons why a pull request cannot be merged",
 		"InvitationText":       "what a person types to accept an invitation: a request, not an answer",
 		"MemberInvitationList": "the invitations without their links",
 		"Problem":              "the code of an error",

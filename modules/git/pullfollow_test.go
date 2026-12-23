@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -221,6 +222,13 @@ func TestAPullRequestOpenedFromAFresherReadIsNotMovedBackBySignalsOfEarlierPushe
 	if floor != refEvent(t, earlier[0]).Order {
 		t.Fatalf("the floor is %d, want the number of the last push, %d", floor, refEvent(t, earlier[0]).Order)
 	}
+	w.do(t, func(ctx context.Context, u *work.Unit) error {
+		found, _, err := w.h.LookupRepo(ctx, u, w.repo.ID)
+		if last := found.Attributes[git.AttributeLastPush]; last != strconv.FormatInt(floor, 10) {
+			t.Errorf("the lookup of the repository says %q is the last push, want %d", last, floor)
+		}
+		return err
+	})
 	id := uuid.New()
 	w.do(t, func(ctx context.Context, u *work.Unit) error {
 		if err := w.insertPull(ctx, u, id, 1, "topic", "main"); err != nil {

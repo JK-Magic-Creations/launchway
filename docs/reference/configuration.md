@@ -153,7 +153,7 @@ All fields are on `main`. [Limits](limits.md#expression-language) lists the defa
 
 ## Environment variables
 
-No product code reads the environment. The variables that this project's own checks read are in [Make targets](../development/make-targets.md#variables).
+Neither program takes configuration from the environment, with two exceptions, each in one place: the Station reads the names its ceiling file allows for secret stores (`cmd/station/env.go`), and the server, for `-blob-s3-role`, reads once at its start the variables AWS sets to hand a pod its identity (`kernel/awsauth/awsenv`): `AWS_REGION`, `AWS_DEFAULT_REGION`, `AWS_WEB_IDENTITY_TOKEN_FILE`, `AWS_ROLE_ARN`, `AWS_ROLE_SESSION_NAME`, `AWS_CONTAINER_CREDENTIALS_FULL_URI`, `AWS_CONTAINER_CREDENTIALS_RELATIVE_URI`, `AWS_CONTAINER_AUTHORIZATION_TOKEN_FILE` and `AWS_CONTAINER_AUTHORIZATION_TOKEN`. The variables that this project's own checks read are in [Make targets](../development/make-targets.md#variables).
 
 ## Server flags
 
@@ -168,16 +168,18 @@ The flags belong to `cmd/server` (`cmd/server/serve.go`, `config.go`). The serve
 | `-erase-login` | none, required | The name of the erase login; the pool refuses to open as any other. |
 | `-cursor-key-file` | none, required | A file holding the key that signs cursors, at least 32 bytes. |
 | `-keyring-file` | none, required | A keyring file, readable by its owner only, of the key-encryption keys that wrap the keys of the Organizations and of the directory (the operators' secrets). It is the one key provider built in. |
-| `-key-ref` | none, required | The reference, in the keyring, of the key that wraps new keys. The server wraps and unwraps a key under it at start and in its readiness check. |
+| `-key-ref` | none, required | The reference, in the keyring, of the key that wraps new keys. The server wraps and unwraps a key under it at start and in its readiness check. To change the root key, add the new one and keep the old one in the keyring: the installation's own keys are not yet wrapped again under a new root key, so without the old one the server cannot open them, and it is locked out. |
 | `-public-origin` | none, required | The installation's public origin, `https://host[:port]`, as browsers reach it: every passkey is bound to its host, and a request that changes something must come from it. |
 | `-web-dir` | none, required | The directory of the built web application: `index.html`, an icon and `assets/`. It is read whole at start (at most 10,000 files and 64 MiB); a link, a hidden file or a missing `index.html` refuses the start. |
 | `-web-headers-file` | none, required | `web/security-headers.json`: the headers and caching rules the application is served with. A file that differs from what the server is built to send (a directive dropped or added, a source changed, a header or caching rule changed) refuses the start. |
 | `-blob-dir` | none | A directory that is the blob store. Exactly one of `-blob-dir` and the `-blob-s3` flags is required. |
-| `-blob-s3-endpoint` | none | The address of an S3-compatible object store. With `-blob-s3-bucket` and `-blob-s3-credentials-file`. |
+| `-blob-s3-endpoint` | none | The address of an S3-compatible object store. With `-blob-s3-bucket` and one of `-blob-s3-credentials-file` or `-blob-s3-role`. |
 | `-blob-s3-bucket` | none | The bucket. |
 | `-blob-s3-region` | empty | The signing region. |
 | `-blob-s3-prefix` | empty | A prefix put before every key in the bucket. |
 | `-blob-s3-credentials-file` | none | A file holding `{"access_key_id": ..., "secret_access_key": ..., "session_token": ...}` (the token is optional). |
+| `-blob-s3-instance-profile` | off | With `-blob-s3-role`, take the instance profile of the machine when no pod identity is set. |
+| `-blob-s3-role` | off | Sign with the AWS role the server runs as, and store no access key: in place of `-blob-s3-credentials-file` (chart: `blobs.s3.useRole`). See "AWS roles" below. |
 | `-blob-s3-allow-networks` | empty | Private networks, in CIDR form separated by commas, the object store may be reached in; others are refused. |
 | `-blob-region` | empty | The region of the blob store, for placement policies. |
 | `-proxy-client-header`, `-proxy-relayed-header` | none | Headers the public proxy writes: the address of who connected to it, and a mark on requests made by programs on its own platform (see [Behind a public proxy](#behind-a-public-proxy)). |
@@ -198,6 +200,7 @@ The flags belong to `cmd/server` (`cmd/server/serve.go`, `config.go`). The serve
 | `-probe-listen` | none | The address of the probe port, for the installation's monitoring only (see [Run the server](run-the-server.md)). |
 | `-git-bundle-dir` | empty | With `-git-listen`: the absolute directory every Git repository is written into as a verified bundle, with a manifest, for [backups](../guide/backup-and-restore.md). Empty leaves it off. Nothing is written until the check of the storage has passed. |
 | `-git-bundle-every` | `6h` | The time between two runs of the bundles, at least a minute. A run makes only the bundles of repositories that changed. |
+| `-git-max-repository-mib` | `0` | With `-git-listen`: the size in MiB a repository may reach on disk. A push to one that has reached it, or that would pass it, is refused; a push that only deletes refs is taken. `0` is no limit. Chart `git.maxRepositoryMiB`. |
 | `-git-peer-listen` | empty | With `-git-listen`: the address the server that keeps the repositories answers the cell's other servers on. TLS 1.3 both ways, each side proving the cell's peer key ([cell peers](../architecture/server-roles.md#cell-peers-are-not-role-servers)). Nothing else may reach it: route no traffic to it. |
 | `-git-role-address` | empty | For a server that keeps no repositories: the host and port of that other server's `-git-peer-listen`, through which it reads repositories and commits to them. Empty, those reads answer 503. |
 | `-setting` | none | The cell's value of a setting of a module, `module.name=value`, given once for each setting. A module or a setting the server does not have, a value the declaration does not take, or a setting given twice refuses the start. A change takes a restart; an Organization's own value is the operator's at run time (see [Modules](../architecture/modules/index.md#settings)). |
@@ -216,9 +219,16 @@ Readiness (`/v1/ready`) passes when the application login and the erase login an
 | `server database-script -owner-login O -app-login A -read-login R -erase-login E [-backup-login B]` | Prints `access.sql` and `database.sql` for the database's administrator to run once, before the first migration. With `-backup-login`, prints `backup.sql` too, for the login of [the backup job](../guide/backup-and-restore.md). |
 | `server backup-mac -key-file F -file G` | Prints the HMAC of file G, keyed from the passphrase in file F (readable by its owner only). The backup scripts use it to authenticate the checksums of a set. |
 | `server git-restore -git-root DIR -git-bundle-dir DIR [-git-binary P]` | Makes a Git disk from the bundles and manifest of another one, into a directory that holds no repository, and compares every ref with the manifest. The server must not be running on it. |
+| `server branch-rights-report -database-url-file F [-cell C]` | Prints whom and what [the upgrade to roles that push](../guide/manage-members.md#upgrade-to-roles-that-push) changes, one line each, by id. It reads only, needs the application login's address and nothing else, and runs on the schema of the version before. |
 | `server contract` | Prints the merged contract and exits. |
 | `server setup-code` and `server recovery-code` | Print a one-time code for an operator's passkey and exit; their flags are in [Operator access reference](operator-access.md#host-commands). |
-| `server rotate-peer-key` | Make a new version of the key the servers of a cell prove themselves to one another with, and exit. Takes `-cell`, `-database-url-file`, `-keyring-file`, `-key-ref` and `-public-origin` as the server does. See [Cell peers](../architecture/server-roles.md#cell-peers-are-not-role-servers). |
+| `server rotate-peer-key` | Make a new version of the key the servers of a cell prove themselves to one another with, and exit. Takes `-cell`, `-database-url-file`, `-keyring-file`, `-key-ref` and `-public-origin` as the server does. A key that was rotated before is rotated again only with `-servers-restarted`. See [Cell peers](../architecture/server-roles.md#cell-peers-are-not-role-servers). |
+
+### AWS roles
+
+With `-blob-s3-role` the server asks AWS for short-lived credentials of a role and asks again before they end. It takes a web identity token (`AWS_WEB_IDENTITY_TOKEN_FILE` with `AWS_ROLE_ARN`, which EKS sets for a service account with a role: chart `serviceAccount.annotations`; the token file may be a link only to a file in or below its own directory, as Kubernetes makes them) or else a pod credentials endpoint (`AWS_CONTAINER_CREDENTIALS_FULL_URI`, EKS Pod Identity or ECS; plain HTTP to the pod's own addresses only). With neither it does not start, unless `-blob-s3-instance-profile` says it may take the machine's instance profile, through instance metadata version 2 only. Half a set of variables is refused, so a mistake never ends up with the machine's role. The start log says which identity is used.
+
+A pod reaches instance metadata through its node only when the node allows a response hop limit of 2, and then every other pod on that node that no network policy stops can take the node's role as well. Prefer a role for the pod. A signed URL lives no longer than the credentials that signed it. The role needs the S3 permissions on the bucket that an access key would.
 
 ## Behind a public proxy
 

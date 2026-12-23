@@ -1,5 +1,4 @@
 import type { Run } from "./highlight.ts";
-import "./highlight.css";
 
 /** Runs draws one line's runs: each a text node, colored by its kind. Nothing of a file is ever read as HTML. */
 export function Runs({ runs }: { readonly runs: readonly Run[] }) {

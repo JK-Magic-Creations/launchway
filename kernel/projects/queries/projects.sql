@@ -308,10 +308,10 @@ WHERE org_id = @org_id AND resource_id = @resource_id ORDER BY id LIMIT @row_lim
 DELETE FROM kernel.resource_reports WHERE org_id = @org_id AND id = ANY(@ids::uuid[]);
 
 -- name: DeleteReportsOfRuns :exec
--- The reports that a recount's reading of the runs already says: every report of a run it saw ended, and the start of one it saw
--- going on, whose end may have been reported since.
+-- The reports that a recount's reading of the runs already says: every report of a run it saw ended, the start of one it saw going
+-- on (whose end may have been reported since), and every report made before the time given.
 DELETE FROM kernel.resource_reports WHERE org_id = @org_id AND resource_id = @resource_id
-    AND (run_id = ANY(@ended_ids::uuid[]) OR (status = '' AND run_id = ANY(@going_ids::uuid[])));
+    AND (run_id = ANY(@ended_ids::uuid[]) OR (status = '' AND run_id = ANY(@going_ids::uuid[])) OR reported_at < @before::timestamptz);
 
 -- name: GetWork :many
 SELECT id, last_run_id, last_run_number, last_run_status, last_run_at, decided_number, is_failing, has_tolerated FROM kernel.resource_work
@@ -345,7 +345,8 @@ SELECT 2, d.resource_id, d.id, d.id, 0, '', false, false, false, now(), 0, d.day
 FROM kernel.resource_days d WHERE d.org_id = @org_id AND d.resource_id = ANY(@ids::uuid[]) AND d.day >= @since
 UNION ALL
 (SELECT 3, r.resource_id, r.id, r.run_id, r.run_number, r.status, r.is_on_default, r.is_tolerated, false, r.reported_at, 0, 0, 0, 0
-FROM kernel.resource_reports r WHERE r.org_id = @org_id AND r.resource_id = ANY(@ids::uuid[]) ORDER BY r.id LIMIT @row_limit)
+FROM kernel.resource_reports r WHERE r.org_id = @org_id AND r.resource_id = ANY(@ids::uuid[])
+    AND EXISTS (SELECT 1 FROM kernel.resources p WHERE p.org_id = @org_id AND p.id = r.resource_id) ORDER BY r.id LIMIT @row_limit)
 ORDER BY 1, 3;
 
 -- name: ForgetWork :exec

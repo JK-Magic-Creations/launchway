@@ -1,0 +1,24 @@
+# Steps that run after a failure, or whatever happened before them.
+defaults:
+  image: registry.example/tool:1
+steps:
+  - name: build
+    run: make build
+  - parallel:
+      - name: lint
+        needs: []
+        run: make lint
+      - name: test
+        run: make test
+  - name: tell
+    when: failed
+    run: ./tell "$LAUNCHWAY_FAILED_STEPS"
+  - name: publish
+    run: make publish
+  - name: clean
+    when: { after: always, if: "flight.branch == 'main'" }
+    run: make clean
+  - name: only-build
+    when: failed
+    needs: build
+    run: make explain

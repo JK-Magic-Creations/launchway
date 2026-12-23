@@ -276,7 +276,7 @@ func (q *Queries) DeleteReports(ctx context.Context, arg DeleteReportsParams) er
 
 const deleteReportsOfRuns = `-- name: DeleteReportsOfRuns :exec
 DELETE FROM kernel.resource_reports WHERE org_id = $1 AND resource_id = $2
-    AND (run_id = ANY($3::uuid[]) OR (status = '' AND run_id = ANY($4::uuid[])))
+    AND (run_id = ANY($3::uuid[]) OR (status = '' AND run_id = ANY($4::uuid[])) OR reported_at < $5::timestamptz)
 `
 
 type DeleteReportsOfRunsParams struct {
@@ -284,16 +284,18 @@ type DeleteReportsOfRunsParams struct {
 	ResourceID uuid.UUID
 	EndedIds   []uuid.UUID
 	GoingIds   []uuid.UUID
+	Before     time.Time
 }
 
-// The reports that a recount's reading of the runs already says: every report of a run it saw ended, and the start of one it saw
-// going on, whose end may have been reported since.
+// The reports that a recount's reading of the runs already says: every report of a run it saw ended, the start of one it saw going
+// on (whose end may have been reported since), and every report made before the time given.
 func (q *Queries) DeleteReportsOfRuns(ctx context.Context, arg DeleteReportsOfRunsParams) error {
 	_, err := q.db.Exec(ctx, deleteReportsOfRuns,
 		arg.OrgID,
 		arg.ResourceID,
 		arg.EndedIds,
 		arg.GoingIds,
+		arg.Before,
 	)
 	return err
 }

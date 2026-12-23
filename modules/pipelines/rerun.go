@@ -11,7 +11,6 @@ import (
 
 	"github.com/google/uuid"
 
-	"github.com/jk-magic-creations/launchway-kernel/kernel/access/stations"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/blob"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/module"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/records/entry"
@@ -129,8 +128,39 @@ func (f *Flights) PlanRerun(ctx context.Context, u *work.Unit, id uuid.UUID, sel
 	if err != nil {
 		return RerunPlan{}, err
 	}
+	if err = f.refuseRerunPool(ctx, u, first, pr); err != nil {
+		return RerunPlan{}, err
+	}
 	r, err := f.workOut(ctx, u, first, pr, sel)
+	if err != nil {
+		return r.RerunPlan, err
+	}
+	notes, err := f.poolNotes(ctx, u, r)
+	r.Notes = append(r.Notes, notes...)
 	return r.RerunPlan, err
+}
+
+// poolNotes warns of the steps of a repeat whose pool takes their work no more, as what a pool serves may have changed since the Flight
+// that is repeated.
+func (f *Flights) poolNotes(ctx context.Context, u *work.Unit, r rerun) ([]string, error) {
+	if f.units == nil || r.def == nil {
+		return nil, nil
+	}
+	pr, err := pipelinesdb.New(u.Tx()).GetPipelineByID(ctx, pipelinesdb.GetPipelineByIDParams{OrgID: u.Organization(), ID: r.first.PipelineID})
+	if err != nil {
+		return nil, notFound(err)
+	}
+	var out []string
+	for _, name := range r.Runs {
+		at, err := f.placeStep(ctx, u, r.first, pr, r.def, stepNamed(r.def, name))
+		if err != nil {
+			return nil, err
+		}
+		if at.refusal != "" {
+			out = append(out, fmt.Sprintf("The step %q would fail: %s.", name, at.refusal))
+		}
+	}
+	return out, nil
 }
 
 // Rerun starts a Flight that repeats one that ended, for the actor of the unit, and records it.
@@ -148,6 +178,9 @@ func (f *Flights) Rerun(ctx context.Context, u *work.Unit, id uuid.UUID, sel Rer
 	if f.units == nil {
 		return Flight{}, ErrNoQueue
 	}
+	if err = f.refuseRerunPool(ctx, u, first, pr); err != nil {
+		return Flight{}, err
+	}
 	// The Git module is asked here, before the number is taken: other starts of the pipeline do not wait for its answer.
 	r, err := f.workOut(ctx, u, first, pr, sel)
 	if err != nil {
@@ -158,6 +191,19 @@ func (f *Flights) Rerun(ctx context.Context, u *work.Unit, id uuid.UUID, sel Rer
 		return Flight{}, err
 	}
 	return f.beginRerun(ctx, u, pr, r, number, hours)
+}
+
+// refuseRerunPool refuses a repeat whose pipeline's own pool takes no such work.
+func (f *Flights) refuseRerunPool(ctx context.Context, u *work.Unit, first pipelinesdb.PipelinesFlight, pr pipelinesdb.PipelinesPipeline) error {
+	read := &first
+	if first.DefinitionID == nil {
+		read = nil // the repeat reads its definition anew
+	}
+	why, err := f.ownPoolRefusal(ctx, u, pr, eventOf(first), read)
+	if err != nil || why == "" {
+		return err
+	}
+	return refuse(ErrNoPool, why)
 }
 
 // firstOf finds the Flight to repeat and its pipeline, which hold is set to keep from a change until the unit ends, and refuses what cannot
@@ -430,7 +476,7 @@ func (f *Flights) beginRerun(ctx context.Context, u *work.Unit, pr pipelinesdb.P
 	}
 	if r.ReadsDefinition {
 		wait = flight.WaitDefinitionPending
-		item, qerr := f.units.EnqueueIn(ctx, u, stations.Item{Pool: *pr.PoolID, Kind: KindPlanItem, Subject: id, MaxAttempts: planAttempts})
+		item, qerr := f.queueRead(ctx, u, *pr.PoolID, id)
 		if qerr != nil {
 			return Flight{}, qerr
 		}
@@ -462,13 +508,13 @@ func (f *Flights) beginRerun(ctx context.Context, u *work.Unit, pr pipelinesdb.P
 	if err = f.makeSteps(ctx, u, fl, p, r.taken, r.pins); err != nil {
 		return Flight{}, err
 	}
-	if err = f.advance(ctx, u, fl, pr.PoolID, r.def, ""); err != nil {
+	if err = f.advance(ctx, u, fl, pr, r.def); err != nil {
 		return Flight{}, err
 	}
 	return f.GetFlight(ctx, u, id)
 }
 
-// takeOver makes the attempt of a repeat that shows how a step ended in an earlier Flight, with its log and its artifacts.
+// takeOver makes the attempt of a repeat that shows how a step ended in an earlier Flight, with its log, its artifacts and its tests.
 func takeOver(ctx context.Context, u *work.Unit, id, flightID, source uuid.UUID) error {
 	db := pipelinesdb.New(u.Tx())
 	if _, err := db.TakeOverStep(ctx, pipelinesdb.TakeOverStepParams{OrgID: u.Organization(), ID: id, FlightID: flightID, SourceID: source}); err != nil {
@@ -487,7 +533,15 @@ func takeOver(ctx context.Context, u *work.Unit, id, flightID, source uuid.UUID)
 			return err
 		}
 	}
-	return takeOverOutputs(ctx, u, id, source)
+	if err = takeOverOutputs(ctx, u, id, source); err != nil {
+		return err
+	}
+	shown, err := uuid.NewV7()
+	if err != nil {
+		return err
+	}
+	_, err = db.TakeOverTests(ctx, pipelinesdb.TakeOverTestsParams{OrgID: u.Organization(), ID: shown, AttemptID: id, SourceID: source})
+	return err
 }
 
 // RerunsOf names the Flights that repeat a Flight, newest first, at most rerunsShown of them.

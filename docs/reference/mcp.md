@@ -71,7 +71,7 @@ An agent reads no secret: the platform holds only the names of most secrets, a v
 | Write to such a ref that a rule covers | The rule decides, and an agent is nobody the rule names. |
 | Change where a pipeline reads from before a person grants it a secret | The person names the address and the file they were shown, and the grant is refused when the pipeline reads something else by then. |
 | Start a run on such a ref | Allowed: the run is of code that is there already. |
-| Run again what ran before the grant | Allowed, and it is given no secret that was granted since (`granted_after_start`). A person who is signed in may run it again with the secret. |
+| Run again what ran before the grant | Allowed, and it is given no secret that was granted since (`granted_after_start`), and none at all when its ref was allowed to use the secrets since (`allowed_after_start`). A person who is signed in may run it again with the secret. |
 
 **A token on plain Git can do more.** An agent that is handed a person's API token and uses it with `git push`, or calls the plain API with it, is that person to the server: none of the rows above holds it, because nothing tells the server that an agent is at work. Give an agent an identity or a service account of its own, with the role it needs, and never a person's token.
 

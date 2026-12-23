@@ -1,0 +1,104 @@
+{
+  "schema": 3,
+  "name": "default",
+  "on": {},
+  "checkout": {
+    "enabled": true,
+    "depth": 1,
+    "sparse": [],
+    "submodules": "off",
+    "large_files": false
+  },
+  "steps": [
+    {
+      "name": "clean",
+      "image": {
+        "ref": "registry.example/tool:1",
+        "registry": "registry.example",
+        "repository": "tool",
+        "tag": "1",
+        "pinned": false
+      },
+      "run": "make clean",
+      "needs": [
+        "lint",
+        "test"
+      ],
+      "timeout_seconds": 3600,
+      "env": {},
+      "secrets": {},
+      "artifacts": [],
+      "after": "always"
+    },
+    {
+      "name": "build",
+      "image": {
+        "ref": "registry.example/tool:1",
+        "registry": "registry.example",
+        "repository": "tool",
+        "tag": "1",
+        "pinned": false
+      },
+      "run": "make build",
+      "needs": [],
+      "timeout_seconds": 3600,
+      "env": {},
+      "secrets": {},
+      "artifacts": []
+    },
+    {
+      "name": "test",
+      "image": {
+        "ref": "registry.example/tool:1",
+        "registry": "registry.example",
+        "repository": "tool",
+        "tag": "1",
+        "pinned": false
+      },
+      "run": "make test",
+      "needs": [
+        "build"
+      ],
+      "timeout_seconds": 3600,
+      "env": {},
+      "secrets": {},
+      "artifacts": []
+    },
+    {
+      "name": "lint",
+      "image": {
+        "ref": "registry.example/tool:1",
+        "registry": "registry.example",
+        "repository": "tool",
+        "tag": "1",
+        "pinned": false
+      },
+      "run": "make lint",
+      "needs": [],
+      "timeout_seconds": 3600,
+      "env": {},
+      "secrets": {},
+      "artifacts": []
+    },
+    {
+      "name": "tell",
+      "image": {
+        "ref": "registry.example/tool:1",
+        "registry": "registry.example",
+        "repository": "tool",
+        "tag": "1",
+        "pinned": false
+      },
+      "run": "./tell",
+      "needs": [
+        "lint",
+        "test"
+      ],
+      "timeout_seconds": 3600,
+      "env": {},
+      "secrets": {},
+      "artifacts": [],
+      "after": "failed"
+    }
+  ]
+}

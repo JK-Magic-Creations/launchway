@@ -19,12 +19,16 @@ type stepRead struct {
 	path string
 	// needs are the needs as written, with where each is.
 	needs []listItem
+	// hasNeeds says the step wrote needs, if only to say that it waits for nothing. group is the place of the step in a list, from 1, where
+	// the steps of a parallel block share one; 0 in a mapping.
+	hasNeeds bool
+	group    int
 }
 
 func stepPath(name string) string { return join("steps", name) }
 
 func (p *parser) parseSteps(d *Definition, n *yaml.Node, def defaultsRead) {
-	if isNull(n) || n.Kind == yaml.MappingNode && len(n.Content) == 0 {
+	if isNull(n) || (n.Kind == yaml.MappingNode || n.Kind == yaml.SequenceNode) && len(n.Content) == 0 {
 		p.fail(n, "steps", CodeRequired, "steps is empty: a pipeline needs at least one step", "write steps: [ { name: build, image: registry.example/tool:1, run: make } ]")
 		return
 	}
@@ -61,15 +65,15 @@ func (p *parser) parseSteps(d *Definition, n *yaml.Node, def defaultsRead) {
 
 // stepFields are what reading the keys of a step found, before defaults are applied.
 type stepFields struct {
-	imageNode, runNode, secretsNode, envNode, servicesNode *yaml.Node
-	image                                                  *Image
-	runOK                                                  bool
-	timeout                                                int
-	hasTimeout                                             bool
-	env                                                    map[string]string
-	retry                                                  *Retry
-	cache                                                  []Cache
-	hasCache                                               bool
+	imageNode, containerNode, runNode, secretsNode, envNode, servicesNode *yaml.Node
+	image                                                                 *Image
+	runOK                                                                 bool
+	timeout                                                               int
+	hasTimeout                                                            bool
+	env                                                                   map[string]string
+	retry                                                                 *Retry
+	cache                                                                 []Cache
+	hasCache                                                              bool
 }
 
 func (p *parser) parseStep(k, v *yaml.Node, def defaultsRead) *stepRead {
@@ -219,10 +223,13 @@ func (p *parser) stepField(r *stepRead, f *stepFields, key string, val *yaml.Nod
 		} else {
 			f.runOK = false
 		}
+	case "container":
+		f.containerNode = val
 	case "needs":
 		r.needs, _ = p.stringList(val, kp)
+		r.hasNeeds = true
 	case "when":
-		r.step.When = p.parseWhen(val, kp)
+		r.step.When, r.step.After = p.parseWhen(val, kp)
 	case "timeout":
 		f.timeout, f.hasTimeout = p.duration(val, kp)
 	case "env":
@@ -265,17 +272,10 @@ func (p *parser) operationField(r *stepRead, f *stepFields, key string, val *yam
 // finishStep applies defaults to a step and checks what a step must have.
 func (p *parser) finishStep(r *stepRead, f *stepFields, def defaultsRead) {
 	k, name, at := r.key, r.step.Name, r.path
-	switch {
-	case f.image != nil:
-		r.step.Image = *f.image
-	case f.imageNode != nil:
-		// written but refused: already reported
-	case def.image != nil:
-		r.step.Image = *def.image
-	default:
-		p.fail(k, at+".image", CodeRequired, fmt.Sprintf("the step %q has no image to run in", name),
-			"write image: registry.example/team/tool:1.2 on the step, or set defaults.image once for every step")
-	}
+	// environment: defaults first, then the container's, and the step's own value wins
+	maps.Copy(r.step.Env, def.env)
+	p.stepContainer(r, f, def)
+	maps.Copy(r.step.Env, f.env)
 	switch {
 	case f.runNode == nil:
 		p.fail(k, at+".run", CodeRequired, fmt.Sprintf("the step %q has no commands to run", name), "write run: with the commands, for example run: make test")
@@ -290,9 +290,6 @@ func (p *parser) finishStep(r *stepRead, f *stepFields, def defaultsRead) {
 	default:
 		r.step.TimeoutSeconds = int(p.limits.DefaultTimeout.Seconds())
 	}
-	// environment: defaults first, the step's own value wins
-	maps.Copy(r.step.Env, def.env)
-	maps.Copy(r.step.Env, f.env)
 	p.envLimits(r, f.envNode, k)
 	if f.secretsNode != nil {
 		r.step.Secrets = p.parseSecrets(f.secretsNode, at+".secrets", r.step.Env)
@@ -312,9 +309,9 @@ func (p *parser) finishStep(r *stepRead, f *stepFields, def defaultsRead) {
 	}
 	switch {
 	case f.servicesNode != nil:
-		r.step.Services = p.stepServices(r, f.servicesNode, def.services)
+		r.step.Services = p.stepServices(r, f.servicesNode, def.containers.services)
 	default:
-		r.step.Services = slices.Clone(def.services)
+		r.step.Services = slices.Clone(def.containers.services)
 	}
 }
 
@@ -354,22 +351,32 @@ func (p *parser) description(r *stepRead, n *yaml.Node, at string) {
 	}
 }
 
-func (p *parser) parseWhen(n *yaml.Node, at string) *Condition {
+// parseWhen reads when: the word failed or always, or a mapping with that word under after, a condition under if, or both.
+func (p *parser) parseWhen(n *yaml.Node, at string) (cond *Condition, after string) {
 	if n.Kind == yaml.ScalarNode && !isNull(n) {
-		p.fail(n, at, CodeType, "when is a mapping, but this is text", `write the expression under if: when: { if: "flight.branch == 'main'" }`)
-		return nil
+		if n.Value != AfterFailed && n.Value != AfterAlways {
+			p.fail(n, at, CodeValue, fmt.Sprintf("when is failed, always or a mapping, not %q", n.Value), `write an expression under if: when: { if: "flight.branch == 'main'" }`)
+			return nil, ""
+		}
+		return nil, n.Value
 	}
 	if isNull(n) || n.Kind == yaml.MappingNode && len(n.Content) == 0 {
-		p.fail(n, at, CodeRequired, "when has no condition", "write when: { if: \"<expression>\" }, or remove when for a step that always runs")
-		return nil
+		p.fail(n, at, CodeRequired, "when has no condition", "write when: { if: \"<expression>\" }, or remove when for a step that runs after every success")
+		return nil, ""
 	}
-	var cond *Condition
 	p.object(n, at, p.g.when, func(name string, _, v *yaml.Node) {
 		if name == "if" {
 			cond = p.parseIf(v, at+".if")
+			return
 		}
+		text, ok := p.text(v, at+".after")
+		if ok && text != AfterFailed && text != AfterAlways {
+			p.fail(v, at+".after", CodeValue, fmt.Sprintf("%q is not a value of after", text), "write failed or always, or leave after out")
+			return
+		}
+		after = text
 	})
-	return cond
+	return cond, after
 }
 
 // parseIf checks the expression of a condition through the kernel's expression package.

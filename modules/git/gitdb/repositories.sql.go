@@ -72,7 +72,7 @@ func (q *Queries) AliasByKey(ctx context.Context, arg AliasByKeyParams) (AliasBy
 const beginPurge = `-- name: BeginPurge :one
 UPDATE git.repositories SET purging_at = now(), version = version + 1, updated_at = now()
 WHERE org_id = $1 AND id = $2 AND state = 'trashed' AND purging_at IS NULL
-RETURNING org_id, id, name, name_key, visibility, default_branch, is_archived, git_server_id, state, version, trashed_at, created_at, updated_at, purging_at
+RETURNING org_id, id, name, name_key, visibility, default_branch, is_archived, git_server_id, state, version, trashed_at, created_at, updated_at, purging_at, default_branch_set_at, default_push_opened_at
 `
 
 type BeginPurgeParams struct {
@@ -99,6 +99,8 @@ func (q *Queries) BeginPurge(ctx context.Context, arg BeginPurgeParams) (GitRepo
 		&i.CreatedAt,
 		&i.UpdatedAt,
 		&i.PurgingAt,
+		&i.DefaultBranchSetAt,
+		&i.DefaultPushOpenedAt,
 	)
 	return i, err
 }
@@ -141,11 +143,30 @@ func (q *Queries) CountPublicRepositories(ctx context.Context, orgID uuid.UUID) 
 	return count, err
 }
 
+const countRepositoriesMade = `-- name: CountRepositoriesMade :one
+SELECT count(*) FILTER (WHERE state = 'live') AS live,
+       count(*) FILTER (WHERE created_at > now() - interval '1 minute') AS last_minute
+FROM git.repositories WHERE org_id = $1
+`
+
+type CountRepositoriesMadeRow struct {
+	Live       int64
+	LastMinute int64
+}
+
+// How many live repositories the Organization holds, and how many it made in the last minute, whatever became of them.
+func (q *Queries) CountRepositoriesMade(ctx context.Context, orgID uuid.UUID) (CountRepositoriesMadeRow, error) {
+	row := q.db.QueryRow(ctx, countRepositoriesMade, orgID)
+	var i CountRepositoriesMadeRow
+	err := row.Scan(&i.Live, &i.LastMinute)
+	return i, err
+}
+
 const createRepository = `-- name: CreateRepository :one
 INSERT INTO git.repositories (org_id, id, name, name_key, visibility, default_branch, git_server_id, created_at, updated_at)
 SELECT s.org_id, $1, $2, $3, $4, $5, s.id, now(), now()
 FROM git.servers s WHERE s.org_id = $6 AND s.id = $7
-RETURNING org_id, id, name, name_key, visibility, default_branch, is_archived, git_server_id, state, version, trashed_at, created_at, updated_at, purging_at
+RETURNING org_id, id, name, name_key, visibility, default_branch, is_archived, git_server_id, state, version, trashed_at, created_at, updated_at, purging_at, default_branch_set_at, default_push_opened_at
 `
 
 type CreateRepositoryParams struct {
@@ -186,6 +207,8 @@ func (q *Queries) CreateRepository(ctx context.Context, arg CreateRepositoryPara
 		&i.CreatedAt,
 		&i.UpdatedAt,
 		&i.PurgingAt,
+		&i.DefaultBranchSetAt,
+		&i.DefaultPushOpenedAt,
 	)
 	return i, err
 }
@@ -322,7 +345,7 @@ func (q *Queries) ExistingRepositories(ctx context.Context, arg ExistingReposito
 }
 
 const getCommitIntent = `-- name: GetCommitIntent :one
-SELECT org_id, id, repository_id, branch, old_commit, new_commit, way, actor_kind, actor, bypassed, is_pull_asked, created_at, recorded_at FROM git.commit_intents WHERE org_id = $1 AND id = $2
+SELECT org_id, id, repository_id, branch, old_commit, new_commit, way, actor_kind, actor, bypassed, is_pull_asked, created_at, recorded_at, pull_request_id, merge_method, merge_head, drop_branch FROM git.commit_intents WHERE org_id = $1 AND id = $2
 `
 
 type GetCommitIntentParams struct {
@@ -348,28 +371,37 @@ func (q *Queries) GetCommitIntent(ctx context.Context, arg GetCommitIntentParams
 		&i.IsPullAsked,
 		&i.CreatedAt,
 		&i.RecordedAt,
+		&i.PullRequestID,
+		&i.MergeMethod,
+		&i.MergeHead,
+		&i.DropBranch,
 	)
 	return i, err
 }
 
 const insertCommitIntent = `-- name: InsertCommitIntent :exec
-INSERT INTO git.commit_intents (org_id, id, repository_id, branch, old_commit, new_commit, way, actor_kind, actor, bypassed, is_pull_asked, created_at)
-VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)
+INSERT INTO git.commit_intents (org_id, id, repository_id, branch, old_commit, new_commit, way, actor_kind, actor, bypassed, is_pull_asked, created_at, pull_request_id, merge_method, merge_head, drop_branch)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12,
+    $13::uuid, $14::text, $15::text, $16::text)
 `
 
 type InsertCommitIntentParams struct {
-	OrgID        uuid.UUID
-	ID           uuid.UUID
-	RepositoryID uuid.UUID
-	Branch       string
-	OldCommit    string
-	NewCommit    string
-	Way          string
-	ActorKind    string
-	Actor        uuid.UUID
-	Bypassed     []byte
-	IsPullAsked  bool
-	CreatedAt    time.Time
+	OrgID         uuid.UUID
+	ID            uuid.UUID
+	RepositoryID  uuid.UUID
+	Branch        string
+	OldCommit     string
+	NewCommit     string
+	Way           string
+	ActorKind     string
+	Actor         uuid.UUID
+	Bypassed      []byte
+	IsPullAsked   bool
+	CreatedAt     time.Time
+	PullRequestID *uuid.UUID
+	MergeMethod   *string
+	MergeHead     *string
+	DropBranch    *string
 }
 
 // A commit that was decided, before Git is asked for it.
@@ -387,12 +419,16 @@ func (q *Queries) InsertCommitIntent(ctx context.Context, arg InsertCommitIntent
 		arg.Bypassed,
 		arg.IsPullAsked,
 		arg.CreatedAt,
+		arg.PullRequestID,
+		arg.MergeMethod,
+		arg.MergeHead,
+		arg.DropBranch,
 	)
 	return err
 }
 
 const listLive = `-- name: ListLive :many
-SELECT org_id, id, name, name_key, visibility, default_branch, is_archived, git_server_id, state, version, trashed_at, created_at, updated_at, purging_at FROM git.repositories
+SELECT org_id, id, name, name_key, visibility, default_branch, is_archived, git_server_id, state, version, trashed_at, created_at, updated_at, purging_at, default_branch_set_at, default_push_opened_at FROM git.repositories
 WHERE org_id = $1 AND state = 'live' AND name_key > $2::bytea
 ORDER BY name_key
 LIMIT $3::int
@@ -429,6 +465,8 @@ func (q *Queries) ListLive(ctx context.Context, arg ListLiveParams) ([]GitReposi
 			&i.CreatedAt,
 			&i.UpdatedAt,
 			&i.PurgingAt,
+			&i.DefaultBranchSetAt,
+			&i.DefaultPushOpenedAt,
 		); err != nil {
 			return nil, err
 		}
@@ -441,7 +479,7 @@ func (q *Queries) ListLive(ctx context.Context, arg ListLiveParams) ([]GitReposi
 }
 
 const listTrashed = `-- name: ListTrashed :many
-SELECT org_id, id, name, name_key, visibility, default_branch, is_archived, git_server_id, state, version, trashed_at, created_at, updated_at, purging_at FROM git.repositories
+SELECT org_id, id, name, name_key, visibility, default_branch, is_archived, git_server_id, state, version, trashed_at, created_at, updated_at, purging_at, default_branch_set_at, default_push_opened_at FROM git.repositories
 WHERE org_id = $1 AND state = 'trashed' AND purging_at IS NULL AND id > $2::uuid
 ORDER BY id
 LIMIT $3::int
@@ -478,6 +516,8 @@ func (q *Queries) ListTrashed(ctx context.Context, arg ListTrashedParams) ([]Git
 			&i.CreatedAt,
 			&i.UpdatedAt,
 			&i.PurgingAt,
+			&i.DefaultBranchSetAt,
+			&i.DefaultPushOpenedAt,
 		); err != nil {
 			return nil, err
 		}
@@ -490,7 +530,7 @@ func (q *Queries) ListTrashed(ctx context.Context, arg ListTrashedParams) ([]Git
 }
 
 const liveByAlias = `-- name: LiveByAlias :one
-SELECT r.org_id, r.id, r.name, r.name_key, r.visibility, r.default_branch, r.is_archived, r.git_server_id, r.state, r.version, r.trashed_at, r.created_at, r.updated_at, r.purging_at FROM git.aliases a
+SELECT r.org_id, r.id, r.name, r.name_key, r.visibility, r.default_branch, r.is_archived, r.git_server_id, r.state, r.version, r.trashed_at, r.created_at, r.updated_at, r.purging_at, r.default_branch_set_at, r.default_push_opened_at FROM git.aliases a
 JOIN git.repositories r ON r.org_id = a.org_id AND r.id = a.repository_id
 WHERE a.org_id = $1 AND a.name_key = $2 AND a.created_at > $3::timestamptz AND r.state = 'live'
 `
@@ -520,12 +560,14 @@ func (q *Queries) LiveByAlias(ctx context.Context, arg LiveByAliasParams) (GitRe
 		&i.CreatedAt,
 		&i.UpdatedAt,
 		&i.PurgingAt,
+		&i.DefaultBranchSetAt,
+		&i.DefaultPushOpenedAt,
 	)
 	return i, err
 }
 
 const liveByID = `-- name: LiveByID :one
-SELECT org_id, id, name, name_key, visibility, default_branch, is_archived, git_server_id, state, version, trashed_at, created_at, updated_at, purging_at FROM git.repositories WHERE org_id = $1 AND id = $2 AND state = 'live'
+SELECT org_id, id, name, name_key, visibility, default_branch, is_archived, git_server_id, state, version, trashed_at, created_at, updated_at, purging_at, default_branch_set_at, default_push_opened_at FROM git.repositories WHERE org_id = $1 AND id = $2 AND state = 'live'
 `
 
 type LiveByIDParams struct {
@@ -552,12 +594,14 @@ func (q *Queries) LiveByID(ctx context.Context, arg LiveByIDParams) (GitReposito
 		&i.CreatedAt,
 		&i.UpdatedAt,
 		&i.PurgingAt,
+		&i.DefaultBranchSetAt,
+		&i.DefaultPushOpenedAt,
 	)
 	return i, err
 }
 
 const liveByKey = `-- name: LiveByKey :one
-SELECT org_id, id, name, name_key, visibility, default_branch, is_archived, git_server_id, state, version, trashed_at, created_at, updated_at, purging_at FROM git.repositories WHERE org_id = $1 AND name_key = $2 AND state = 'live'
+SELECT org_id, id, name, name_key, visibility, default_branch, is_archived, git_server_id, state, version, trashed_at, created_at, updated_at, purging_at, default_branch_set_at, default_push_opened_at FROM git.repositories WHERE org_id = $1 AND name_key = $2 AND state = 'live'
 `
 
 type LiveByKeyParams struct {
@@ -584,12 +628,14 @@ func (q *Queries) LiveByKey(ctx context.Context, arg LiveByKeyParams) (GitReposi
 		&i.CreatedAt,
 		&i.UpdatedAt,
 		&i.PurgingAt,
+		&i.DefaultBranchSetAt,
+		&i.DefaultPushOpenedAt,
 	)
 	return i, err
 }
 
 const lockCommitMove = `-- name: LockCommitMove :many
-SELECT org_id, id, repository_id, branch, old_commit, new_commit, way, actor_kind, actor, bypassed, is_pull_asked, created_at, recorded_at FROM git.commit_intents
+SELECT org_id, id, repository_id, branch, old_commit, new_commit, way, actor_kind, actor, bypassed, is_pull_asked, created_at, recorded_at, pull_request_id, merge_method, merge_head, drop_branch FROM git.commit_intents
 WHERE commit_intents.org_id = $1 AND (commit_intents.repository_id, commit_intents.branch, commit_intents.old_commit, commit_intents.new_commit) = (
     SELECT mine.repository_id, mine.branch, mine.old_commit, mine.new_commit FROM git.commit_intents mine WHERE mine.org_id = $1 AND mine.id = $2)
 ORDER BY commit_intents.id
@@ -626,6 +672,10 @@ func (q *Queries) LockCommitMove(ctx context.Context, arg LockCommitMoveParams) 
 			&i.IsPullAsked,
 			&i.CreatedAt,
 			&i.RecordedAt,
+			&i.PullRequestID,
+			&i.MergeMethod,
+			&i.MergeHead,
+			&i.DropBranch,
 		); err != nil {
 			return nil, err
 		}
@@ -638,7 +688,7 @@ func (q *Queries) LockCommitMove(ctx context.Context, arg LockCommitMoveParams) 
 }
 
 const lockLive = `-- name: LockLive :one
-SELECT org_id, id, name, name_key, visibility, default_branch, is_archived, git_server_id, state, version, trashed_at, created_at, updated_at, purging_at FROM git.repositories WHERE org_id = $1 AND id = $2 AND state = 'live' FOR UPDATE
+SELECT org_id, id, name, name_key, visibility, default_branch, is_archived, git_server_id, state, version, trashed_at, created_at, updated_at, purging_at, default_branch_set_at, default_push_opened_at FROM git.repositories WHERE org_id = $1 AND id = $2 AND state = 'live' FOR UPDATE
 `
 
 type LockLiveParams struct {
@@ -665,12 +715,14 @@ func (q *Queries) LockLive(ctx context.Context, arg LockLiveParams) (GitReposito
 		&i.CreatedAt,
 		&i.UpdatedAt,
 		&i.PurgingAt,
+		&i.DefaultBranchSetAt,
+		&i.DefaultPushOpenedAt,
 	)
 	return i, err
 }
 
 const lockPurging = `-- name: LockPurging :one
-SELECT org_id, id, name, name_key, visibility, default_branch, is_archived, git_server_id, state, version, trashed_at, created_at, updated_at, purging_at FROM git.repositories WHERE org_id = $1 AND id = $2 AND state = 'trashed' AND purging_at IS NOT NULL FOR UPDATE
+SELECT org_id, id, name, name_key, visibility, default_branch, is_archived, git_server_id, state, version, trashed_at, created_at, updated_at, purging_at, default_branch_set_at, default_push_opened_at FROM git.repositories WHERE org_id = $1 AND id = $2 AND state = 'trashed' AND purging_at IS NOT NULL FOR UPDATE
 `
 
 type LockPurgingParams struct {
@@ -697,12 +749,14 @@ func (q *Queries) LockPurging(ctx context.Context, arg LockPurgingParams) (GitRe
 		&i.CreatedAt,
 		&i.UpdatedAt,
 		&i.PurgingAt,
+		&i.DefaultBranchSetAt,
+		&i.DefaultPushOpenedAt,
 	)
 	return i, err
 }
 
 const lockTrashed = `-- name: LockTrashed :one
-SELECT org_id, id, name, name_key, visibility, default_branch, is_archived, git_server_id, state, version, trashed_at, created_at, updated_at, purging_at FROM git.repositories WHERE org_id = $1 AND id = $2 AND state = 'trashed' AND purging_at IS NULL FOR UPDATE
+SELECT org_id, id, name, name_key, visibility, default_branch, is_archived, git_server_id, state, version, trashed_at, created_at, updated_at, purging_at, default_branch_set_at, default_push_opened_at FROM git.repositories WHERE org_id = $1 AND id = $2 AND state = 'trashed' AND purging_at IS NULL FOR UPDATE
 `
 
 type LockTrashedParams struct {
@@ -729,6 +783,8 @@ func (q *Queries) LockTrashed(ctx context.Context, arg LockTrashedParams) (GitRe
 		&i.CreatedAt,
 		&i.UpdatedAt,
 		&i.PurgingAt,
+		&i.DefaultBranchSetAt,
+		&i.DefaultPushOpenedAt,
 	)
 	return i, err
 }
@@ -939,7 +995,7 @@ func (q *Queries) RepositoriesToPlace(ctx context.Context, arg RepositoriesToPla
 }
 
 const repositoryExists = `-- name: RepositoryExists :one
-SELECT org_id, id, name, name_key, visibility, default_branch, is_archived, git_server_id, state, version, trashed_at, created_at, updated_at, purging_at FROM git.repositories WHERE org_id = $1 AND id = $2
+SELECT org_id, id, name, name_key, visibility, default_branch, is_archived, git_server_id, state, version, trashed_at, created_at, updated_at, purging_at, default_branch_set_at, default_push_opened_at FROM git.repositories WHERE org_id = $1 AND id = $2
 `
 
 type RepositoryExistsParams struct {
@@ -966,6 +1022,8 @@ func (q *Queries) RepositoryExists(ctx context.Context, arg RepositoryExistsPara
 		&i.CreatedAt,
 		&i.UpdatedAt,
 		&i.PurgingAt,
+		&i.DefaultBranchSetAt,
+		&i.DefaultPushOpenedAt,
 	)
 	return i, err
 }
@@ -1009,7 +1067,7 @@ const restoreRepository = `-- name: RestoreRepository :one
 UPDATE git.repositories
 SET state = 'live', trashed_at = NULL, name = $1, name_key = $2, visibility = 'private', version = version + 1, updated_at = now()
 WHERE org_id = $3 AND id = $4 AND state = 'trashed' AND purging_at IS NULL
-RETURNING org_id, id, name, name_key, visibility, default_branch, is_archived, git_server_id, state, version, trashed_at, created_at, updated_at, purging_at
+RETURNING org_id, id, name, name_key, visibility, default_branch, is_archived, git_server_id, state, version, trashed_at, created_at, updated_at, purging_at, default_branch_set_at, default_push_opened_at
 `
 
 type RestoreRepositoryParams struct {
@@ -1044,12 +1102,14 @@ func (q *Queries) RestoreRepository(ctx context.Context, arg RestoreRepositoryPa
 		&i.CreatedAt,
 		&i.UpdatedAt,
 		&i.PurgingAt,
+		&i.DefaultBranchSetAt,
+		&i.DefaultPushOpenedAt,
 	)
 	return i, err
 }
 
 const searchLive = `-- name: SearchLive :many
-SELECT org_id, id, name, name_key, visibility, default_branch, is_archived, git_server_id, state, version, trashed_at, created_at, updated_at, purging_at FROM git.repositories
+SELECT org_id, id, name, name_key, visibility, default_branch, is_archived, git_server_id, state, version, trashed_at, created_at, updated_at, purging_at, default_branch_set_at, default_push_opened_at FROM git.repositories
 WHERE org_id = $1 AND state = 'live' AND name_key >= $2::bytea AND name_key < $3::bytea AND name_key > $4::bytea
 ORDER BY name_key
 LIMIT $5::int
@@ -1095,6 +1155,8 @@ func (q *Queries) SearchLive(ctx context.Context, arg SearchLiveParams) ([]GitRe
 			&i.CreatedAt,
 			&i.UpdatedAt,
 			&i.PurgingAt,
+			&i.DefaultBranchSetAt,
+			&i.DefaultPushOpenedAt,
 		); err != nil {
 			return nil, err
 		}
@@ -1104,6 +1166,49 @@ func (q *Queries) SearchLive(ctx context.Context, arg SearchLiveParams) ([]GitRe
 		return nil, err
 	}
 	return items, nil
+}
+
+const setDefaultPush = `-- name: SetDefaultPush :one
+UPDATE git.repositories SET default_push_opened_at = $1, version = version + 1, updated_at = now()
+WHERE org_id = $2 AND id = $3 AND state = 'live' AND version = $4
+RETURNING org_id, id, name, name_key, visibility, default_branch, is_archived, git_server_id, state, version, trashed_at, created_at, updated_at, purging_at, default_branch_set_at, default_push_opened_at
+`
+
+type SetDefaultPushParams struct {
+	DefaultPushOpenedAt *time.Time
+	OrgID               uuid.UUID
+	ID                  uuid.UUID
+	Version             int64
+}
+
+// Who may push to the default branch of a live repository, at the version that was read; no row when the version moved.
+func (q *Queries) SetDefaultPush(ctx context.Context, arg SetDefaultPushParams) (GitRepository, error) {
+	row := q.db.QueryRow(ctx, setDefaultPush,
+		arg.DefaultPushOpenedAt,
+		arg.OrgID,
+		arg.ID,
+		arg.Version,
+	)
+	var i GitRepository
+	err := row.Scan(
+		&i.OrgID,
+		&i.ID,
+		&i.Name,
+		&i.NameKey,
+		&i.Visibility,
+		&i.DefaultBranch,
+		&i.IsArchived,
+		&i.GitServerID,
+		&i.State,
+		&i.Version,
+		&i.TrashedAt,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+		&i.PurgingAt,
+		&i.DefaultBranchSetAt,
+		&i.DefaultPushOpenedAt,
+	)
+	return i, err
 }
 
 const storageFailed = `-- name: StorageFailed :exec
@@ -1251,7 +1356,7 @@ func (q *Queries) StorageWanted(ctx context.Context, arg StorageWantedParams) er
 const trashRepository = `-- name: TrashRepository :one
 UPDATE git.repositories SET state = 'trashed', trashed_at = now(), version = version + 1, updated_at = now()
 WHERE org_id = $1 AND id = $2 AND state = 'live' AND version = $3
-RETURNING org_id, id, name, name_key, visibility, default_branch, is_archived, git_server_id, state, version, trashed_at, created_at, updated_at, purging_at
+RETURNING org_id, id, name, name_key, visibility, default_branch, is_archived, git_server_id, state, version, trashed_at, created_at, updated_at, purging_at, default_branch_set_at, default_push_opened_at
 `
 
 type TrashRepositoryParams struct {
@@ -1279,6 +1384,8 @@ func (q *Queries) TrashRepository(ctx context.Context, arg TrashRepositoryParams
 		&i.CreatedAt,
 		&i.UpdatedAt,
 		&i.PurgingAt,
+		&i.DefaultBranchSetAt,
+		&i.DefaultPushOpenedAt,
 	)
 	return i, err
 }
@@ -1286,9 +1393,11 @@ func (q *Queries) TrashRepository(ctx context.Context, arg TrashRepositoryParams
 const updateRepository = `-- name: UpdateRepository :one
 UPDATE git.repositories
 SET name = $1, name_key = $2, visibility = $3, default_branch = $4, is_archived = $5,
+    default_push_opened_at = CASE WHEN default_branch = $4 THEN default_push_opened_at END,
+    default_branch_set_at = CASE WHEN default_branch = $4 THEN default_branch_set_at ELSE now() END,
     version = version + 1, updated_at = now()
 WHERE org_id = $6 AND id = $7 AND state = 'live' AND version = $8
-RETURNING org_id, id, name, name_key, visibility, default_branch, is_archived, git_server_id, state, version, trashed_at, created_at, updated_at, purging_at
+RETURNING org_id, id, name, name_key, visibility, default_branch, is_archived, git_server_id, state, version, trashed_at, created_at, updated_at, purging_at, default_branch_set_at, default_push_opened_at
 `
 
 type UpdateRepositoryParams struct {
@@ -1302,7 +1411,8 @@ type UpdateRepositoryParams struct {
 	Version       int64
 }
 
-// The new values of a live repository, at the version that was read; no row when the version moved.
+// The new values of a live repository, at the version that was read; no row when the version moved. An opened default branch is restricted
+// again when another branch becomes the default one: it was opened for the branch it was then.
 func (q *Queries) UpdateRepository(ctx context.Context, arg UpdateRepositoryParams) (GitRepository, error) {
 	row := q.db.QueryRow(ctx, updateRepository,
 		arg.Name,
@@ -1330,6 +1440,8 @@ func (q *Queries) UpdateRepository(ctx context.Context, arg UpdateRepositoryPara
 		&i.CreatedAt,
 		&i.UpdatedAt,
 		&i.PurgingAt,
+		&i.DefaultBranchSetAt,
+		&i.DefaultPushOpenedAt,
 	)
 	return i, err
 }

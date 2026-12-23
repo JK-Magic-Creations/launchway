@@ -84,11 +84,13 @@ func checkHostFlags(a *serveArgs) error {
 }
 
 // rotatePeerKey is the host's command that gives the cell's servers a new key to prove themselves to one another with. They read it
-// when they start, and go on accepting the one before it: restart every server after it, and after a theft run both twice.
+// when they start, and go on accepting the one before it: restart every server after it, and after a theft run both twice. A second
+// rotation is refused unless it is told that every server has restarted since the first.
 func rotatePeerKey(ctx context.Context, args []string, out, errOut io.Writer, w wiring) int {
 	fs := flag.NewFlagSet("rotate-peer-key", flag.ContinueOnError)
 	fs.SetOutput(io.Discard)
 	a := hostCommandFlags(fs)
+	restarted := fs.Bool("servers-restarted", false, "every server has started again since the key was last rotated")
 	if err := fs.Parse(args); err != nil || fs.NArg() != 0 {
 		return fail(errOut, "server: will not run", errUsage)
 	}
@@ -100,11 +102,11 @@ func rotatePeerKey(ctx context.Context, args []string, out, errOut io.Writer, w 
 		return fail(errOut, "server: the key was not rotated", err)
 	}
 	defer done()
-	version, err := ids.RotatePeerKey(ctx)
+	version, err := ids.RotatePeerKey(ctx, *restarted)
 	if err != nil {
 		return fail(errOut, "server: the key was not rotated", err)
 	}
-	if _, err = fmt.Fprintf(out, "The cell's peer key is at version %d. Restart every server so that each reads it.\n", version); err != nil {
+	if _, err = fmt.Fprintf(out, "The cell's peer key is at version %d. Restart every server so that each reads it, before the key is rotated again: a second rotation is refused until it is run with -servers-restarted.\n", version); err != nil {
 		return 1
 	}
 	return 0

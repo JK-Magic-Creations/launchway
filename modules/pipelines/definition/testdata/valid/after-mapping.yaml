@@ -1,0 +1,12 @@
+# The same in a mapping: a step that runs after a failure waits for every step that is not one itself.
+defaults:
+  image: registry.example/tool:1
+steps:
+  clean: { run: make clean, when: always }
+  build: { run: make build }
+  test: { run: make test, needs: build }
+  lint: { run: make lint }
+  tell:
+    when:
+      after: failed
+    run: ./tell

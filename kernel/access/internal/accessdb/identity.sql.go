@@ -92,6 +92,18 @@ func (q *Queries) EndPersonConnectionSessions(ctx context.Context, arg EndPerson
 	return items, nil
 }
 
+const followsAnother = `-- name: FollowsAnother :one
+SELECT pg_catalog.pg_is_in_recovery()::boolean AS follows
+`
+
+// Whether this database is a copy that follows another: what was ended there may still stand here. The database says it itself.
+func (q *Queries) FollowsAnother(ctx context.Context) (bool, error) {
+	row := q.db.QueryRow(ctx, followsAnother)
+	var follows bool
+	err := row.Scan(&follows)
+	return follows, err
+}
+
 const getPersonStanding = `-- name: GetPersonStanding :one
 SELECT state, recovered_at FROM kernel.people WHERE id = $1
 `

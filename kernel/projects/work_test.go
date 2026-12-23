@@ -2,6 +2,7 @@ package projects_test
 
 import (
 	"context"
+	"maps"
 	"slices"
 	"sync"
 	"testing"
@@ -138,7 +139,7 @@ func TestTheSumsMatchTheRunsHoweverReportsAndRecountsMix(t *testing.T) {
 			if err := r.svc.RecountStart(ctx, tx, r.a, r.thing); err != nil {
 				return err
 			}
-			return r.svc.Recount(ctx, tx, r.a, r.thing, slices.Clone(runs))
+			return r.svc.Recount(ctx, tx, r.a, r.thing, countedOf(runs, r.clock.Now()))
 		})
 	}
 	for step := range 120 {
@@ -177,6 +178,55 @@ func TestTheSumsMatchTheRunsHoweverReportsAndRecountsMix(t *testing.T) {
 			r.expect("after a recount", ended, failed, runs[len(runs)-1].Status, failing)
 		}
 	}
+}
+
+// countedOf is what a module counts of these runs: those going on, the newest, the newest at the default branch that ran to an
+// end, how many ended on each day, and which ended just now.
+func countedOf(runs []projects.Report, now time.Time) projects.Counted {
+	out := projects.Counted{Before: now.Add(-10 * time.Minute)}
+	days := map[int32]projects.DayRuns{}
+	decided := -1
+	for i, run := range runs {
+		if run.Status == "" || i == len(runs)-1 {
+			out.Runs = append(out.Runs, run)
+		}
+		if run.Status == "" {
+			continue
+		}
+		if run.OnDefaultBranch && run.Status != "canceled" {
+			decided = i
+		}
+		day := int32(run.At.Unix() / (24 * 60 * 60) % (1 << 31))
+		d := days[day]
+		d.Day, d.Runs = day, d.Runs+1
+		if run.Status == "failed" {
+			d.Failed++
+		}
+		days[day] = d
+		if !run.At.Before(out.Before) {
+			out.Ended = append(out.Ended, run.RunID)
+		}
+	}
+	if decided >= 0 && runs[decided].Status != "" && decided != len(runs)-1 {
+		out.Runs = append(out.Runs, runs[decided])
+	}
+	out.Days = slices.Collect(maps.Values(days))
+	return out
+}
+
+// A run that ends while its resource's place is not committed yet keeps its report, which the next holder of the lock adds.
+func TestARunReportedBeforeThePlaceIsNotLost(t *testing.T) {
+	r := newRunning(t)
+	early := uuid.New()
+	r.must(r.a, func(ctx context.Context, tx tenancy.Tx) error {
+		return r.svc.Report(ctx, tx, r.a, early, r.run(uuid.New(), 1, "failed"))
+	})
+	r.thing = early
+	if err := r.place(r.a, pingModule, thing, early, projects.DefaultID(r.a.Organization().ID()), projects.VisibilityOrganization); err != nil {
+		t.Fatal(err)
+	}
+	r.report(r.run(uuid.New(), 2, ""))
+	r.expect("after the place", 1, 1, "", true)
 }
 
 func TestARemovedResourceKeepsNoRuns(t *testing.T) {

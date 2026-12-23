@@ -51,15 +51,11 @@ func dayOf(t time.Time) int32 {
 }
 
 // Report records that a run of a resource of the module started or ended, in the transaction that starts or ends it. It waits for no
-// other report: it adds a row, and adds the resource's rows into its sums only when nobody else is doing so. A resource with no
-// place is not summed; the recount that follows its placing reads its runs.
+// other report: it adds a row, and adds the resource's rows into its sums only when nobody else is doing so. The row is written for
+// a resource whose place is not committed yet too: it is added once there is one.
 func (s *Service) Report(ctx context.Context, tx tenancy.Tx, scope tenancy.Scope, id uuid.UUID, r Report) error {
 	q := projectsdb.New(tx)
 	org := scope.Organization().ID()
-	placed, err := q.PlacedResources(ctx, projectsdb.PlacedResourcesParams{OrgID: org, Ids: []uuid.UUID{id}})
-	if err != nil || len(placed) == 0 {
-		return err
-	}
 	row, err := uuid.NewV7()
 	if err != nil {
 		return err
@@ -119,22 +115,32 @@ func (s *Service) add(ctx context.Context, q *projectsdb.Queries, org, id uuid.U
 		}
 	}
 	for _, day := range slices.Sorted(maps.Keys(days)) {
-		row, err := uuid.NewV7()
-		if err != nil {
-			return err
-		}
-		if err = q.AddDay(ctx, projectsdb.AddDayParams{OrgID: org, ID: row, ResourceID: id, Day: day, Runs: int64(days[day].Runs), Failed: int64(days[day].Failed)}); err != nil {
+		if err := addDay(ctx, q, org, id, day, int64(days[day].Runs), int64(days[day].Failed)); err != nil {
 			return err
 		}
 	}
 	if err := q.DeleteDays(ctx, projectsdb.DeleteDaysParams{OrgID: org, ResourceID: id, FromDay: oldest, IsFrom: false}); err != nil {
 		return err
 	}
-	if from.LastRunID == uuid.Nil {
+	return writeState(ctx, q, org, id, from)
+}
+
+// addDay adds runs that ended on a day to what is held of it.
+func addDay(ctx context.Context, q *projectsdb.Queries, org, id uuid.UUID, day int32, runs, failed int64) error {
+	row, err := uuid.NewV7()
+	if err != nil {
+		return err
+	}
+	return q.AddDay(ctx, projectsdb.AddDayParams{OrgID: org, ID: row, ResourceID: id, Day: day, Runs: runs, Failed: failed})
+}
+
+// writeState writes the newest run and whether the default branch is failing; nothing for a resource that has not run.
+func writeState(ctx context.Context, q *projectsdb.Queries, org, id uuid.UUID, state workState) error {
+	if state.LastRunID == uuid.Nil {
 		return nil
 	}
-	return q.UpsertWork(ctx, projectsdb.UpsertWorkParams{OrgID: org, ID: id, LastRunID: from.LastRunID, LastRunNumber: from.LastRunNumber,
-		LastRunStatus: from.LastRunStatus, LastRunAt: from.LastRunAt, DecidedNumber: from.Decided, IsFailing: from.IsFailing, HasTolerated: from.HasTolerated})
+	return q.UpsertWork(ctx, projectsdb.UpsertWorkParams{OrgID: org, ID: id, LastRunID: state.LastRunID, LastRunNumber: state.LastRunNumber,
+		LastRunStatus: state.LastRunStatus, LastRunAt: state.LastRunAt, DecidedNumber: state.Decided, IsFailing: state.IsFailing, HasTolerated: state.HasTolerated})
 }
 
 // RecountStart takes the lock of a resource's sums for the rest of the transaction, so that a module can read its runs and have
@@ -147,37 +153,75 @@ func (*Service) RecountStart(ctx context.Context, tx tenancy.Tx, scope tenancy.S
 	return err
 }
 
-// Recount writes the sums of a resource anew from its runs as the module holds them: the runs of the days kept, those going on, the
-// newest, and the newest that says whether the default branch is failing. It follows RecountStart in the same transaction, and the
-// module reads the runs between the two. It makes up what was never reported, as by an earlier build. A run that ends while the
-// module reads keeps its report, which is added afterwards.
-func (s *Service) Recount(ctx context.Context, tx tenancy.Tx, scope tenancy.Scope, id uuid.UUID, runs []Report) error {
+// DayRuns is how many runs of a resource ended on one day, counted in days since 1970-01-01 in UTC, and how many of them failed.
+type DayRuns struct {
+	Day          int32
+	Runs, Failed int64
+}
+
+// Counted is what a module counted of the runs of a resource.
+type Counted struct {
+	// Runs are those going on, the newest, and the newest at the default branch that ran to an end.
+	Runs []Report
+	// Days count the runs that ended on each day of the days kept.
+	Days []DayRuns
+	// Ended are the runs that ended at or after Before, read in one statement with Days: a report of one of them is in the counts.
+	// Every report made before Before is in them too, as a unit of work lasts far less than what lies between Before and now.
+	Ended  []uuid.UUID
+	Before time.Time
+}
+
+// Recount writes the sums of a resource anew from what the module counted of its runs. It follows RecountStart in the same
+// transaction, and the module reads its runs between the two. It makes up what was never reported, as by an earlier build. A run
+// that ends while the module reads keeps its report, which is added afterwards.
+func (s *Service) Recount(ctx context.Context, tx tenancy.Tx, scope tenancy.Scope, id uuid.UUID, c Counted) error {
 	q := projectsdb.New(tx)
 	org := scope.Organization().ID()
 	placed, err := q.PlacedResources(ctx, projectsdb.PlacedResourcesParams{OrgID: org, Ids: []uuid.UUID{id}})
 	if err != nil || len(placed) == 0 {
 		return err
 	}
-	ended, going := []uuid.UUID{}, []uuid.UUID{}
-	for _, r := range runs {
+	ended, going := append([]uuid.UUID{}, c.Ended...), []uuid.UUID{}
+	for _, r := range c.Runs {
 		if r.Status == "" {
 			going = append(going, r.RunID)
 		} else {
 			ended = append(ended, r.RunID)
 		}
 	}
-	if err = q.DeleteReportsOfRuns(ctx, projectsdb.DeleteReportsOfRunsParams{OrgID: org, ResourceID: id, EndedIds: ended, GoingIds: going}); err != nil {
+	if err = q.DeleteReportsOfRuns(ctx, projectsdb.DeleteReportsOfRunsParams{OrgID: org, ResourceID: id, EndedIds: ended, GoingIds: going, Before: c.Before}); err != nil {
 		return err
 	}
-	if err = q.DeleteDays(ctx, projectsdb.DeleteDaysParams{OrgID: org, ResourceID: id, FromDay: dayOf(s.now()) + 1 - keptDays, IsFrom: true}); err != nil {
-		return err
-	}
-	ordered := slices.Clone(runs)
-	slices.SortStableFunc(ordered, func(a, b Report) int { return int(a.Number - b.Number) })
-	if err = s.add(ctx, q, org, id, workState{}, ordered); err != nil {
+	if err = s.recounted(ctx, q, org, id, c); err != nil {
 		return err
 	}
 	return s.fold(ctx, q, org, id)
+}
+
+// recounted writes the newest run, whether the default branch is failing, and the days, as counted.
+func (s *Service) recounted(ctx context.Context, q *projectsdb.Queries, org, id uuid.UUID, c Counted) error {
+	oldest := dayOf(s.now()) + 1 - keptDays
+	if err := q.DeleteDays(ctx, projectsdb.DeleteDaysParams{OrgID: org, ResourceID: id, FromDay: oldest, IsFrom: true}); err != nil {
+		return err
+	}
+	for _, d := range c.Days {
+		if d.Day < oldest {
+			continue
+		}
+		if err := addDay(ctx, q, org, id, d.Day, d.Runs, d.Failed); err != nil {
+			return err
+		}
+	}
+	if len(c.Runs) == 0 {
+		return nil
+	}
+	ordered := slices.Clone(c.Runs)
+	slices.SortStableFunc(ordered, func(a, b Report) int { return int(a.Number - b.Number) })
+	var state workState
+	for _, r := range ordered {
+		state, _ = state.after(r)
+	}
+	return writeState(ctx, q, org, id, state)
 }
 
 // The parts of the rows of WorkRows.

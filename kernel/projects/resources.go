@@ -2,6 +2,7 @@ package projects
 
 import (
 	"context"
+	"errors"
 	"slices"
 	"time"
 
@@ -341,6 +342,9 @@ func (s *Service) Remove(ctx context.Context, tx tenancy.Tx, scope tenancy.Scope
 	q := projectsdb.New(tx)
 	org := scope.Organization().ID()
 	r, full, err := s.owned(ctx, q, org, module, kind, id)
+	if errors.Is(err, ErrNotFound) {
+		return errors.Join(err, forgetUnplaced(ctx, q, org, id))
+	}
 	if err != nil {
 		return err
 	}
@@ -408,4 +412,13 @@ func (s *Service) Held(ctx context.Context, tx tenancy.Tx, scope tenancy.Scope, 
 		out = append(out, resource(projectsdb.GetResourceRow(r)))
 	}
 	return out, nil
+}
+
+// forgetUnplaced removes the reports of a resource that was removed before it had a place. One that another module holds is left.
+func forgetUnplaced(ctx context.Context, q *projectsdb.Queries, org, id uuid.UUID) error {
+	_, err := q.GetResource(ctx, projectsdb.GetResourceParams{OrgID: org, ID: id})
+	if tenancy.IsNoRows(err) {
+		return forgetWork(ctx, q, org, id)
+	}
+	return err
 }

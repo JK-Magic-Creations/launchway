@@ -1,4 +1,5 @@
 import type { ReactNode } from "react";
+import { formatTime } from "../kit/Time.tsx";
 import { Name } from "../repositories/Name.tsx";
 import type { Flight, FlightStep } from "./reads.ts";
 import { flightTook, stepEnded } from "./words.ts";
@@ -70,7 +71,10 @@ export function verdictOf(flight: Flight, steps: readonly FlightStep[]): Said {
       return flight.stopping === true
         ? {
             says: "This run is being stopped",
-            next: "It was canceled. It ends when the Stations have stopped its steps.",
+            next:
+              flight.clean_up === undefined
+                ? "It was canceled. It ends when the Stations have stopped its steps."
+                : `It was canceled. The steps that run always clean up once the rest has stopped, until ${formatTime(flight.clean_up.ends_at)} at the latest.`,
           }
         : running(steps);
     case "succeeded":

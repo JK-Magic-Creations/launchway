@@ -56,6 +56,15 @@ type Options struct {
 type Result struct {
 	Definition *Definition
 	Problems   Problems
+	// Pools are the pools the file names, with their places, in the order they are written: for a caller that knows the
+	// Organization's pools and can say which the file may not use.
+	Pools []PoolUse
+}
+
+// PoolUse is a pool a file names: the key it is written under and where.
+type PoolUse struct {
+	Path, Pool   string
+	Line, Column int
 }
 
 // Err returns the errors as one error, or nil. It is a Problems value, so errors.As finds it.
@@ -83,7 +92,7 @@ func (p *parser) result(def *Definition) Result {
 			return Result{Problems: p.problems}
 		}
 	}
-	return Result{Definition: def, Problems: p.problems}
+	return Result{Definition: def, Problems: p.problems, Pools: p.pools}
 }
 
 func newParser(opt Options) *parser {
@@ -97,6 +106,8 @@ type parser struct {
 	g        grammar
 	lines    []string
 	problems Problems
+	// pools are the pools the file names, for the Result.
+	pools []PoolUse
 	// blocked are positions where a structural problem was reported, so that the checks on the values there stay quiet.
 	blocked map[[2]int]bool
 	seen    map[string]bool

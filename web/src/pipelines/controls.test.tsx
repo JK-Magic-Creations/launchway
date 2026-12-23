@@ -285,6 +285,23 @@ describe("a Station that does not answer", () => {
     expect(screen.queryByRole("button", { name: "End it without the Station…" })).toBeNull();
   });
 
+  it("says until when a canceled run cleans up, and stops that by a second cancel", async () => {
+    const clean_up = { ends_at: "2999-03-01T11:00:00Z", note: "The steps that run always clean up." };
+    const sent = await open(
+      { ...stopping, clean_up },
+      { [cancel]: [problem(409, "conflict"), ok(flight({ status: "canceled" }))] },
+      [step("scan", "running")],
+    );
+    expect(screen.getByRole("region", { name: "How this run stands" }).textContent).toContain(
+      "clean up once the rest has stopped, until",
+    );
+    await press("Stop the clean-up too");
+    await screen.findByRole("alert");
+    await press("Stop the clean-up too");
+    await waitFor(() => expect(sent.filter((s) => s.route === cancel)).toHaveLength(2));
+    expect(sent.find((s) => s.route === cancel)?.body).not.toHaveProperty("force");
+  });
+
   it("says that a run waits for an older one to stop", async () => {
     await open({ status: "queued", finished_at: undefined, wait_reason: "older_stopping" }, {}, []);
     expect(screen.getByRole("heading", { name: "Waiting for an older run to stop" })).toBeTruthy();

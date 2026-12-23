@@ -3801,7 +3801,7 @@ type KernelStation struct {
 	PublicKey []byte
 	// class=operational
 	KeyVersion int32
-	// class=operational; note=capability labels of lower-case letters, digits, dots, dashes and equals signs, chosen by the Organization
+	// class=operational; note=capability labels of lower-case letters, digits, dots, underscores, dashes and equals signs, chosen by the Organization
 	Labels []string
 	// class=operational
 	JoinedAt time.Time
@@ -3883,7 +3883,7 @@ type KernelStationJoinCode struct {
 	PoolID uuid.UUID
 	// class=secret; enc=sealed; purpose=checking the secret of a join code; retention=row-lifetime; note=the SHA-256 of the secret, sealed under the Organization key with the row id as the row
 	VerifierSealed crypt.Sealed
-	// class=operational; note=capability labels of lower-case letters, digits, dots, dashes and equals signs, chosen by the Organization
+	// class=operational; note=capability labels of lower-case letters, digits, dots, underscores, dashes and equals signs, chosen by the Organization
 	Labels []string
 	// class=operational
 	UsesLeft int32
@@ -3929,6 +3929,14 @@ type KernelStationPool struct {
 	CreatedAt time.Time
 	// class=operational; note=the member who made the pool, a random id, unset when that was not recorded
 	CreatedBy pgtype.UUID
+	// class=operational; note=the ids of the resources whose work the pool takes, none meaning the ones that chose it as their own
+	Serves []uuid.UUID
+	// class=operational; note=beside each id of serves, the address, repository link, file and default branch the pipeline had when it was listed
+	ServesSources []string
+	// class=operational; note=since when the pool takes only the work of what it lists, none while it takes that of the pipelines that chose it
+	LimitedAt pgtype.Timestamptz
+	// class=operational; note=codes of what may have started the work the pool takes, none meaning any
+	ServesEvents []string
 }
 
 // class=operational; about=when each Station of an Organization was last seen

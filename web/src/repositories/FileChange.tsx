@@ -12,9 +12,8 @@ import { CommitPanel, type Committed } from "../pipelines/CommitForm.tsx";
 import { Saved } from "../pipelines/Saved.tsx";
 import { mark, type Saving, serverSaving } from "../pipelines/saving.ts";
 import { type RepositoryView, viewAddress } from "./addresses.ts";
-import { isBranch } from "./branches.ts";
-import { Failed } from "./Failed.tsx";
 import { Name } from "./Name.tsx";
+import { Failed, isBranch } from "./shared.tsx";
 import type { CodeSource } from "./source.ts";
 
 type Act = "new" | "edit" | "delete";

@@ -7,6 +7,7 @@ import (
 	"io"
 	"slices"
 	"strconv"
+	"strings"
 
 	"github.com/google/uuid"
 
@@ -55,19 +56,35 @@ type StepOutput struct {
 	SHA256     string
 }
 
-// runsOutputs is what a Station names, in the header Launchway-Station-Runs, when it hands files on between steps.
-const runsOutputs = "outputs"
+// What a Station names of what it runs, in the header Launchway-Station-Runs, for what was added to a step after the first release.
+const (
+	runsOutputs   = "outputs"
+	runsResources = "resources"
+	runsServices  = "services"
+)
 
 // For is the work as a Station that runs the named things is given it. One that does not name what the step needs would leave it out without
 // a word, as it knows no such field: it is given commands that say so and fail, and nothing of the step's own.
 func (w StepWork) For(runs []string) StepWork {
-	if len(w.Outputs)+len(w.Inputs) == 0 || slices.Contains(runs, runsOutputs) {
+	if w.Refused {
+		return w // the Station is given nothing of the step
+	}
+	var missing []string
+	for _, need := range []struct {
+		name string
+		is   bool
+	}{{runsOutputs, len(w.Outputs)+len(w.Inputs) > 0}, {runsServices, len(w.Services) > 0}, {runsResources, w.Resources != nil}} {
+		if need.is && !slices.Contains(runs, need.name) {
+			missing = append(missing, need.name)
+		}
+	}
+	if len(missing) == 0 {
 		return w
 	}
 	return StepWork{
 		FlightID: w.FlightID, Step: w.Step, Attempt: w.Attempt, RepositoryURL: w.RepositoryURL, Commit: w.Commit, Ref: w.Ref, RefKind: w.RefKind, Event: w.Event,
 		Checkout: definition.Checkout{Submodules: definition.SubmodulesOff}, Image: w.Image, TimeoutSeconds: w.TimeoutSeconds,
-		Run: "echo 'This Station is older than the server and cannot give the step its outputs. Update the Station, then run the Flight again.' >&2\nexit 1",
+		Run: "echo 'This Station is older than the server and cannot give the step its " + strings.Join(missing, " and ") + ". Update the Station, then run the Flight again.' >&2\nexit 1",
 	}
 }
 
@@ -224,7 +241,7 @@ func (f *Flights) OutputFile(ctx context.Context, u *work.Unit, item uuid.UUID, 
 	if err != nil {
 		return api.File{}, noOutput(err)
 	}
-	return tarFile(rd, needed[i].Name, ErrNoOutput), nil
+	return streamed(rd, needed[i].Name+".tar", ErrNoOutput), nil
 }
 
 // noOutput is ErrNoOutput for what is not there, and any other error as it is.
@@ -235,8 +252,8 @@ func noOutput(err error) error {
 	return err
 }
 
-// tarFile is a stored tar file as the server streams it, whole or in the part a Range names. gone is the answer when it was removed meanwhile.
-func tarFile(rd objectRead, name string, gone error) api.File {
+// streamed is a stored object as the server streams it, saved under the name and never shown, whole or in the part a Range names. gone is the answer when it was removed meanwhile.
+func streamed(rd objectRead, name string, gone error) api.File {
 	return api.File{Open: func(ctx context.Context, want api.ByteRange) (io.ReadCloser, api.FileInfo, error) {
 		total := rd.State().Size
 		start, length, ok := want.Resolve(total)
@@ -250,7 +267,7 @@ func tarFile(rd objectRead, name string, gone error) api.File {
 			}
 			return nil, api.FileInfo{}, err
 		}
-		return body, api.FileInfo{Media: "application/octet-stream", Name: name + ".tar", Total: total, Start: start, Length: length}, nil
+		return body, api.FileInfo{Media: "application/octet-stream", Name: name, Total: total, Start: start, Length: length}, nil
 	}}
 }
 
@@ -302,7 +319,7 @@ func outputProblem(s stepOf, in StepResult) (definition.Problem, bool) {
 		p.Suggestion = "write it there, or take the output out of the definition"
 	case CodeOutputTooLarge:
 		o, _ := outputOf(s.step(), in.Output)
-		p.Message = fmt.Sprintf("The output %[1]q of the step %[2]q cannot be handed on: it holds more bytes or files than the Organization allows (%[3]s.%[4]s, %[3]s.%[5]s, %[3]s.%[6]s), or more than a Station packs.", o.Name, step, Name, SettingArtifactMaxBytes, SettingArtifactMaxFlightBytes, SettingArtifactMaxFiles)
+		p.Message = fmt.Sprintf("The output %[1]q of the step %[2]q cannot be handed on: it holds more bytes or files than the Organization allows (%[3]s.%[4]s, %[3]s.%[5]s, %[3]s.%[6]s), more than a Station packs, or more than the storage of the Organization has room for.", o.Name, step, Name, SettingArtifactMaxBytes, SettingArtifactMaxFlightBytes, SettingArtifactMaxFiles)
 		p.Suggestion = "hand on less; raising the settings helps only up to what a Station packs, which the page of limits names"
 	case CodeOutputUnusable:
 		o, _ := outputOf(s.step(), in.Output)
