@@ -196,12 +196,12 @@ DELETE FROM git.commit_intents WHERE org_id = @org_id::uuid;
 
 -- name: StorageWanted :exec
 -- The repository is asked to be made: preparing from now, whatever it was.
-INSERT INTO git.repository_storage (org_id, id, state, reason, since)
+INSERT INTO git.repository_storage (org_id, id, state, reason, changed_at)
 VALUES (@org_id, @repository_id::uuid, 'preparing', '', @at)
-ON CONFLICT (org_id, id) DO UPDATE SET state = 'preparing', reason = '', since = EXCLUDED.since;
+ON CONFLICT (org_id, id) DO UPDATE SET state = 'preparing', reason = '', changed_at = EXCLUDED.changed_at;
 
 -- name: StorageFailed :exec
-UPDATE git.repository_storage SET state = 'failed', reason = @reason, since = @at
+UPDATE git.repository_storage SET state = 'failed', reason = @reason, changed_at = @at
 WHERE org_id = @org_id AND id = @repository_id::uuid;
 
 -- name: StorageMade :exec
@@ -209,7 +209,7 @@ DELETE FROM git.repository_storage WHERE org_id = @org_id AND id = @repository_i
 
 -- name: StorageOf :many
 -- The rows of the repositories named: one with no row is made.
-SELECT id AS repository_id, state, reason, since FROM git.repository_storage WHERE org_id = @org_id AND id = ANY(@ids::uuid[]);
+SELECT id AS repository_id, state, reason, changed_at FROM git.repository_storage WHERE org_id = @org_id AND id = ANY(@ids::uuid[]);
 
 -- name: StorageMadeOf :exec
 -- The rows of the repositories named that are on disk after all.

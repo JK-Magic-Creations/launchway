@@ -23,9 +23,9 @@ func TestARequestRelayedByAProgramOfThePublicProxyIsCountedAsShared(t *testing.T
 	}{
 		"a visitor":                       {map[string]string{"X-Forwarded-For": "203.0.113.7, 198.51.100.1", "X-Visitor": "203.0.113.7"}, "203.0.113.7"},
 		"no mark at all":                  {map[string]string{"X-Forwarded-For": "203.0.113.7, 198.51.100.1"}, "203.0.113.7"},
-		"an address the program chose":    {map[string]string{"X-Forwarded-For": "203.0.113.99, 198.51.100.1", "X-Visitor": "2001:db8::5"}, forwarded.Shared.String()},
-		"a mark that is not an address":   {map[string]string{"X-Forwarded-For": "203.0.113.7, 198.51.100.1", "X-Visitor": "203.0.113.7, 1.2.3.4"}, forwarded.Shared.String()},
-		"the program's own mark":          {map[string]string{"X-Forwarded-For": "203.0.113.7, 198.51.100.1", "X-Visitor": "203.0.113.7", "X-Program": "evil.example"}, forwarded.Shared.String()},
+		"an address the program chose":    {map[string]string{"X-Forwarded-For": "203.0.113.99, 198.51.100.1", "X-Visitor": "2001:db8::5"}, forwarded.Shared().String()},
+		"a mark that is not an address":   {map[string]string{"X-Forwarded-For": "203.0.113.7, 198.51.100.1", "X-Visitor": "203.0.113.7, 1.2.3.4"}, forwarded.Shared().String()},
+		"the program's own mark":          {map[string]string{"X-Forwarded-For": "203.0.113.7, 198.51.100.1", "X-Visitor": "203.0.113.7", "X-Program": "evil.example"}, forwarded.Shared().String()},
 		"not through the public proxy":    {map[string]string{"X-Forwarded-For": "10.9.9.9", "X-Program": "x", "X-Visitor": "203.0.113.99"}, "10.9.9.9"},
 		"an IPv4 visitor written as IPv6": {map[string]string{"X-Forwarded-For": "203.0.113.7, 198.51.100.1", "X-Visitor": "::ffff:203.0.113.7"}, "203.0.113.7"},
 	} {

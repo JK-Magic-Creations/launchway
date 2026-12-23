@@ -136,11 +136,11 @@ func (n Network) has(i int, a netip.Addr) bool {
 // Client is the address of the client the request came from: the peer's, unless the peer is the first trusted proxy, in which
 // case it is the address in X-Forwarded-For that is left, from the right, after one entry for each further named proxy. It is the
 // zero Addr when the peer cannot be read. A request that came through a further proxy, whose marks show it was relayed by a program,
-// is Shared's.
+// is Shared()'s.
 func (n Network) Client(r *http.Request) netip.Addr {
 	client, further := n.read(r)
 	if further && n.relayed(r, client) {
-		return Shared
+		return Shared()
 	}
 	return client
 }
@@ -309,4 +309,6 @@ func (n Network) With(m Marks) Network {
 
 // Shared is the one address every request relayed by a program on the public proxy's platform is counted under. Such a program can
 // write what it likes in X-Forwarded-For, so what is read there is nobody's address. It is in the discard prefix (RFC 6666).
-var Shared = netip.MustParseAddr("100::1")
+func Shared() netip.Addr {
+	return netip.AddrFrom16([16]byte{0x01, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0x01})
+}

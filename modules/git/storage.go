@@ -69,7 +69,7 @@ func (*Hosting) storageOf(ctx context.Context, u *work.Unit, bodies []Repository
 			bodies[i].Storage, bodies[i].StorageDetail = row.State, row.Reason
 			switch {
 			case row.State == StorageFailed:
-			case u.Now().Sub(row.Since) > storageWait:
+			case u.Now().Sub(row.ChangedAt) > storageWait:
 				bodies[i].Storage, bodies[i].StorageDetail = StorageFailed, detailLost
 			default:
 				bodies[i].StorageDetail = detailPreparing

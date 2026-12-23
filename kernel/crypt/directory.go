@@ -13,7 +13,7 @@ import (
 
 // DirectoryID is the id a value of the directory is bound to in place of an Organization's: the maximum uuid, which no
 // Organization has (their ids are made as version 7). The directory is what belongs to the installation and to no Organization:
-// the identity part's operators, their sessions and the codes the host issues. Its keys are kept apart (kernel.directory_keys),
+// the identity part's operators, their sessions and the codes the host issues. Its keys are kept apart (kernel.directory_keys, the peer key in kernel.peer_keys),
 // made, wrapped and opened with the same envelope, provider and reference policy as an Organization's, and a value sealed for the
 // directory opens for no Organization, nor the other way round (the id is part of what the envelope is bound to).
 func DirectoryID() uuid.UUID { return uuid.Max }
@@ -27,7 +27,7 @@ func scopeOrg(scope tenancy.Scope) uuid.UUID {
 	return id
 }
 
-// DirectoryKeyStore keeps the wrapped keys of the directory in the table kernel.directory_keys, which belongs to the installation.
+// DirectoryKeyStore keeps the wrapped keys of the directory, which belong to the installation.
 // Its methods run in a transaction bound to no Organization, which only the identity part's door opens.
 type DirectoryKeyStore interface {
 	// List returns every key of the directory, at most MaxKeys, by purpose and version.
