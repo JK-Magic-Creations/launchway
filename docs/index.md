@@ -1,7 +1,5 @@
 ---
-layout: page
-sidebar: false
-aside: false
+layout: false
 title: Launchway
 titleTemplate: Git hosting, pipelines and delivery
 level: frame
@@ -9,7 +7,7 @@ status: exists
 question: What is Launchway, how is it different, and where do I start?
 ---
 
-<Landing />
+<PortalHome />
 
 <!-- On the repository host the component above is not shown; this part is. -->
 

@@ -117,6 +117,7 @@ const overviewItems = [{
   text: 'Overview',
   items: [
     { text: "Overview", link: '/overview/' },
+    { text: "Features", link: '/features' },
     { text: "Product model", link: '/concepts/product-model' },
     { text: "Design principles", link: '/concepts/principles' },
     { text: "Security model", link: '/concepts/security-model' },
