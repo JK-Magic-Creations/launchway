@@ -86,13 +86,14 @@ Each statement runs in one transaction at the isolation read committed. The Inde
 | `ExpireJob` | Organization | read committed | the row already locked; `WHERE fence AND state = 'running'` | None | Not applicable | `jobs_pkey` |
 | `PromoteScheduled`, `PromoteScheduledAt` | Organization | read committed | `FOR UPDATE SKIP LOCKED` on the selected rows | A request that cancels | The job is skipped | `jobs_org_id_run_at_idx` |
 | `CountRunning` | Organization | read committed | none | None | Not applicable | the partial indexes of running jobs |
-| `ClaimJobs` | Organization | read committed | `FOR UPDATE SKIP LOCKED` on candidates | A request that cancels; a handler holding `CheckFence` | The job is skipped | `jobs_org_id_priority_run_at_id_any_idx`, `jobs_org_id_needs_priority_run_at_id_idx` |
+| `ClaimJobs` | Organization | read committed | `FOR UPDATE SKIP LOCKED` on candidates | A request that cancels or that was given the job by its key; a handler holding `CheckFence` | The job is skipped | `jobs_org_id_priority_run_at_id_any_idx`, `jobs_org_id_needs_priority_run_at_id_idx` |
 | `OrganizationNeeds` | Organization | read committed | none | None | Not applicable | the three partial indexes above |
 | `SettleOrganization`, `DropIdleOrganization` | Organization | read committed | the Round row the visit holds | None | Already held | `job_orgs_pkey` |
 | `CheckFence` | Organization | read committed | `FOR KEY SHARE` on the job row | A claim or expiry, which skip the row | The claim or expiry skips until the writer ends | `jobs_pkey` |
 | `ExtendLease` | Organization | read committed | row update, key columns unchanged | None | Does not conflict with `CheckFence` | `jobs_pkey` |
 | `CompleteJob`, `FailJob`, `ParkJob`, `ReleaseJob`, `DeferJob` | Organization | read committed | the job row, by fence | None; only the holder of the fence writes | Not applicable | `jobs_pkey` |
 | `InsertJob`, `InsertJobs`, `InsertWake` | the caller's | read committed | none beyond the new rows; the unique index on the deduplication key | Another insert with the same key | The unique index decides which insert wins | `jobs_org_id_topic_dedup_key_key` for a key |
+| `FindPending` | the caller's | read committed | `FOR KEY SHARE` on the job row that holds the key, until the caller commits | A claim or a promotion, which skip the row; a cancel, which waits | A claim in progress is waited for; the job is then not waiting and the insert is tried again | `jobs_org_id_topic_dedup_key_key` |
 | `CancelJob`, `RetryJob` | the caller's | read committed | the job row | The claim and the promotion, which skip it | Not applicable; cancel matches only scheduled or pending rows and retry only failed or parked rows | `jobs_pkey` |
 
 ## Concurrent cases

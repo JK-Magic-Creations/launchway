@@ -348,7 +348,9 @@ func RetryDelay(attempt int, base, limit time.Duration) time.Duration {
 }
 
 // DedupKey makes the job unique for its Organization and kind while it is waiting: another Enqueue with the same key finds
-// this job and returns its id instead of making a second one. A job that has started no longer holds the key.
+// this job and returns its id instead of making a second one. The job found does not start before the transaction that
+// found it has ended, so that transaction's change is not missed; it waits as long as that transaction is open, and a
+// Cancel of it waits too. A job that has started no longer holds the key.
 func DedupKey(key string) Option { return func(o *options) { o.dedup = &key } }
 
 // Priority puts the job before others of its Organization with a lower number (the default is zero; negative is lower).
@@ -405,7 +407,7 @@ func encode(payload any) ([]byte, error) {
 // exists if and only if that transaction commits. payload is marshalled as JSON (json.RawMessage is used as it is; nil is {}).
 //
 // With DedupKey, a job of the same kind and key that is still waiting is returned instead of a second one, and nothing is
-// written. The kind need not be registered on the server that enqueues it: any server of the cell may run it, and a server
+// written. That job is held until tx ends: no server starts it before, so its run sees what tx committed. The kind need not be registered on the server that enqueues it: any server of the cell may run it, and a server
 // that does not know the kind parks the job, with the reason, instead of dropping it.
 func (q *Queue) Enqueue(ctx context.Context, tx tenancy.Tx, scope tenancy.Scope, kind string, payload any, opts ...Option) (JobID, error) {
 	if err := holds(scope); err != nil {
@@ -427,7 +429,7 @@ func (q *Queue) Enqueue(ctx context.Context, tx tenancy.Tx, scope tenancy.Scope,
 	}
 	org := scope.Organization().ID()
 	jq := jobsdb.New(tx)
-	// A job that finishes between the failed insert and the read of its key leaves the key free: the second try inserts.
+	// A job that is claimed or removed between the failed insert and the read of its key leaves the key free: the second try inserts.
 	for range 2 {
 		id, err := uuid.NewV7()
 		if err != nil {
