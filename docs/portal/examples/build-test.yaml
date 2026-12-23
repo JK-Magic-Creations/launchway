@@ -1,0 +1,15 @@
+pipeline: shop
+on:
+  push:
+    branches: [main]
+defaults:
+  image: docker.io/library/python:3.13
+steps:
+  test:
+    run: python -m unittest
+  build:
+    needs: test
+    run: python -m zipapp shop -o shop.pyz
+    artifacts:
+      - name: shop
+        paths: [shop.pyz]

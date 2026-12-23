@@ -1,0 +1,716 @@
+{
+ "groups": [
+  {
+   "name": "Keep your code",
+   "features": [
+    {
+     "id": "repositories",
+     "name": "Private Git repositories",
+     "line": "Clone, fetch and push with the Git you already use.",
+     "detail": "A new repository is private. Rename it and the old address keeps working. Delete it and it waits in the trash, where you can restore it.",
+     "example": "git clone git@launchway.example.com:acme/hello.git",
+     "from": {
+      "rows": [
+       {
+        "area": "git-hosting",
+        "row": "Create a repository with owner"
+       },
+       {
+        "area": "git-hosting",
+        "row": "Rename a repository"
+       },
+       {
+        "area": "git-hosting",
+        "row": "Delete a repository to a trash"
+       }
+      ]
+     }
+    },
+    {
+     "id": "ssh",
+     "name": "Push with your SSH key",
+     "line": "Add a key once and push without a password.",
+     "detail": "Paste the public half of your key on your account page. Weak keys are refused. The private half never leaves your computer.",
+     "example": "ssh-keygen -t ed25519\ngit push origin main",
+     "from": {
+      "rows": [
+       {
+        "area": "git-ssh-mirrors-and-large-files",
+        "row": "Clone, fetch and push over SSH"
+       },
+       {
+        "area": "git-ssh-mirrors-and-large-files",
+        "row": "A person adds SSH keys"
+       },
+       {
+        "area": "git-ssh-mirrors-and-large-files",
+        "row": "Weak key types"
+       }
+      ]
+     }
+    },
+    {
+     "id": "deploy-keys",
+     "name": "Keys for programs",
+     "line": "Let one tool read one repository, and nothing else.",
+     "detail": "A deploy key belongs to a program, not a person. It opens only the repositories you name, and reads only unless you allow writing.",
+     "from": {
+      "rows": [
+       {
+        "area": "git-ssh-mirrors-and-large-files",
+        "row": "A deploy key gives"
+       }
+      ]
+     }
+    },
+    {
+     "id": "branch-rules",
+     "name": "Rules for branches and tags",
+     "line": "Stop a branch from being deleted, rewritten or pushed to directly.",
+     "detail": "A rule covers one repository or the whole organization, and is checked on every push. With no rule at all, history still cannot be overwritten and tags cannot move.",
+     "from": {
+      "rows": [
+       {
+        "area": "git-hosting",
+        "row": "Force push to a branch"
+       },
+       {
+        "area": "git-hosting",
+        "row": "Delete the default branch by pushing"
+       },
+       {
+        "area": "git-hosting",
+        "row": "Moving or deleting a tag"
+       }
+      ]
+     }
+    },
+    {
+     "id": "mirrors",
+     "name": "Copy to another Git host",
+     "line": "Every push is copied to a second home for your code.",
+     "detail": "One of your Stations does the copying and holds the password for the other host. Launchway never has it. A failed copy is tried again.",
+     "limit": "Copies go out over HTTPS. Copying in from another host is planned.",
+     "from": {
+      "rows": [
+       {
+        "area": "git-ssh-mirrors-and-large-files",
+        "row": "A push mirror sends"
+       }
+      ]
+     }
+    },
+    {
+     "id": "browse",
+     "name": "Read code in the browser",
+     "line": "Files, branches, tags and commits.",
+     "detail": "Open a repository to see its files at any branch, tag or commit, and what each commit changed.",
+     "example": "launchway git list-commits hello",
+     "from": {
+      "part": "Web application"
+     }
+    },
+    {
+     "id": "import",
+     "name": "Bring a repository with its history",
+     "line": "Move from another host and check that nothing was lost.",
+     "detail": "Parts of the import and of the check that every branch and tag arrived exist. Until it is finished, `git push --all` and `git push --tags` to a new repository bring your branches and tags over.",
+     "from": {
+      "rows": [
+       {
+        "area": "git-ssh-mirrors-and-large-files",
+        "row": "Import a repository from another host"
+       },
+       {
+        "area": "git-ssh-mirrors-and-large-files",
+        "row": "Every imported repository"
+       }
+      ]
+     }
+    },
+    {
+     "id": "pull-requests",
+     "name": "Pull requests and reviews",
+     "line": "Discuss a change, then merge it when its tests pass.",
+     "detail": "Open a pull request from a branch, read its changed files and who owns them, and close or reopen it. Reviews and merging are being built.",
+     "limit": "Until merging is built, share branches and merge with Git on your own computer.",
+     "from": {
+      "rows": [
+       {
+        "area": "pull-requests",
+        "row": "Open, list, read and edit"
+       },
+       {
+        "area": "pull-requests",
+        "row": "A pull request shows its changed files"
+       },
+       {
+        "area": "pull-requests",
+        "row": "Close and reopen"
+       },
+       {
+        "area": "pull-requests",
+        "row": "Merge methods per repository"
+       }
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "name": "Build and test it",
+   "features": [
+    {
+     "id": "pipeline-file",
+     "name": "A pipeline in one file",
+     "line": "Steps, a container image and your commands.",
+     "detail": "The file lives beside your code. Launchway checks it before anything runs and names the line of every problem.",
+     "example": "steps:\n  test:\n    image: docker.io/library/python:3.13\n    run: python -m unittest",
+     "from": {
+      "rows": [
+       {
+        "area": "pipeline-definition",
+        "row": "Default pipeline file"
+       },
+       {
+        "area": "pipelines",
+        "row": "Check the text of a pipeline file"
+       }
+      ]
+     }
+    },
+    {
+     "id": "on-push",
+     "name": "Run on every push",
+     "line": "Choose which branches, tags or files start a run.",
+     "detail": "A run is called a Flight. It uses the pipeline file from the commit you pushed. A signed-in person can also start one by hand.",
+     "example": "on:\n  push:\n    branches: [main]\n    paths: [src/*]",
+     "from": {
+      "rows": [
+       {
+        "area": "pipeline-definition",
+        "row": "On: what starts a Flight"
+       }
+      ]
+     }
+    },
+    {
+     "id": "order",
+     "name": "Steps in order, or at the same time",
+     "line": "Say what a step needs. The rest can run side by side.",
+     "detail": "Steps that need nothing from each other can run at once. A condition can leave a step out, for example on every branch but one.",
+     "example": "notes:\n  needs: [test, lint]\n  when: { if: \"flight.branch == 'main'\" }\n  run: cp CHANGELOG.md notes.md",
+     "from": {
+      "rows": [
+       {
+        "area": "pipeline-definition",
+        "row": "Steps as a list that runs"
+       },
+       {
+        "area": "pipeline-definition",
+        "row": "Steps as a mapping keyed"
+       }
+      ]
+     }
+    },
+    {
+     "id": "logs",
+     "name": "Read the log while a step runs",
+     "line": "Follow along, or read it later.",
+     "detail": "The log reaches Launchway every two seconds. Read it on the run's page, with the command line, the API or an assistant.",
+     "example": "launchway pipelines read-step-log <flight-id> test --out -",
+     "from": {
+      "rows": [
+       {
+        "area": "pipelines",
+        "row": "Follow the log of a step"
+       }
+      ]
+     }
+    },
+    {
+     "id": "artifacts",
+     "name": "Keep the files a step makes",
+     "line": "Name them in the file and download them later.",
+     "detail": "Called artifacts: a built program, a report, anything in the step’s folder.",
+     "example": "artifacts:\n  - name: shop\n    paths: [shop.pyz]",
+     "from": {
+      "rows": [
+       {
+        "area": "pipeline-execution",
+        "row": "Keeping an artifact never"
+       }
+      ]
+     }
+    },
+    {
+     "id": "test-results",
+     "name": "Test results you can read",
+     "line": "See which tests failed, not a wall of text.",
+     "detail": "A run shows how its tests ended and which failed, with their history, and marks a test that fails only sometimes. Coverage over time and setting a flaky test aside are still to come.",
+     "from": {
+      "rows": [
+       {
+        "area": "build-scan-and-sign",
+        "row": "A step names test results"
+       },
+       {
+        "area": "build-scan-and-sign",
+        "row": "Each test has a history of every run"
+       },
+       {
+        "area": "build-scan-and-sign",
+        "row": "Coverage is read from a report"
+       },
+       {
+        "area": "build-scan-and-sign",
+        "row": "A test that fails and passes"
+       },
+       {
+        "area": "build-scan-and-sign",
+        "row": "A flaky test can be quarantined"
+       }
+      ]
+     }
+    },
+    {
+     "id": "matrix",
+     "name": "One step, many versions",
+     "line": "Run the same step for each version you support.",
+     "detail": "Write the list once and get one run of the step for each entry.",
+     "from": {
+      "rows": [
+       {
+        "area": "fan-out-services-and-caches",
+        "row": "A matrix runs a step"
+       }
+      ]
+     }
+    },
+    {
+     "id": "services",
+     "name": "Databases beside a step, and caches",
+     "line": "Start what your tests need, and keep downloads between runs.",
+     "detail": "A step will be able to name a database or a queue to start beside it, and folders to keep for next time.",
+     "from": {
+      "rows": [
+       {
+        "area": "fan-out-services-and-caches",
+        "row": "A step names service containers"
+       },
+       {
+        "area": "fan-out-services-and-caches",
+        "row": "Caches are scoped by trust"
+       }
+      ]
+     }
+    },
+    {
+     "id": "schedules",
+     "name": "Runs on a schedule",
+     "line": "Every night, or every Monday at nine.",
+     "detail": "Set in the pipeline file, in a time zone you name.",
+     "from": {
+      "rows": [
+       {
+        "area": "triggers-and-schedules",
+        "row": "A schedule starts a Flight"
+       }
+      ]
+     }
+    },
+    {
+     "id": "library",
+     "name": "Shared steps",
+     "line": "Write a step once and use it in every repository.",
+     "detail": "Shared steps will live in Git and be used at an exact version, so a change to one never surprises you.",
+     "from": {
+      "part": "Shared library and extensions"
+     }
+    }
+   ]
+  },
+  {
+   "name": "Run it on your own machines",
+   "features": [
+    {
+     "id": "stations",
+     "name": "Run jobs on your own machines",
+     "line": "A laptop, a server: anything with Podman or Docker.",
+     "detail": "A Station is the small program that does the work. It calls out to Launchway, so you open nothing to the internet.",
+     "example": "station run --executor container --runtime podman …",
+     "from": {
+      "rows": [
+       {
+        "area": "pipeline-execution",
+        "row": "Outbound-only Station enrollment"
+       }
+      ]
+     }
+    },
+    {
+     "id": "kubernetes",
+     "name": "Run jobs in Kubernetes",
+     "line": "Each step is a pod of its own, removed when it ends.",
+     "detail": "Install the Station with its Helm chart, in a namespace kept for steps.",
+     "example": "station:\n  enabled: true\n  executor:\n    kubernetes:\n      enabled: true",
+     "limit": "An image that needs a login to download does not work yet.",
+     "from": {
+      "rows": [
+       {
+        "area": "operations-and-migration",
+        "row": "A Helm chart installs"
+       },
+       {
+        "area": "pipeline-execution",
+        "row": "Executors: a rootless"
+       }
+      ]
+     }
+    },
+    {
+     "id": "secrets",
+     "name": "Secrets that stay with you",
+     "line": "The file says where a secret is, never what it is.",
+     "detail": "Your Station reads the value from a file, a secret manager or Kubernetes at the moment of use, and hides it in the output. An administrator decides which pipeline may have it.",
+     "example": "secrets:\n  UPLOAD_TOKEN: { store: files, key: upload-token }",
+     "from": {
+      "rows": [
+       {
+        "area": "pipeline-execution",
+        "row": "A Station resolves a secret reference"
+       }
+      ]
+     }
+    },
+    {
+     "id": "takeover",
+     "name": "Another machine takes over",
+     "line": "If a Station stops, its work goes to the next one.",
+     "detail": "Work is lent to a Station for a short time and can be taken by another when that time runs out. Handing it over at once, and the tests that prove it, are being built.",
+     "from": {
+      "rows": [
+       {
+        "area": "pipeline-execution",
+        "row": "Leases with a time to live"
+       },
+       {
+        "area": "pipeline-execution",
+        "row": "Expired lease deleted conditionally"
+       }
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "name": "Put it live",
+   "features": [
+    {
+     "id": "environments",
+     "name": "Places to put your code",
+     "line": "Name development, staging and production, in order.",
+     "detail": "These are called environments. Each can have protection and hours when it accepts changes. Production is never made weaker by a guess.",
+     "example": "launchway delivery list-environments",
+     "limit": "You can describe environments today. Launchway does not put anything into them yet.",
+     "from": {
+      "rows": [
+       {
+        "area": "delivery",
+        "row": "An environment is a named place"
+       },
+       {
+        "area": "delivery",
+        "row": "Environments are put in a promotion order"
+       }
+      ]
+     }
+    },
+    {
+     "id": "freezes",
+     "name": "Quiet times",
+     "line": "Say when nobody should change production.",
+     "detail": "Set a freeze with a reason, then ask whether now is a good time. Your own scripts can ask too.",
+     "example": "launchway delivery check-environment <environment>",
+     "limit": "It answers the question. Nothing is stopped by it until launches are built.",
+     "from": {
+      "rows": [
+       {
+        "area": "delivery",
+        "row": "Freeze windows refuse"
+       },
+       {
+        "area": "delivery",
+        "row": "A check says whether"
+       }
+      ]
+     }
+    },
+    {
+     "id": "approvals",
+     "name": "Approval before production",
+     "line": "A run waits until a person says yes.",
+     "detail": "Called a Clearance. You will choose who may give it and how many people must agree. An AI assistant will never be able to. Today a pipeline file that asks for one is refused, with the reason.",
+     "from": {
+      "rows": [
+       {
+        "area": "delivery",
+        "row": "An approval step stops a Flight"
+       },
+       {
+        "area": "delivery",
+        "row": "An automated agent can never"
+       }
+      ]
+     }
+    },
+    {
+     "id": "launches",
+     "name": "Put a build live, and take it back",
+     "line": "One record of what went where, and a way back.",
+     "detail": "A Launch is Launchway’s word for a deployment. Today a step can run your own deployment command, and Launchway records the step.",
+     "from": {
+      "rows": [
+       {
+        "area": "delivery",
+        "row": "Every Launch is a record"
+       }
+      ]
+     }
+    },
+    {
+     "id": "gradual",
+     "name": "Go live a little at a time",
+     "line": "A few visitors first, then everyone.",
+     "detail": "If a check fails on the way, the old version comes back.",
+     "from": {
+      "rows": [
+       {
+        "area": "delivery",
+        "row": "A canary Launch waits"
+       }
+      ]
+     }
+    },
+    {
+     "id": "toggles",
+     "name": "Turn a feature on or off",
+     "line": "Change what people see without a new build.",
+     "detail": "Yes-or-no switches with a state for each environment work through the API. The page and the libraries for your code do not exist yet.",
+     "from": {
+      "rows": [
+       {
+        "area": "delivery",
+        "row": "A feature toggle is a record"
+       }
+      ]
+     }
+    },
+    {
+     "id": "registry",
+     "name": "A home for images and packages",
+     "line": "Keep what you build beside the code it came from.",
+     "detail": "The design is written. Until it is built, a step can push to a registry you already have.",
+     "from": {
+      "part": "Registry and packages"
+     }
+    },
+    {
+     "id": "scans",
+     "name": "Find problems before they ship",
+     "line": "Leaked passwords, unsafe libraries, risky code.",
+     "detail": "Today you can run a scanner of your own as a step, and a failing step stops the ones that need it.",
+     "from": {
+      "rows": [
+       {
+        "area": "build-scan-and-sign",
+        "row": "Every built image is scanned"
+       }
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "name": "Know what happened, and who may do what",
+   "features": [
+    {
+     "id": "walls",
+     "name": "Walls between organizations",
+     "line": "One team’s data cannot be read by another.",
+     "detail": "The database itself enforces it, on every table, and a test proves it. A mistake in our code cannot leave it out.",
+     "from": {
+      "part": "Organizations and isolation"
+     }
+    },
+    {
+     "id": "passkeys",
+     "name": "Sign in with a passkey",
+     "line": "No password to steal.",
+     "detail": "Use your fingerprint, face or a security key. People have roles that say what they may do.",
+     "from": {
+      "part": "Organizations and their people"
+     }
+    },
+    {
+     "id": "record",
+     "name": "Every change is written down",
+     "line": "Who did what, when, and from where.",
+     "detail": "The record is saved together with the change, so one cannot exist without the other. Search it on a page or with a command.",
+     "example": "launchway audit list-audit-trail",
+     "from": {
+      "part": "Entry ledger"
+     }
+    },
+    {
+     "id": "encryption",
+     "name": "Stored secrets and content are encrypted",
+     "line": "Each organization has keys of its own.",
+     "detail": "The server refuses to start without its keys rather than store anything in the clear.",
+     "limit": "Whether a feature toggle is on or off is an exception, and is not encrypted.",
+     "from": {
+      "part": "Encryption at rest"
+     }
+    },
+    {
+     "id": "projects",
+     "name": "Find any project, and who owns it",
+     "line": "One searchable list, with your own labels.",
+     "detail": "Group projects, name an owner, and add tags and fields of your own.",
+     "example": "launchway inventory list-projects --q payments",
+     "limit": "Read and changed with the command line and the API. The page is being built.",
+     "from": {
+      "rows": [
+       {
+        "area": "records-events-and-notifications",
+        "row": "One searchable, filtered list of Projects"
+       }
+      ]
+     }
+    },
+    {
+     "id": "company-signin",
+     "name": "Company sign-in",
+     "line": "Use the account people already have at work.",
+     "detail": "Sign in through your own identity provider, with your groups turned into roles.",
+     "from": {
+      "rows": [
+       {
+        "area": "git-access-and-integration",
+        "row": "Passkeys, directory sign-in"
+       }
+      ]
+     }
+    },
+    {
+     "id": "boards",
+     "name": "Work items and boards",
+     "line": "Plan the work beside the code.",
+     "detail": "Items linked to the commits and runs that finish them.",
+     "from": {
+      "part": "Work tracking and dashboards"
+     }
+    },
+    {
+     "id": "devices",
+     "name": "Look after laptops and phones",
+     "line": "Know which devices your team uses.",
+     "detail": "The records of devices exist. Enrolling them and setting rules for them are planned.",
+     "from": {
+      "part": "Device management"
+     }
+    }
+   ]
+  },
+  {
+   "name": "Use it your way",
+   "features": [
+    {
+     "id": "cli",
+     "name": "The command line",
+     "line": "A command for each operation a token may use.",
+     "detail": "It asks your server what it can do, so it always fits the version you run. Answers come as a table, JSON or YAML.",
+     "example": "launchway git create-repository --name hello --visibility private",
+     "limit": "You build it from the source; there is no download yet.",
+     "from": {
+      "rows": [
+       {
+        "area": "command-line-mcp-and-skills",
+        "row": "The launchway command has one command"
+       }
+      ]
+     }
+    },
+    {
+     "id": "api",
+     "name": "An API you can try in the browser",
+     "line": "Every operation has a page with a form.",
+     "detail": "Your own server shows it, so what you read is what that server does.",
+     "example": "curl https://launchway.example.com/v1/openapi.json",
+     "from": {
+      "part": "API explorer"
+     }
+    },
+    {
+     "id": "assistants",
+     "name": "Tools for your AI assistant",
+     "line": "It works with your permissions, and never decides.",
+     "detail": "An assistant that speaks MCP can list repositories, read a failing log or make a pipeline. Launchway refuses it anything marked as a decision.",
+     "example": "https://launchway.example.com/v1/organizations/acme/mcp",
+     "from": {
+      "rows": [
+       {
+        "area": "command-line-mcp-and-skills",
+        "row": "The server serves the operations that agents"
+       }
+      ]
+     }
+    },
+    {
+     "id": "skills",
+     "name": "Ready-made skills for assistants",
+     "line": "Written know-how for common tasks.",
+     "detail": "Short guides an assistant can load, for example to find out why a run failed.",
+     "from": {
+      "rows": [
+       {
+        "area": "command-line-mcp-and-skills",
+        "row": "A skill guide for each area"
+       }
+      ]
+     }
+    },
+    {
+     "id": "install",
+     "name": "Install with Helm",
+     "line": "The server, the Git part and a Station.",
+     "detail": "The chart sets network rules, prepares the database and takes no secret as a value.",
+     "example": "helm install launchway deploy/chart -n launchway -f values.yaml",
+     "limit": "You build the images yourself for now.",
+     "from": {
+      "rows": [
+       {
+        "area": "operations-and-migration",
+        "row": "A Helm chart installs"
+       }
+      ]
+     }
+    },
+    {
+     "id": "backup",
+     "name": "Backup you can trust",
+     "line": "Copy the database, files and repositories, and prove it by restoring.",
+     "detail": "There are written steps for backing up and restoring, and a restore drill that proves them.",
+     "from": {
+      "rows": [
+       {
+        "area": "operations-and-migration",
+        "row": "Backup and restore of the database"
+       }
+      ]
+     }
+    }
+   ]
+  }
+ ]
+}
