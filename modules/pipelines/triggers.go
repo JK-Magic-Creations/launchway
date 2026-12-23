@@ -193,7 +193,7 @@ func allowedBefore(pr pipelinesdb.PipelinesPipeline, branch defaultBranch, full 
 	if len(pr.SecretRefsSince) > 0 && json.Unmarshal(pr.SecretRefsSince, &since) != nil {
 		return false
 	}
-	return slices.ContainsFunc(pr.SecretRefs, func(p string) bool { return since[p].Before(at) && anyMatch([]string{p}, full) })
+	return slices.ContainsFunc(pr.SecretRefs, func(p string) bool { return since[p].Before(at) && inScope([]string{p}, full) })
 }
 
 // The decisions a trigger records.
