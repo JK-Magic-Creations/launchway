@@ -10,6 +10,7 @@ import (
 	"io"
 	"io/fs"
 	"os"
+	"path/filepath"
 	"slices"
 	"strconv"
 	"strings"
@@ -37,7 +38,7 @@ func run(args []string, stdout, stderr io.Writer) int {
 		errOut.Println("usage: shardtest plan DIR SHARDS TIMES | shardtest judge DIR PACKAGE SECONDS")
 	}
 	if err != nil {
-		errOut.Println("shardtest: " + err.Error())
+		errOut.Println("shardtest:", err)
 		code = 2
 	}
 	if out.Err() != nil || errOut.Err() != nil {
@@ -86,7 +87,7 @@ func plan(path, shards, timesFile string, out *sink.Sink) (code int, err error) 
 
 // readTimes reads the measured times; a package with none yet has an empty file or none.
 func readTimes(path string) (times map[string]float64, err error) {
-	f, err := os.Open(path) //nolint:gosec // the path is the one the Makefile names
+	f, err := os.OpenInRoot(filepath.Dir(path), filepath.Base(path))
 	if errors.Is(err, fs.ErrNotExist) {
 		return map[string]float64{}, nil
 	}

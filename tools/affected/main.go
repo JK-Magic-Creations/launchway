@@ -38,7 +38,7 @@ func run(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 	names, why, err := answer(args, stdin)
 	switch {
 	case err != nil:
-		errOut.Println("affected: " + err.Error())
+		errOut.Println("affected:", err)
 		code = 2
 	default:
 		errOut.Println("affected: " + why)

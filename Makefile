@@ -161,7 +161,7 @@ warm: tools
 	go build ./...
 	go vet ./...
 	go test -timeout $(GO_TEST_TIMEOUT) -race -cover -vet=off -count=1 -run '^$$' $(TEST_PACKAGES)
-	go test -timeout $(GO_TEST_TIMEOUT) -race -vet=off -count=1 -run '^$$' ./tools/archtest
+	go test -timeout $(GO_TEST_TIMEOUT) -race -vet=off -count=1 $(ONE_CHECKER) -run '^$$' ./tools/archtest
 
 # The step image carries the pinned tools (deploy/images/kernel-ci/Containerfile), each with a stamp that names its version and the
 # toolchain it was built with. A tool that is there with exactly this version and toolchain is copied after its checksum (recorded when
@@ -264,9 +264,13 @@ data-inventory: $(GATE_STAMP)
 # These two packages run here and nowhere else (the test gate leaves them out), under the same coverage floor.
 ARCH_PACKAGES := ./tools/archtest ./tools/migcheck
 ARCH_REPORT := $(CURDIR)/bin/coverage-arch.txt
+# go/types has a data race between Checker.isComplete and Named.unpack when packages that share imported types are checked side
+# by side (https://go.dev/issue/81122, open in go1.27.5). The package loader takes the number of its checkers from GOMAXPROCS
+# when it is initialised, so the test binaries of the arch gate, and nothing that builds them, run on one.
+ONE_CHECKER := -exec 'env GOMAXPROCS=1'
 arch: $(GATE_STAMP)
 	@mkdir -p bin
-	$(PG) go test -timeout $(GO_TEST_TIMEOUT) -count=1 -race -cover $(ARCH_PACKAGES) > $(ARCH_REPORT) 2>&1 || { cat $(ARCH_REPORT); exit 1; }
+	$(PG) go test -timeout $(GO_TEST_TIMEOUT) -count=1 -race -cover $(ONE_CHECKER) $(ARCH_PACKAGES) > $(ARCH_REPORT) 2>&1 || { cat $(ARCH_REPORT); exit 1; }
 	@cat $(ARCH_REPORT)
 	$(TOOLBIN)/covercheck quality/rules.json < $(ARCH_REPORT)
 
@@ -397,7 +401,7 @@ test-affected: tools
 test: tools
 	@mkdir -p bin
 	@export $(PG); \
-	sh scripts/ci/shard-test.sh $(SHARDED) $(TEST_SHARDS) $(GO_TEST_TIMEOUT) quality/shard-times-server.txt > $(SHARD_REPORT) 2>&1 & shards=$$!; \
+	sh scripts/ci/shard-test.sh $(SHARDED) $(TEST_SHARDS) $(GO_TEST_TIMEOUT) scripts/ci/shard-times-server.txt > $(SHARD_REPORT) 2>&1 & shards=$$!; \
 	go test -timeout $(GO_TEST_TIMEOUT) -count=1 -race -cover $(UNSHARDED_PACKAGES) > $(COVERAGE_REPORT) 2>&1; rest=$$?; \
 	wait $$shards; sharded=$$?; cat $(SHARD_REPORT) >> $(COVERAGE_REPORT); \
 	[ $$rest -eq 0 ] && [ $$sharded -eq 0 ] || { cat $(COVERAGE_REPORT); exit 1; }

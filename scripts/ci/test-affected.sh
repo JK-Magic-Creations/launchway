@@ -27,7 +27,7 @@ if [ -s "$work/rest" ]; then
 	xargs go test -timeout "$timeout" -count=1 -race -cover <"$work/rest" >"$work/report" 2>&1 || status=1
 fi
 if [ -n "$sharded" ]; then
-	sh scripts/ci/shard-test.sh "$sharded" "$shards" "$timeout" quality/shard-times-server.txt >>"$work/report" 2>&1 || status=1
+	sh scripts/ci/shard-test.sh "$sharded" "$shards" "$timeout" scripts/ci/shard-times-server.txt >>"$work/report" 2>&1 || status=1
 fi
 cat "$work/report"
 if [ "$status" = 0 ] && [ -s "$work/report" ]; then covercheck quality/rules.json <"$work/report" || status=1; fi
