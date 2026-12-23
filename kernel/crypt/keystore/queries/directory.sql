@@ -31,3 +31,9 @@ ON CONFLICT DO NOTHING;
 -- name: RetirePeerKey :exec
 -- The active version is retired: a newer one is being made in the same transaction.
 UPDATE kernel.peer_keys SET state = 'retired', retired_at = now() WHERE state = 'active';
+
+-- name: RewrapDirectoryKey :execrows
+UPDATE kernel.directory_keys SET kek_ref = @kek_ref, key_wrapped = @key_wrapped WHERE id = @id;
+
+-- name: RewrapPeerKey :execrows
+UPDATE kernel.peer_keys SET kek_ref = @kek_ref, key_wrapped = @key_wrapped WHERE id = @id;

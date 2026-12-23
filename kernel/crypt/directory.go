@@ -37,6 +37,8 @@ type DirectoryKeyStore interface {
 	Insert(ctx context.Context, tx tenancy.Tx, rec KeyRecord) (bool, error)
 	// Retire makes the active key of the purpose a retired one, if there is one.
 	Retire(ctx context.Context, tx tenancy.Tx, p Purpose) error
+	// Rewrap replaces the wrapped bytes and the reference of one key.
+	Rewrap(ctx context.Context, tx tenancy.Tx, p Purpose, id uuid.UUID, ref KeyRef, wrapped Wrapped) error
 }
 
 // GlobalDoor runs fn in a transaction bound to no Organization; the identity part hands one to ProvisionDirectory, since this part
@@ -126,6 +128,57 @@ func (s *Service) RotatePeerKey(ctx context.Context, read, write GlobalDoor) (ui
 		return 0, err
 	}
 	return newest + 1, nil
+}
+
+// RewrapDirectory wraps every key of the directory, the peer keys among them, under the reference the policy now names, and returns
+// how many it changed: Rewrap for what belongs to no Organization. The old reference must still unwrap while it runs, and a key
+// already under the right reference is left alone, so the run can be repeated.
+func (s *Service) RewrapDirectory(ctx context.Context, read, write GlobalDoor) (int, error) {
+	if s.dir == nil {
+		return 0, ErrNotConfigured
+	}
+	ref, err := s.refs.RefFor(ctx, DirectoryID())
+	if err != nil {
+		return 0, providerError(err)
+	}
+	var recs []KeyRecord
+	if err = read(ctx, func(ctx context.Context, tx tenancy.Tx) (err error) {
+		recs, err = s.dir.List(ctx, tx)
+		return err
+	}); err != nil {
+		return 0, err
+	}
+	type moved struct {
+		rec     KeyRecord
+		wrapped []byte
+	}
+	var todo []moved
+	for _, r := range recs {
+		if r.State == StateDestroyed || r.Ref == ref {
+			continue
+		}
+		w, werr := s.rewrapOne(ctx, DirectoryID(), r, ref)
+		if werr != nil {
+			return 0, werr
+		}
+		todo = append(todo, moved{r, w})
+	}
+	if len(todo) == 0 {
+		return 0, nil
+	}
+	err = write(ctx, func(ctx context.Context, tx tenancy.Tx) error {
+		for _, m := range todo {
+			if werr := s.dir.Rewrap(ctx, tx, m.rec.Purpose, m.rec.ID, ref, NewWrapped(m.wrapped)); werr != nil {
+				return werr
+			}
+		}
+		return nil
+	})
+	s.cache.expire(DirectoryID())
+	if err != nil {
+		return 0, err
+	}
+	return len(todo), nil
 }
 
 // Derived is a secret made from one version of the installation's peer key (DirectoryDerived).

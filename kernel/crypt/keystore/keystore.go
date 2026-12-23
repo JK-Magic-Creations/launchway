@@ -124,6 +124,24 @@ func (Directory) Retire(ctx context.Context, tx tenancy.Tx, p crypt.Purpose) err
 	return nil
 }
 
+// Rewrap replaces the wrapped bytes and the reference of one key of the directory.
+func (Directory) Rewrap(ctx context.Context, tx tenancy.Tx, p crypt.Purpose, id uuid.UUID, ref crypt.KeyRef, wrapped crypt.Wrapped) error {
+	var n int64
+	var err error
+	if p == crypt.PurposePeer {
+		n, err = keysdb.New(tx).RewrapPeerKey(ctx, keysdb.RewrapPeerKeyParams{ID: id, KekRef: string(ref), KeyWrapped: wrapped})
+	} else {
+		n, err = keysdb.New(tx).RewrapDirectoryKey(ctx, keysdb.RewrapDirectoryKeyParams{ID: id, KekRef: string(ref), KeyWrapped: wrapped})
+	}
+	if err == nil && n != 1 {
+		err = crypt.ErrNoKey
+	}
+	if err != nil {
+		return fmt.Errorf("crypt: rewrap a key of the directory: %w", err)
+	}
+	return nil
+}
+
 // Insert adds an active key of the directory, and says whether it was added.
 func (Directory) Insert(ctx context.Context, tx tenancy.Tx, rec crypt.KeyRecord) (bool, error) {
 	var n int64

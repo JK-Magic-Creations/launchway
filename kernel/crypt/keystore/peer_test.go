@@ -1,6 +1,7 @@
 package keystore_test
 
 import (
+	"bytes"
 	"context"
 	"testing"
 	"time"
@@ -82,5 +83,42 @@ func TestRotatingThePeerKeyTwiceEndsTheFirstSecret(t *testing.T) {
 		if len(got) != 2 || got[0].Version != want || got[1].Version != want-1 || (want == 2) != (got[1] == first) {
 			t.Errorf("after the rotation to %d the versions are %d secrets", want, len(got))
 		}
+	}
+}
+
+// After the keys of the directory are rewrapped, a server that no longer has the old root key derives the same secret and opens
+// what was sealed for the directory.
+func TestTheDirectorysKeysMoveToAnotherRootKey(t *testing.T) {
+	cell := wall.NewCell(t)
+	scope := wall.NewOrganization(t, cell, "keys-rewrap")
+	door := func(ctx context.Context, fn func(context.Context, tenancy.Tx) error) error {
+		return tenancy.InOrg(ctx, scope, tenancy.Options{}, fn)
+	}
+	old, fresh := bytes.Repeat([]byte{1}, 32), bytes.Repeat([]byte{2}, 32)
+	server := func(ref crypt.KeyRef, keys map[crypt.KeyRef][]byte) *crypt.Service {
+		ring, err := crypt.NewKeyring(keys)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return crypttest.NewWith(t, ring, clock.NewFake(time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)), func(c *crypt.Config) {
+			c.Directory, c.Refs = keystore.NewDirectory(), crypt.FixedRef(ref)
+		})
+	}
+	before := server("old", map[crypt.KeyRef][]byte{"old": old})
+	for _, provision := range []func(context.Context, crypt.GlobalDoor, crypt.GlobalDoor) error{before.ProvisionDirectory, before.ProvisionPeerKey} {
+		if err := provision(t.Context(), door, door); err != nil {
+			t.Fatal(err)
+		}
+	}
+	secret := derived(t, before, door)[0]
+	both := server("new", map[crypt.KeyRef][]byte{"old": old, "new": fresh})
+	for want := 2; want >= 0; want -= 2 {
+		if n, err := both.RewrapDirectory(t.Context(), door, door); err != nil || n != want {
+			t.Fatalf("rewrapped %d, %v: want %d", n, err, want)
+		}
+	}
+	after := server("new", map[crypt.KeyRef][]byte{"new": fresh})
+	if got := derived(t, after, door)[0]; got != secret {
+		t.Error("another secret after the move")
 	}
 }

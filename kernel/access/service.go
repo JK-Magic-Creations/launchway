@@ -370,6 +370,17 @@ func (s *Service) RotatePeerKey(ctx context.Context) (uint32, error) {
 	return s.keys.RotatePeerKey(ctx, read, write)
 }
 
+// RewrapDirectory wraps the keys of the directory, the peer keys among them, under the key-encryption key the server is now given,
+// and returns how many it changed (crypt.Service.RewrapDirectory).
+func (s *Service) RewrapDirectory(ctx context.Context) (int, error) {
+	read, _ := s.keyDoors(string(crypt.PurposeData))
+	return s.keys.RewrapDirectory(ctx, read, func(ctx context.Context, fn func(ctx context.Context, tx tenancy.Tx) error) error {
+		return s.door.Write(ctx, func(ctx context.Context, tx tenancy.Tx) ([]directory.Entry, error) {
+			return []directory.Entry{{Kind: KindKeysRewrapped}}, fn(ctx, tx)
+		})
+	})
+}
+
 // keyDoors are the transactions a key of the directory is read and made in: the making is in the installation's trail.
 func (s *Service) keyDoors(purpose string) (read, write crypt.GlobalDoor) {
 	read = func(ctx context.Context, fn func(ctx context.Context, tx tenancy.Tx) error) error {

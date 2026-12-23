@@ -174,3 +174,39 @@ func (q *Queries) RetirePeerKey(ctx context.Context) error {
 	_, err := q.db.Exec(ctx, retirePeerKey)
 	return err
 }
+
+const rewrapDirectoryKey = `-- name: RewrapDirectoryKey :execrows
+UPDATE kernel.directory_keys SET kek_ref = $1, key_wrapped = $2 WHERE id = $3
+`
+
+type RewrapDirectoryKeyParams struct {
+	KekRef     string
+	KeyWrapped crypt.Wrapped
+	ID         uuid.UUID
+}
+
+func (q *Queries) RewrapDirectoryKey(ctx context.Context, arg RewrapDirectoryKeyParams) (int64, error) {
+	result, err := q.db.Exec(ctx, rewrapDirectoryKey, arg.KekRef, arg.KeyWrapped, arg.ID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
+const rewrapPeerKey = `-- name: RewrapPeerKey :execrows
+UPDATE kernel.peer_keys SET kek_ref = $1, key_wrapped = $2 WHERE id = $3
+`
+
+type RewrapPeerKeyParams struct {
+	KekRef     string
+	KeyWrapped crypt.Wrapped
+	ID         uuid.UUID
+}
+
+func (q *Queries) RewrapPeerKey(ctx context.Context, arg RewrapPeerKeyParams) (int64, error) {
+	result, err := q.db.Exec(ctx, rewrapPeerKey, arg.KekRef, arg.KeyWrapped, arg.ID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
