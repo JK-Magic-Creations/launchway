@@ -50,7 +50,7 @@ func (w *flightWorld) lockRow(t *testing.T, id uuid.UUID) (letGo func()) {
 }
 
 // waitForLocks waits until a number of sessions is held up by a lock.
-func (w *flightWorld) waitForLocks(t *testing.T, watch *testlib.Watcher, want int) {
+func waitForLocks(t *testing.T, watch *testlib.Watcher, want int) {
 	t.Helper()
 	for end := time.Now().Add(20 * time.Second); watch.LockWaiters(t.Context()) < want; time.Sleep(10 * time.Millisecond) {
 		if time.Now().After(end) {
@@ -83,7 +83,7 @@ func TestTheOlderFlightsOfABranchAreLockedOldestFirst(t *testing.T) {
 			return errors.Join(err, errUndone)
 		})
 	}()
-	w.waitForLocks(t, testlib.Watch(t, w.appURL), 1)
+	waitForLocks(t, testlib.Watch(t, w.appURL), 1)
 	for _, id := range older[1:] {
 		w.lockRow(t, id)()
 	}
@@ -114,18 +114,14 @@ func TestTwoPushesThatReplaceAtOnceCancelAndStartEachFlightOnce(t *testing.T) {
 		t.Fatalf("%d jobs, want one of each of the two pushes, twice", len(due))
 	}
 	ended := w.atOnce(t, due, w.flights.Replace)
-	w.waitForLocks(t, testlib.Watch(t, w.appURL), 2)
+	waitForLocks(t, testlib.Watch(t, w.appURL), 2)
 	letGo()
 	for range due {
 		if err := <-ended; err != nil {
 			t.Errorf("a job that replaces: %v", err)
 		}
 	}
-	for _, id := range append(older, between.ID) {
-		if c := w.flightOf(t, id).Cancel; c == nil || c.Cause != pipelines.CauseReplaced || c.ReplacedBy == nil || c.ReplacedBy.ID != newest.ID {
-			t.Errorf("the Flight %v: canceled %+v, want for Flight %d", id, c, newest.Number)
-		}
-	}
+	w.replacedBy(t, newest, append(older, between.ID)...)
 	if n := len(w.entriesOf(pipelines.KindCancelRequested)); n != 4 {
 		t.Errorf("%d cancels are recorded, want 4", n)
 	}
@@ -144,6 +140,16 @@ func TestTwoPushesThatReplaceAtOnceCancelAndStartEachFlightOnce(t *testing.T) {
 	}
 	w.take(t)
 	w.fix.NothingQueued(t, w.station)
+}
+
+// replacedBy checks that each of the Flights is canceled, and for the newest.
+func (w *flightWorld) replacedBy(t *testing.T, newest pipelines.Flight, ids ...uuid.UUID) {
+	t.Helper()
+	for _, id := range ids {
+		if c := w.flightOf(t, id).Cancel; c == nil || c.Cause != pipelines.CauseReplaced || c.ReplacedBy == nil || c.ReplacedBy.ID != newest.ID {
+			t.Errorf("the Flight %v: canceled %+v, want for Flight %d", id, c, newest.Number)
+		}
+	}
 }
 
 // atOnce runs jobs at the same moment, each in a unit of its own, and gives how each ended.

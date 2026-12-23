@@ -12,6 +12,11 @@ import (
 	"github.com/jk-magic-creations/launchway-kernel/modules/pipelines"
 )
 
+// toFile is the change of a pipeline to another file.
+func toFile(path string) func(uuid.UUID) pipelines.Change {
+	return func(uuid.UUID) pipelines.Change { return pipelines.Change{DefinitionPath: &path} }
+}
+
 // One who holds every permission but pipelines.credentials (a person's agent, among others) makes and changes pipelines, and brings none to a
 // secret it did not have, by any of the ways there are; each of the ways is open to one who holds it.
 func TestWhateverBringsAPipelineToASecretNeedsTheRight(t *testing.T) {
@@ -23,17 +28,13 @@ func TestWhateverBringsAPipelineToASecretNeedsTheRight(t *testing.T) {
 		own    bool   // the pipeline itself has a grant
 		needs  bool
 	}{
-		"another credential":           {func(uuid.UUID) pipelines.Change { return pipelines.Change{Credential: &other} }, false, "plain", false, true},
-		"no credential":                {func(uuid.UUID) pipelines.Change { return pipelines.Change{Credential: &keys.SecretRef{}} }, false, "plain", false, false},
-		"other refs":                   {func(uuid.UUID) pipelines.Change { return pipelines.Change{SecretRefs: &[]string{"refs/heads/next"}} }, false, "plain", false, true},
-		"another file, with no grants": {func(uuid.UUID) pipelines.Change { return pipelines.Change{DefinitionPath: ptr("ci/b.yaml")} }, true, "plain", false, false},
-		"another file, read with a credential": {func(uuid.UUID) pipelines.Change {
-			return pipelines.Change{DefinitionPath: ptr("config/production.env")}
-		}, false, "", false, true},
-		"the same file, read with a credential": {func(uuid.UUID) pipelines.Change {
-			return pipelines.Change{DefinitionPath: ptr(".launchway/pipeline.yaml")}
-		}, false, "", false, false},
-		"another file of a repository with grants": {func(uuid.UUID) pipelines.Change { return pipelines.Change{DefinitionPath: ptr("ci/b.yaml")} }, true, "granted", false, true},
+		"another credential":                       {func(uuid.UUID) pipelines.Change { return pipelines.Change{Credential: &other} }, false, "plain", false, true},
+		"no credential":                            {func(uuid.UUID) pipelines.Change { return pipelines.Change{Credential: &keys.SecretRef{}} }, false, "plain", false, false},
+		"other refs":                               {func(uuid.UUID) pipelines.Change { return pipelines.Change{SecretRefs: &[]string{"refs/heads/next"}} }, false, "plain", false, true},
+		"another file, with no grants":             {toFile("ci/b.yaml"), true, "plain", false, false},
+		"another file, read with a credential":     {toFile("config/production.env"), false, "", false, true},
+		"the same file, read with a credential":    {toFile(".launchway/pipeline.yaml"), false, "", false, false},
+		"another file of a repository with grants": {toFile("ci/b.yaml"), true, "granted", false, true},
 		"a link to a repository with grants": {func(id uuid.UUID) pipelines.Change {
 			return pipelines.Change{RepositoryID: &id, RepositoryURL: ptr("https://git.example.com/flights-a/granted.git")}
 		}, false, "", false, true},

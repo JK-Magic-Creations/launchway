@@ -12,24 +12,24 @@ import (
 
 // Identity gives on what AWS hands a pod or a machine, as awsauth.Env reads it, and never an access key.
 func TestIdentityGivesWhatAWSSetsAndNoAccessKey(t *testing.T) {
-	set := map[string]string{
-		"AWS_REGION": "eu-west-1", "AWS_DEFAULT_REGION": "us-east-1",
-		"AWS_WEB_IDENTITY_TOKEN_FILE": "/example/web-token", "AWS_ROLE_ARN": "arn:aws:iam::123456789012:role/example", "AWS_ROLE_SESSION_NAME": "example",
-		"AWS_CONTAINER_CREDENTIALS_FULL_URI": "http://169.254.170.23/v1/credentials", "AWS_CONTAINER_CREDENTIALS_RELATIVE_URI": "/example",
-		"AWS_CONTAINER_AUTHORIZATION_TOKEN_FILE": "/example/pod-value", "AWS_CONTAINER_AUTHORIZATION_TOKEN": "example-pod-value",
+	set, keys := map[string]string{}, map[string]string{}
+	for _, name := range []string{
+		"AWS_REGION", "AWS_DEFAULT_REGION", "AWS_WEB_IDENTITY_TOKEN_FILE", "AWS_ROLE_ARN", "AWS_ROLE_SESSION_NAME", "AWS_CONTAINER_CREDENTIALS_FULL_URI",
+		"AWS_CONTAINER_CREDENTIALS_RELATIVE_URI", "AWS_CONTAINER_AUTHORIZATION_TOKEN_FILE", "AWS_CONTAINER_AUTHORIZATION_TOKEN",
+	} {
+		set[name] = "value of " + name
+		t.Setenv(name, set[name])
 	}
-	keys := map[string]string{"AWS_ACCESS_KEY_ID": "example-id", "AWS_SECRET_ACCESS_KEY": "example-key", "AWS_SESSION_TOKEN": "example-session"}
-	for _, vars := range []map[string]string{set, keys} {
-		for name, value := range vars {
-			t.Setenv(name, value)
-		}
+	for _, name := range []string{"AWS_ACCESS_KEY_ID", "AWS_SECRET_ACCESS_KEY", "AWS_SESSION_TOKEN"} {
+		keys[name] = "value of " + name
+		t.Setenv(name, keys[name])
 	}
 	got := awsenv.Identity()
 	want := awsauth.Env(func(name string) string { return set[name] }, nil)
 	if !reflect.DeepEqual(got, want) {
 		t.Errorf("got %+v, want %+v", got, want)
 	}
-	if got.Region != "eu-west-1" || got.RoleARN != set["AWS_ROLE_ARN"] || got.ContainerURI != set["AWS_CONTAINER_CREDENTIALS_FULL_URI"] {
+	if got.Region != set["AWS_REGION"] || got.RoleARN != set["AWS_ROLE_ARN"] || got.ContainerURI != set["AWS_CONTAINER_CREDENTIALS_FULL_URI"] {
 		t.Errorf("the variables were not read: %+v", got)
 	}
 	for name, value := range keys {
