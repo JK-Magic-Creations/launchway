@@ -153,7 +153,7 @@ func TestTheFlightOutcomeIsCanceledThenFailedThenSucceeded(t *testing.T) {
 
 // Every reason has a sentence, and a code that is not one is given back as it was.
 func TestEveryWaitReasonHasASentence(t *testing.T) {
-	for _, r := range []string{flight.WaitDefinitionPending, flight.WaitNoStation} {
+	for _, r := range []string{flight.WaitDefinitionPending, flight.WaitNoStation, flight.WaitOlderStopping, flight.WaitGitServer, flight.WaitGitRef} {
 		if s := flight.WaitSentence(r); s == r || s == "" {
 			t.Errorf("%s has no sentence: %q", r, s)
 		}

@@ -29,6 +29,9 @@ import (
 // KindStepQueued is the entry of a step attempt queued for a Station.
 const KindStepQueued entry.Kind = "pipelines.step_queued"
 
+// KindStepHeld is the entry of a step a Station read that was not begun, and why; it is written once for as long as the Flight says so.
+const KindStepHeld entry.Kind = "pipelines.step_held"
+
 // KindStepStarted is the entry of a step attempt a Station took to run, once.
 const KindStepStarted entry.Kind = "pipelines.step_started"
 
@@ -67,7 +70,9 @@ var digestPattern = regexp.MustCompile(`^sha256:[0-9a-f]{64}$`)
 // StepWork is what a Station is told of a step item it holds: everything to run, and nothing it must resolve beyond the references.
 type StepWork struct {
 	// Refused says the pool of the Station takes this work no more: the attempt has ended and the Station is given nothing.
-	Refused       bool
+	Refused bool
+	// GitSilent says Git did not answer what decides about the secrets: the step was not begun, the Flight says so, and nothing else is told.
+	GitSilent     bool
 	FlightID      uuid.UUID
 	Step          string
 	Attempt       int
@@ -282,15 +287,54 @@ func (f *Flights) HeldStep(ctx context.Context, u *work.Unit, item uuid.UUID, fe
 	if err != nil {
 		return StepWork{}, err
 	}
-	if err = f.units.BeginIn(ctx, u, u.Actor().Ref, item, fence, hold); errors.Is(err, stations.ErrBegun) {
-		return StepWork{}, ErrNotHeld
+	// What Git is asked about is asked before the step begins: when it does not answer, nothing has happened yet, and the Flight says why.
+	draft, branch, err := f.draftStepWork(ctx, u, s)
+	if errors.Is(err, ErrGitSilent) {
+		return StepWork{GitSilent: true}, holdStep(ctx, u, s, flight.WaitGitRef)
+	}
+	if err != nil {
+		return StepWork{}, err
+	}
+	if err = f.beginStep(ctx, u, s, item, fence, hold); err != nil {
+		return StepWork{}, err
+	}
+	return f.finishStepWork(ctx, u, s, item, fence, draft, branch)
+}
+
+// beginStep marks the item begun and the attempt as running on the Station of the unit, and has a Flight that was running no longer say that
+// a step of it is held back.
+func (f *Flights) beginStep(ctx context.Context, u *work.Unit, s stepOf, item uuid.UUID, fence int64, hold time.Duration) error {
+	if err := f.units.BeginIn(ctx, u, u.Actor().Ref, item, fence, hold); errors.Is(err, stations.ErrBegun) {
+		return ErrNotHeld
 	} else if err != nil {
-		return StepWork{}, err
+		return err
 	}
-	if err = markStarted(ctx, u, s); err != nil {
-		return StepWork{}, err
+	if err := markStarted(ctx, u, s); err != nil {
+		return err
 	}
-	return f.stepWorkFor(ctx, u, s, item, fence)
+	// A Flight that was queued lost the reason as it started; one that was running keeps it until it is taken off here.
+	if deref(s.flight.WaitReason) != flight.WaitGitRef || flight.Status(s.flight.Status) != flight.Running {
+		return nil
+	}
+	_, err := pipelinesdb.New(u.Tx()).SetStepHold(ctx, pipelinesdb.SetStepHoldParams{OrgID: u.Organization(), ID: s.flight.ID})
+	if tenancy.IsNoRows(err) {
+		return nil
+	}
+	return err
+}
+
+// holdStep has the Flight say why a step of it was read and not begun, and records it when that is news.
+func holdStep(ctx context.Context, u *work.Unit, s stepOf, reason string) error {
+	_, err := pipelinesdb.New(u.Tx()).SetStepHold(ctx, pipelinesdb.SetStepHoldParams{OrgID: u.Organization(), ID: s.flight.ID, WaitReason: &reason})
+	if tenancy.IsNoRows(err) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	return u.Record(ctx, entry.Entry{Kind: KindStepHeld, Target: flightTarget(s.flight.ID), Facts: map[string]any{
+		"flight": s.flight.ID, "step": s.attempt.Step, "attempt": int64(s.attempt.Attempt), "reason": reason,
+	}})
 }
 
 // markStarted records that the Station of the unit runs the attempt, and starts the Flight if this is its first step.
@@ -362,12 +406,12 @@ func (f *Flights) holdOf(ctx context.Context, u *work.Unit, s stepOf) (time.Dura
 	return time.Duration(minutes) * time.Minute, err
 }
 
-// stepWorkFor makes the work of a step a Station has read: what to run, and which of its secrets it is given, by the repository's default
-// branch as Git says it and the grants that cover the pipeline. When secrets were withheld the trail says so.
-func (f *Flights) stepWorkFor(ctx context.Context, u *work.Unit, s stepOf, item uuid.UUID, fence int64) (StepWork, error) {
+// draftStepWork reads what a step is to run and which of its secrets it is given, by the repository's default branch as Git says it, the
+// grants that cover the pipeline, and whether the commit is still on its ref. It changes nothing, so the step can still be left as it was.
+func (f *Flights) draftStepWork(ctx context.Context, u *work.Unit, s stepOf) (StepWork, defaultBranch, error) {
 	branch, grants, stale, err := f.linkAndGrants(ctx, u, s.pipe)
 	if err != nil {
-		return StepWork{}, err
+		return StepWork{}, branch, err
 	}
 	out, err := stepWorkOf(s, branch, grants, u.Slug())
 	if err == nil {
@@ -378,7 +422,14 @@ func (f *Flights) stepWorkFor(ctx context.Context, u *work.Unit, s stepOf, item 
 	if err == nil {
 		err = f.recheck(ctx, u, s, &out)
 	}
-	if err == nil && f.units != nil {
+	return out, branch, err
+}
+
+// finishStepWork makes what belongs to a step that began: the strictness of its pool, its clone credential and its inputs. When secrets
+// were withheld the trail says so.
+func (f *Flights) finishStepWork(ctx context.Context, u *work.Unit, s stepOf, item uuid.UUID, fence int64, out StepWork, branch defaultBranch) (StepWork, error) {
+	var err error
+	if f.units != nil {
 		err = f.strictPool(ctx, u, s, &out)
 	}
 	if err == nil && out.Checkout.Enabled && wantsCloneToken(s.pipe, s.flight, branch.name) {

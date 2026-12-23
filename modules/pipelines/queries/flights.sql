@@ -84,6 +84,12 @@ UPDATE pipelines.flights SET wait_reason = @wait_reason::text, version = version
 WHERE org_id = @org_id AND id = @id AND status = 'queued' AND wait_reason = @was::text
 RETURNING *;
 
+-- name: SetStepHold :one
+-- Why a step of an open Flight is held back, or with no reason that it is not. No row when the Flight ended or says so already.
+UPDATE pipelines.flights SET wait_reason = sqlc.narg('wait_reason')::text, version = version + 1
+WHERE org_id = @org_id AND id = @id AND status IN ('queued', 'running') AND wait_reason IS DISTINCT FROM sqlc.narg('wait_reason')::text
+RETURNING *;
+
 -- name: DelayDefinitionRead :one
 -- A queued Flight whose definition the Git server did not give: one more read that failed, and what the Flight waits for.
 UPDATE pipelines.flights SET failed_reads = COALESCE(failed_reads, 0) + 1, wait_reason = @wait_reason::text, version = version + 1

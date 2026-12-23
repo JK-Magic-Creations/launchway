@@ -27760,13 +27760,14 @@ components:
           description: The reason in words. Absent when the Flight does not wait.
           type: string
         wait_reason:
-          description: A code that says why a queued Flight waits. Absent when it does not.
+          description: A code that says why a queued Flight waits, or why a step of an open one is held back (git_unconfirmed). Absent when neither.
           type: string
           enum:
             - definition_pending
             - no_station
             - older_stopping
             - git_unreachable
+            - git_unconfirmed
     FlightCancel:
       description: Why a Flight is canceled.
       type: object

@@ -1132,8 +1132,13 @@ export interface Schemas {
     readonly trigger: "push" | "pull_request" | "manual" | "rerun";
     /** The reason in words. Absent when the Flight does not wait. */
     readonly wait?: string;
-    /** A code that says why a queued Flight waits. Absent when it does not. */
-    readonly wait_reason?: "definition_pending" | "no_station" | "older_stopping" | "git_unreachable";
+    /** A code that says why a queued Flight waits, or why a step of an open one is held back (git_unconfirmed). Absent when neither. */
+    readonly wait_reason?:
+      | "definition_pending"
+      | "no_station"
+      | "older_stopping"
+      | "git_unreachable"
+      | "git_unconfirmed";
   };
   /** Why a Flight is canceled. */
   readonly FlightCancel: {

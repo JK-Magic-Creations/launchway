@@ -295,6 +295,9 @@ func stepKinds() []entry.Spec {
 		Kind: KindStepQueued, Explain: "A step attempt was queued for a Station: its needs all succeeded and its condition held.",
 		Fields: []entry.Field{{Name: "flight", Type: entry.FieldUUID}, {Name: "step", Type: entry.FieldString, Max: 64}, {Name: "attempt", Type: entry.FieldInt}},
 	}, {
+		Kind: KindStepHeld, Explain: "A step attempt a Station read was not begun, as something it depends on did not answer: the reason, which the Flight shows while it lasts.",
+		Fields: []entry.Field{{Name: "flight", Type: entry.FieldUUID}, {Name: "step", Type: entry.FieldString, Max: 64}, {Name: "attempt", Type: entry.FieldInt}, {Name: "reason", Type: entry.FieldString, Max: 40}},
+	}, {
 		Kind: KindStepStarted, Explain: "A Station took a step attempt to run: the attempt is running from now.",
 		Fields: []entry.Field{
 			{Name: "flight", Type: entry.FieldUUID}, {Name: "step", Type: entry.FieldString, Max: 64}, {Name: "attempt", Type: entry.FieldInt}, {Name: "station", Type: entry.FieldUUID},

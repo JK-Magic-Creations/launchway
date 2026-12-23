@@ -4307,8 +4307,8 @@ components:
           enum: [queued, running, succeeded, failed, canceled]
         wait_reason:
           type: string
-          description: A code that says why a queued Flight waits. Absent when it does not.
-          enum: [definition_pending, no_station, older_stopping, git_unreachable]
+          description: A code that says why a queued Flight waits, or why a step of an open one is held back (git_unconfirmed). Absent when neither.
+          enum: [definition_pending, no_station, older_stopping, git_unreachable, git_unconfirmed]
         wait:
           type: string
           description: The reason in words. Absent when the Flight does not wait.

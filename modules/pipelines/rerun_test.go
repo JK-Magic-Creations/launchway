@@ -557,7 +557,7 @@ func TestARepeatThatReadsTheDefinitionRunsOnlyAPushTheFileWants(t *testing.T) {
 }
 
 // Hours can lie between the start of a repeat and a step of it: when the step is read Git is asked again, and a commit that was taken off its ref
-// meanwhile gets no secret. While Git does not answer the step is not begun, so a Station can read it later.
+// meanwhile gets no secret. While Git does not answer the step is not begun, so a Station can read it later, and the Flight says why it is held.
 func TestAStepOfARepeatIsGivenSecretsOnlyWhileItsCommitIsStillOnItsRef(t *testing.T) {
 	const source = "defaults: {image: 'registry.example/tool:1'}\non: {push: {branches: ['*']}}\nsteps:\n  build: {run: make}\n  deploy: {run: make, needs: build, secrets: {TOKEN: {store: vault, key: k}}}\n"
 	w := newFlightWorld(t)
@@ -582,10 +582,8 @@ func TestAStepOfARepeatIsGivenSecretsOnlyWhileItsCommitIsStillOnItsRef(t *testin
 		})
 		return got, err
 	}
-	w.repos.silent = errors.New("no answer")
-	if got, err := read(); !errors.Is(err, pipelines.ErrGitSilent) {
-		t.Fatalf("Git does not answer: %+v, %v", got, err)
-	}
+	repeat := w.flightsOf(t, "p")[0].ID
+	w.isHeldForGit(t, repeat, read)
 	w.repos.silent = nil
 	for id := range w.repos.names {
 		w.repos.gone = map[string]bool{id.String() + " " + pushB + " refs/heads/main": true}
@@ -593,6 +591,9 @@ func TestAStepOfARepeatIsGivenSecretsOnlyWhileItsCommitIsStillOnItsRef(t *testin
 	got, err := read()
 	if err != nil || len(got.Secrets) != 0 || got.SecretsWithheld != pipelines.WithheldCommit || len(got.Withheld) != 1 || got.Withheld[0].Name != "TOKEN" {
 		t.Errorf("the commit was taken off its ref: %+v, %v", got, err)
+	}
+	if f := w.flightOf(t, repeat); f.WaitReason != "" {
+		t.Errorf("after the step was read the Flight still waits for %q", f.WaitReason)
 	}
 	if rows := w.entriesOf(pipelines.KindSecretWithheld); len(rows) != 1 {
 		t.Errorf("%d entries of secrets withheld, want 1", len(rows))
@@ -630,4 +631,25 @@ type ownLedger struct{}
 
 func (ownLedger) Migrated(ctx context.Context, u *work.Unit, name string) (bool, error) {
 	return work.Migrated(ctx, u, pipelines.Name, name)
+}
+
+// isHeldForGit reads a step twice while Git does not answer: neither begins it, and its Flight says why, with one entry.
+func (w *flightWorld) isHeldForGit(t *testing.T, repeat uuid.UUID, read func() (pipelines.StepWork, error)) {
+	t.Helper()
+	w.repos.silent = errors.New("no answer")
+	for range 2 {
+		got, err := read()
+		if err != nil || !got.GitSilent || got.Step != "" || len(got.Secrets) != 0 || got.CloneToken != "" {
+			t.Fatalf("Git does not answer: %+v, %v", got, err)
+		}
+		if f := w.flightOf(t, repeat); f.WaitReason != flight.WaitGitRef || f.Status != flight.Running {
+			t.Errorf("the Flight of a step held back is %s and waits for %q", f.Status, f.WaitReason)
+		}
+		if deploy := w.stepsOf(t, repeat)["deploy"]; deploy.Status.Final() || deploy.StartedAt != nil {
+			t.Errorf("the step held back is %s", deploy.Status)
+		}
+	}
+	if n := len(w.entriesOf(pipelines.KindStepHeld)); n != 1 {
+		t.Errorf("%d entries of a step held back twice, want 1", n)
+	}
 }

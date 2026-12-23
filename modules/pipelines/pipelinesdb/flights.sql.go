@@ -3680,6 +3680,74 @@ func (q *Queries) SetFlightWait(ctx context.Context, arg SetFlightWaitParams) (P
 	return i, err
 }
 
+const setStepHold = `-- name: SetStepHold :one
+UPDATE pipelines.flights SET wait_reason = $1::text, version = version + 1
+WHERE org_id = $2 AND id = $3 AND status IN ('queued', 'running') AND wait_reason IS DISTINCT FROM $1::text
+RETURNING org_id, id, pipeline_id, number, status, wait_reason, ref, revision, definition_id, started_by_kind, started_by, is_cancel_requested, cancel_reason, deadline_at, version, created_at, started_at, finished_at, ref_kind, cause, problems, trigger_event, trigger_commit, trigger_ref_kind, trigger_changed, trigger_push, trigger_push_order, plan_item_id, cancel_requested_at, cancel_requested_by_kind, cancel_requested_by, cancel_cause, event, rerun_of, rerun_of_number, secrets_withheld, replaced_by, replaced_by_number, allowed_failures, asked_at, repeated_in_person_at, failed_reads, clean_up_ends_at, read_source, read_repository, file_id, file_read_at
+`
+
+type SetStepHoldParams struct {
+	WaitReason *string
+	OrgID      uuid.UUID
+	ID         uuid.UUID
+}
+
+// Why a step of an open Flight is held back, or with no reason that it is not. No row when the Flight ended or says so already.
+func (q *Queries) SetStepHold(ctx context.Context, arg SetStepHoldParams) (PipelinesFlight, error) {
+	row := q.db.QueryRow(ctx, setStepHold, arg.WaitReason, arg.OrgID, arg.ID)
+	var i PipelinesFlight
+	err := row.Scan(
+		&i.OrgID,
+		&i.ID,
+		&i.PipelineID,
+		&i.Number,
+		&i.Status,
+		&i.WaitReason,
+		&i.Ref,
+		&i.Revision,
+		&i.DefinitionID,
+		&i.StartedByKind,
+		&i.StartedBy,
+		&i.IsCancelRequested,
+		&i.CancelReason,
+		&i.DeadlineAt,
+		&i.Version,
+		&i.CreatedAt,
+		&i.StartedAt,
+		&i.FinishedAt,
+		&i.RefKind,
+		&i.Cause,
+		&i.Problems,
+		&i.TriggerEvent,
+		&i.TriggerCommit,
+		&i.TriggerRefKind,
+		&i.TriggerChanged,
+		&i.TriggerPush,
+		&i.TriggerPushOrder,
+		&i.PlanItemID,
+		&i.CancelRequestedAt,
+		&i.CancelRequestedByKind,
+		&i.CancelRequestedBy,
+		&i.CancelCause,
+		&i.Event,
+		&i.RerunOf,
+		&i.RerunOfNumber,
+		&i.SecretsWithheld,
+		&i.ReplacedBy,
+		&i.ReplacedByNumber,
+		&i.AllowedFailures,
+		&i.AskedAt,
+		&i.RepeatedInPersonAt,
+		&i.FailedReads,
+		&i.CleanUpEndsAt,
+		&i.ReadSource,
+		&i.ReadRepository,
+		&i.FileID,
+		&i.FileReadAt,
+	)
+	return i, err
+}
+
 const skipStepAttempt = `-- name: SkipStepAttempt :one
 UPDATE pipelines.step_attempts SET status = 'skipped', skip_kind = $1, cause = $2, finished_at = now()
 WHERE org_id = $3 AND id = $4 AND status = 'pending'
