@@ -364,9 +364,11 @@ func (m *madeCommit) decide(ctx context.Context, call *api.OrgCall) (CommitMadeB
 	if err != nil {
 		return CommitMadeBody{}, err
 	}
-	var bypassed []api.RefBypass
-	for _, move := range moves {
-		bypassed = append(bypassed, plan.Bypassed[move.Ref]...)
+	var bypassed []intentBypass
+	for i, move := range moves {
+		for _, b := range plan.Bypassed[move.Ref] {
+			bypassed = append(bypassed, intentBypass{RefBypass: b, Gone: i > 0})
+		}
 	}
 	if err = m.intend(ctx, u, bypassed); err != nil {
 		return CommitMadeBody{}, err
@@ -376,6 +378,13 @@ func (m *madeCommit) decide(ctx context.Context, call *api.OrgCall) (CommitMadeB
 	}
 	api.LaterUnit(call, m.publish, m.record)
 	return CommitMadeBody{}, nil
+}
+
+// intentBypass is a rule of the refs that a move of the intent bypassed. Gone says it was the move that removes the old name of a
+// rename.
+type intentBypass struct {
+	api.RefBypass
+	Gone bool `json:",omitempty"`
 }
 
 // stillThere reads the repository again: it was read before the commit was put together, which takes a while.
@@ -397,11 +406,11 @@ func archivedCommit() error {
 }
 
 // intend writes the intent of the commit and queues the job that settles it.
-func (m *madeCommit) intend(ctx context.Context, u *work.Unit, bypassed []api.RefBypass) error {
+func (m *madeCommit) intend(ctx context.Context, u *work.Unit, bypassed []intentBypass) error {
 	by := u.Actor()
 	m.id = pushOf(m.repo.ID, u.Call().Request)
 	if bypassed == nil {
-		bypassed = []api.RefBypass{}
+		bypassed = []intentBypass{}
 	}
 	rules, err := json.Marshal(bypassed)
 	if err != nil {
@@ -493,10 +502,19 @@ func (m *madeCommit) madeBeside(ctx context.Context, refused error) bool {
 	if !errors.Is(refused, gitview.ErrConflict) {
 		return false
 	}
-	held, err := m.b.Holds(ctx, m.c, m.prepared.Ref, m.prepared.Commit)
+	held, err := holdsMove(ctx, m.b, m.c, m.prepared.Ref, m.prepared.Gone, m.prepared.Commit)
 	m.beside = err == nil && held
 	m.prepared.Repeated = m.beside
 	return m.beside
+}
+
+// holdsMove says whether the repository holds a move: the ref at the commit, or past it, and for a rename the old name gone too.
+func holdsMove(ctx context.Context, b Writer, c gitview.Caller, ref, gone, commit string) (bool, error) {
+	held, err := b.Holds(ctx, c, ref, commit)
+	if err != nil || !held || gone == "" {
+		return held, err
+	}
+	return b.Holds(ctx, c, gone, strings.Repeat("0", len(commit)))
 }
 
 func (m *madeCommit) compare(ctx context.Context) {
@@ -735,8 +753,8 @@ func (*Hosting) dropIntent(ctx context.Context, u *work.Unit, id uuid.UUID) erro
 
 // recordIntent records the commit of an intent as the push it is, for the one who made it.
 func (h *Hosting) recordIntent(ctx context.Context, u *work.Unit, in gitdb.GitCommitIntent, done moved) error {
-	var bypassed []api.RefBypass
-	if err := json.Unmarshal(in.Bypassed, &bypassed); err != nil {
+	var stored []intentBypass
+	if err := json.Unmarshal(in.Bypassed, &stored); err != nil {
 		return fmt.Errorf("git: the rules a commit bypassed: %w", err)
 	}
 	facts := map[string]any{"way": in.Way}
@@ -744,12 +762,20 @@ func (h *Hosting) recordIntent(ctx context.Context, u *work.Unit, in gitdb.GitCo
 		facts["by_kind"], facts["by"], facts["pull_not_opened"] = in.ActorKind, in.Actor, in.IsPullAsked
 	}
 	by := pusher{kind: in.ActorKind, id: in.Actor, push: in.ID, facts: facts}
+	var moved, left []api.RefBypass
+	for _, b := range stored {
+		if b.Gone {
+			left = append(left, b.RefBypass)
+		} else {
+			moved = append(moved, b.RefBypass)
+		}
+	}
 	ref, gone := intentRefs(in.Branch)
 	updates := map[string]api.RefUpdate{ref: {
-		Old: in.OldCommit, New: in.NewCommit, Changed: done.Changed, ChangedKnown: done.ChangedKnown, Held: done.held, HeldUnknown: done.heldUnknown, Bypassed: bypassed,
+		Old: in.OldCommit, New: in.NewCommit, Changed: done.Changed, ChangedKnown: done.ChangedKnown, Held: done.held, HeldUnknown: done.heldUnknown, Bypassed: moved,
 	}}
 	if gone != "" {
-		updates[gone] = api.RefUpdate{Old: in.NewCommit, New: strings.Repeat("0", len(in.NewCommit)), Held: done.held, HeldUnknown: done.heldUnknown}
+		updates[gone] = api.RefUpdate{Old: in.NewCommit, New: strings.Repeat("0", len(in.NewCommit)), Held: done.held, HeldUnknown: done.heldUnknown, Bypassed: left}
 	}
 	return h.recordPush(ctx, u, in.RepositoryID, updates, by)
 }
@@ -800,8 +826,8 @@ func (h *Hosting) settleCommitFor(ctx context.Context, org uuid.UUID, raw []byte
 	if err == nil {
 		budget, cancel := context.WithTimeout(ctx, branchReadBudget)
 		defer cancel()
-		ref, _ := intentRefs(t.Branch)
-		held, err = b.Holds(budget, gitview.Caller{Key: "commit-settle/" + org.String(), Organization: org, Repository: repository}, ref, t.Commit)
+		ref, gone := intentRefs(t.Branch)
+		held, err = holdsMove(budget, b, gitview.Caller{Key: "commit-settle/" + org.String(), Organization: org, Repository: repository}, ref, gone, t.Commit)
 	}
 	if cerr := ctx.Err(); cerr != nil {
 		return nil, cerr

@@ -421,6 +421,9 @@ func (s *Server) buildRoutes(reg *Registry) error {
 			return err
 		}
 		rt := &route{op: op, class: class, bind: reg.bindings[op.ID], segs: op.Segments(), timeout: time.Duration(class.TimeoutMS) * time.Millisecond, stream: op.Stream}
+		if rt.bind != nil && rt.bind.within > 0 {
+			rt.timeout = rt.bind.within
+		}
 		for _, id := range rt.bind.asks {
 			asked, ok := s.doc.Operation(id)
 			if !ok || asked.Scope != "organization" || reg.bindings[id].module != rt.bind.module {

@@ -24,7 +24,7 @@ const (
 	// ReadTime is the time of a read.
 	ReadTime = 30 * time.Second
 	// ArchiveTime is the time of making a snapshot and sending it.
-	ArchiveTime = 30 * time.Minute
+	ArchiveTime = 5 * time.Minute
 	// WriteTime is the time of making or publishing a commit.
 	WriteTime = time.Minute
 )
@@ -42,13 +42,15 @@ type Client struct {
 	inFlight chan struct{}
 	// share is the most of those places one Organization may hold, so that its slow reads leave room for every other's.
 	share int
-	mu    sync.Mutex
-	held  map[uuid.UUID]int
-	log   *slog.Logger
+	// archives are apart from the places of calls: a download is as slow as who downloads, and must not keep reads and commits out.
+	archives *gitview.Places
+	mu       sync.Mutex
+	held     map[uuid.UUID]int
+	log      *slog.Logger
 }
 
 // connected is what Connect gave.
-type connected struct{ http *http.Client }
+type connected struct{ http, archives *http.Client }
 
 // NewClient makes a client with no connection yet (Connect). At most inFlight calls wait at once, half of them at most for one
 // Organization; one more is answered gitview.ErrBusy at once.
@@ -56,12 +58,15 @@ func NewClient(holder Holder, inFlight int, log *slog.Logger) (*Client, error) {
 	if holder == nil || inFlight < 1 || log == nil {
 		return nil, errors.New("peer: a client needs an address, a bound and a log")
 	}
-	return &Client{holder: holder, inFlight: make(chan struct{}, inFlight), share: max(1, inFlight/2), held: map[uuid.UUID]int{}, log: log}, nil
+	return &Client{holder: holder, inFlight: make(chan struct{}, inFlight), share: max(1, inFlight/2), held: map[uuid.UUID]int{}, log: log,
+		archives: gitview.NewPlaces(gitview.ArchivesAtOnce, gitview.ArchivesPerOrgAtOnce)}, nil
 }
 
-// Connect gives the client the cell's peer HTTP client (cellpeer), which the server can make only after its modules started. Until
-// then a call is answered gitview.ErrNotReady.
-func (c *Client) Connect(httpClient *http.Client) { c.peers.Store(&connected{http: httpClient}) }
+// Connect gives the client the cell's peer HTTP clients (cellpeer), which the server can make only after its modules started: one for
+// calls, and one with the longer time of ArchiveTime for archives. Until then a call is answered gitview.ErrNotReady.
+func (c *Client) Connect(calls, archives *http.Client) {
+	c.peers.Store(&connected{http: calls, archives: archives})
+}
 
 // call makes one call. The error is the other server's (as the sentinels of gitview), or gitview.ErrBusy or gitview.ErrUnreachable;
 // publishing says the call moves a branch, so a failure after it may have been sent is gitview.ErrUnknown.
@@ -184,14 +189,14 @@ func (c *Client) Raw(ctx context.Context, who gitview.Caller, rev, path string) 
 	return call[revPath, []byte](ctx, c, opRaw, who, revPath{rev, path}, ReadTime, false)
 }
 
-// Archive is git.Browser. The bytes are read from the other server as the caller reads them, so the place of the call is kept until
+// Archive is git.Browser. The bytes are read from the other server as the caller reads them, so a place of the archives is kept until
 // the answer is closed; a failure comes as an answer of JSON, as every call's does.
 func (c *Client) Archive(ctx context.Context, who gitview.Caller, q gitview.ArchiveQuery) (io.ReadCloser, int64, error) {
 	peers := c.peers.Load()
 	if peers == nil {
 		return nil, 0, gitview.ErrNotReady
 	}
-	leave, ok := c.enter(who.Organization)
+	leave, ok := c.archives.Enter(who.Organization)
 	if !ok {
 		return nil, 0, gitview.ErrBusy
 	}
@@ -227,7 +232,7 @@ func (c *Client) askArchive(ctx context.Context, peers *connected, who gitview.C
 		return nil, err
 	}
 	req.Header.Set("Content-Type", "application/json")
-	return peers.http.Do(req)
+	return peers.archives.Do(req)
 }
 
 // held is an answer whose place is given back when it is closed.

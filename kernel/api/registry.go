@@ -88,6 +88,8 @@ type invoker func(ctx context.Context, call *OrgCall, body []byte, hasBody bool)
 type binding struct {
 	// raw says the handler takes the body as Bytes (HandlePartBytes), and file that it answers with a File (HandleOrgFile).
 	raw, file bool
+	// within is the time of a slow file (HandleOrgSlowFile), zero otherwise.
+	within time.Duration
 	// asks are the operations the handler asks whether the caller could call (AlsoAsks).
 	asks []string
 	// holds are the permissions the handler asks whether the caller holds (AlsoHolds).

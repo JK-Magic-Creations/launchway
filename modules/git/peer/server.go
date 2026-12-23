@@ -8,6 +8,7 @@ import (
 	"log/slog"
 	"net/http"
 	"strconv"
+	"time"
 
 	git "github.com/jk-magic-creations/launchway-kernel/modules/git"
 	"github.com/jk-magic-creations/launchway-kernel/modules/git/gitview"
@@ -81,6 +82,10 @@ func archiveHandler(source func() (git.Browser, bool), log *slog.Logger) http.Ha
 				log.Warn("close a snapshot", "error", cerr)
 			}
 		}()
+		// The server's time for an answer is that of a call; an archive is bounded by the time of the one who asks, who hangs up.
+		if derr := http.NewResponseController(w).SetWriteDeadline(time.Time{}); derr != nil && !errors.Is(derr, http.ErrNotSupported) {
+			log.Debug("the time of an archive's answer", "error", derr)
+		}
 		w.Header().Set("Content-Type", archiveType)
 		w.Header().Set("Content-Length", strconv.FormatInt(size, 10))
 		if _, err = io.Copy(w, rc); err != nil {

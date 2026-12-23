@@ -1,13 +1,17 @@
 package api
 
 import (
+	"bytes"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
+	"errors"
+	"io"
 	"net/http"
 	"net/netip"
 	"slices"
 	"sync"
+	"time"
 )
 
 // addressOfPeer is the key an address is counted under: "unknown" for none, an IPv6 address as its /64 (the smallest network a
@@ -126,8 +130,8 @@ func credentialFingerprint(r *http.Request, cookies []string) (fingerprint strin
 // The most bytes of uploads (a member's operations of raw bytes, which the server holds whole while it answers) held at once, for
 // the server and for one Organization.
 const (
-	maxUploadBytes                = 128 << 20
-	maxUploadBytesPerOrganization = 48 << 20
+	maxUploadBytes                = 48 << 20
+	maxUploadBytesPerOrganization = 32 << 20
 )
 
 // byteRoom counts the bytes of the uploads in progress, for the server and for each Organization.
@@ -169,10 +173,55 @@ func (p *pipe) roomForUpload(context.Context) *Error {
 	if n < 0 {
 		n = p.rt.class.MaxBodyBytes
 	}
+	// An empty body holds nothing, and a connection with no body to read must be given no time to read (setDeadlines).
+	if n == 0 || n > p.rt.class.MaxBodyBytes {
+		return nil // too large whatever the room: the body's step says so
+	}
 	release, ok := p.s.uploads.enter(p.org.ID().String(), n)
 	if !ok {
 		return NewError("unavailable", "Too many uploads are in progress. Try again in a moment.").WithRetryAfter(5)
 	}
 	p.rq.flight.add(release)
+	p.holdsRoom = true
 	return nil
+}
+
+// A body that holds room must keep coming: each uploadPiece of it within uploadPieceTime, about 50 KiB a second, and all of it
+// within the time of its route, so that a sender who stalls does not keep others out.
+const (
+	uploadPiece     = 512 << 10
+	uploadPieceTime = 10 * time.Second
+)
+
+// receive reads the whole body. One that holds room is read a piece at a time into the space its declared length needs, so it is
+// never copied to grow.
+func (p *pipe) receive(ctx context.Context, body io.Reader) ([]byte, error) {
+	if !p.holdsRoom {
+		return io.ReadAll(body)
+	}
+	end, bounded := ctx.Deadline()
+	if bounded {
+		end = end.Add(-p.rt.timeout / 4) // as setDeadlines gave the whole body
+	}
+	buf := bytes.NewBuffer(make([]byte, 0, max(p.r.ContentLength, 0)+bytes.MinRead))
+	for {
+		if p.rq.readBy != nil {
+			next := p.s.cfg.Clock.Now().Add(uploadPieceTime)
+			if bounded && end.Before(next) {
+				next = end
+			}
+			if err := p.rq.readBy(next); err != nil && !errors.Is(err, http.ErrNotSupported) {
+				return nil, err
+			}
+		}
+		n, err := io.CopyN(buf, body, uploadPiece)
+		switch {
+		case errors.Is(err, io.EOF):
+			return buf.Bytes(), nil
+		case err != nil:
+			return nil, err
+		case n == 0:
+			return buf.Bytes(), nil
+		}
+	}
 }

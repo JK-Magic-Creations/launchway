@@ -131,6 +131,9 @@ type Conflict struct {
 func (c *Conflict) Error() string { return ErrConflict.Error() + ": " + c.Detail }
 func (*Conflict) Unwrap() error   { return ErrConflict }
 
+// maxKeptName is the most bytes of names a move of a ref may have.
+const maxKeptName = 255
+
 // Check refuses a write that is not one, before Git sees any of it, and returns it with its paths in their plain form.
 func (w Write) Check() (Write, error) {
 	if w.Ref != nil {
@@ -163,6 +166,17 @@ func (r RefWrite) check() error {
 	short, tag, err := shortRef(r.Name)
 	if err != nil {
 		return err
+	}
+	// What is kept of a move until it is recorded holds 255 bytes of names: a branch by its short name, a tag by its full one.
+	kept := len(short)
+	if tag {
+		kept = len(r.Name)
+	}
+	if r.Gone != "" {
+		kept += 1 + len(strings.TrimPrefix(r.Gone, "refs/heads/"))
+	}
+	if kept > maxKeptName {
+		return Invalid("the name is too long: at most %d bytes, and for a rename the two names together", maxKeptName)
 	}
 	if r.Gone != "" {
 		return r.checkRename(short, tag)

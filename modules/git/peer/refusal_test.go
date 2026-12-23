@@ -185,7 +185,7 @@ func TestAClientThatCannotCallSaysWhy(t *testing.T) {
 	busy, _ := behind(t, failing{})
 	who := gitview.Caller{}
 	var held []io.ReadCloser
-	for range 2 { // an Organization holds half of the four places
+	for range 1 { // an Organization holds one place of archives
 		rc, _, aerr := busy.Archive(t.Context(), who, gitview.ArchiveQuery{})
 		if aerr != nil {
 			t.Fatal(aerr)

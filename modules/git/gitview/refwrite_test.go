@@ -4,6 +4,8 @@ import (
 	"errors"
 	"testing"
 
+	"github.com/google/uuid"
+
 	"github.com/jk-magic-creations/launchway-kernel/modules/git/gitview"
 )
 
@@ -63,5 +65,32 @@ func TestARefusalSaysItsSentence(t *testing.T) {
 	err := gitview.Invalid("%q is not a branch", "x")
 	if !errors.Is(err, gitview.ErrInvalid) || err.Error() == "" {
 		t.Errorf("the refusal: %v", err)
+	}
+}
+
+// Places are bounded for the server and for each Organization, and a place given back twice is one place.
+func TestPlacesAreBoundedForTheServerAndForEachOrganization(t *testing.T) {
+	p := gitview.NewPlaces(2, 1)
+	a, b, c := uuid.New(), uuid.New(), uuid.New()
+	first, ok := p.Enter(a)
+	if !ok {
+		t.Fatal("no first place")
+	}
+	if _, ok = p.Enter(a); ok {
+		t.Error("an Organization took two")
+	}
+	if _, ok = p.Enter(b); !ok {
+		t.Error("no second place")
+	}
+	if _, ok = p.Enter(c); ok {
+		t.Error("a third place of two")
+	}
+	first()
+	first()
+	if _, ok = p.Enter(c); !ok {
+		t.Error("a place given back is not free")
+	}
+	if _, ok = p.Enter(a); ok {
+		t.Error("a place given back twice is two")
 	}
 }

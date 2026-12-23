@@ -97,8 +97,8 @@ func TestUploadsOfAnOrganizationAreHeldToTheirRoom(t *testing.T) {
 	}
 	ctx, cancel := context.WithCancel(t.Context())
 	var writers []*io.PipeWriter
-	done := make(chan struct{}, 3)
-	for i := range 3 { // 16 MiB each, declared and not sent: all the room of the Organization
+	done := make(chan struct{}, 2)
+	for i := range 2 { // 16 MiB each, declared and not sent: all the room of the Organization
 		r, pw := io.Pipe()
 		writers = append(writers, pw)
 		go func() {
@@ -131,7 +131,7 @@ func TestUploadsOfAnOrganizationAreHeldToTheirRoom(t *testing.T) {
 			t.Error(err)
 		}
 	}
-	for range 3 {
+	for range 2 {
 		<-done
 	}
 	probe(http.StatusCreated)

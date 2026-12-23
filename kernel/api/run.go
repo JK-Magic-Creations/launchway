@@ -41,6 +41,8 @@ type pipe struct {
 	may map[string]bool
 	// holds is the answer for each permission the route's operation asks about (AlsoHolds).
 	holds map[string]bool
+	// holdsRoom says the request holds room of the uploads for its declared length, so its body must keep coming.
+	holdsRoom bool
 }
 
 // pipeline runs the steps in their fixed order, inside the task that respond runs under the class's timeout. A step that
@@ -544,7 +546,7 @@ func (p *pipe) readBody(ctx context.Context) *Error {
 		done := p.s.holdBody(ctx, p.rq)
 		defer done()
 	}
-	data, err := io.ReadAll(io.LimitReader(p.r.Body, limit+1))
+	data, err := p.receive(ctx, io.LimitReader(p.r.Body, limit+1))
 	var netErr net.Error
 	switch {
 	case errors.As(err, &netErr) && netErr.Timeout():

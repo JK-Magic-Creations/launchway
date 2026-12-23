@@ -8,6 +8,7 @@ import (
 	"strconv"
 	"strings"
 	"sync/atomic"
+	"time"
 
 	"github.com/jk-magic-creations/launchway-kernel/kernel/api"
 	"github.com/jk-magic-creations/launchway-kernel/modules/git/gitview"
@@ -238,6 +239,9 @@ func (h *Hosting) getRaw(ctx context.Context, call *api.OrgCall, _ api.None) (ap
 		return io.NopCloser(bytes.NewReader(data)), info, nil
 	}}, nil
 }
+
+// archiveSendTime is the longest an archive takes to be made and sent: what a call to the Git server may take.
+const archiveSendTime = 5 * time.Minute
 
 // getArchive gives the files of a ref as one zip or tar.gz, saved under the repository's and the ref's names.
 func (h *Hosting) getArchive(ctx context.Context, call *api.OrgCall, _ api.None) (api.File, error) {

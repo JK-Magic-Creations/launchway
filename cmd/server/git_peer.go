@@ -78,7 +78,11 @@ func connectPeer(ctx context.Context, ids *access.Service, client *gitpeer.Clien
 	if err != nil {
 		return err
 	}
-	client.Connect(httpClient)
+	archives, err := identity.Client(gitpeer.ArchiveTime)
+	if err != nil {
+		return err
+	}
+	client.Connect(httpClient, archives)
 	return nil
 }
 

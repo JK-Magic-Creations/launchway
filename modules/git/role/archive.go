@@ -48,14 +48,17 @@ func (t *treeSizes) Write(p []byte) (int, error) {
 	}
 }
 
-// fileCap writes to a file until it has max bytes.
+// fileCap writes to a file until it has max bytes, and says in over that there were more: Git, which writes to it, says only that
+// it could not write.
 type fileCap struct {
 	f    *os.File
 	left int64
+	over bool
 }
 
 func (w *fileCap) Write(p []byte) (int, error) {
 	if int64(len(p)) > w.left {
+		w.over = true
 		return 0, errTooManyBytes
 	}
 	w.left -= int64(len(p))
@@ -65,10 +68,11 @@ func (w *fileCap) Write(p []byte) (int, error) {
 // stream runs one Git command of a read into out, for an answer too long to keep in memory.
 func (r reader) stream(ctx context.Context, out io.Writer, args ...string) error {
 	var stderr bytes.Buffer
-	cmd := gitCommand{repo: r.path, gitDir: r.path, args: append([]string{"--literal-pathspecs"}, args...)}
+	// Git holds a file it compresses whole in memory below core.bigFileThreshold, which is 512 MiB unless said otherwise.
+	cmd := gitCommand{repo: r.path, gitDir: r.path, args: append([]string{"--literal-pathspecs", "-c", "core.bigFileThreshold=32m"}, args...)}
 	err := r.s.storage.git.runner.Run(ctx, r.s.storage.git.process(cmd, nil, out, &limitedBuffer{buf: &stderr, max: 4 << 10}))
 	if err != nil {
-		return &gitFailure{Args: args[0], Stderr: strings.TrimSpace(stderr.String()), Cause: err}
+		return &gitFailure{Args: subcommand(args), Stderr: strings.TrimSpace(stderr.String()), Cause: err}
 	}
 	return nil
 }
@@ -79,6 +83,10 @@ func (r reader) stream(ctx context.Context, out io.Writer, args ...string) error
 func (s *Server) Archive(ctx context.Context, c gitview.Caller, q gitview.ArchiveQuery) (io.ReadCloser, int64, error) {
 	if err := q.Check(); err != nil {
 		return nil, 0, err
+	}
+	leave, ok := s.archives.Enter(c.Organization)
+	if !ok {
+		return nil, 0, gitview.ErrBusy
 	}
 	var out *os.File
 	var size int64
@@ -91,13 +99,33 @@ func (s *Server) Archive(ctx context.Context, c gitview.Caller, q gitview.Archiv
 		if err = r.stream(ctx, sizes, "ls-tree", "-r", "-l", "-z", "--full-tree", "--end-of-options", commit); err != nil {
 			return archiveError(err, sizes.total > sizes.max)
 		}
+		// The temporary file is on the repositories' disk, which must not fill: as much again as the files come to stays free.
+		if err = s.storage.roomToRepack(r.s.storage.git.temp, sizes.total); err != nil {
+			if errors.Is(err, gitview.ErrMaintainNoRoom) {
+				s.log.Warn("an archive is not made: less than twice the size of its files is free on the Git disk")
+				return gitview.ErrBusy
+			}
+			return err
+		}
 		out, size, err = r.archive(ctx, commit, q)
 		return err
 	})
 	if err != nil {
+		leave()
 		return nil, 0, err
 	}
-	return out, size, nil
+	return &archiveFile{File: out, leave: leave}, size, nil
+}
+
+// archiveFile is the file of an archive, whose place is given back when it is closed.
+type archiveFile struct {
+	*os.File
+	leave func()
+}
+
+func (f *archiveFile) Close() error {
+	defer f.leave()
+	return f.File.Close()
 }
 
 func archiveError(err error, over bool) error {
@@ -126,7 +154,7 @@ func (r reader) archive(ctx context.Context, commit string, q gitview.ArchiveQue
 	// What is written may be a little more than the files are: names, headers and a format that does not compress.
 	w := &fileCap{f: f, left: r.lim.MaxArchive + r.lim.MaxArchive/4 + 1<<20}
 	if err = r.stream(ctx, w, "archive", "--format="+q.Format, "--prefix="+q.Folder+"/", commit); err != nil {
-		return nil, 0, archiveError(err, false)
+		return nil, 0, archiveError(err, w.over)
 	}
 	if size, err = f.Seek(0, io.SeekCurrent); err == nil {
 		_, err = f.Seek(0, io.SeekStart)

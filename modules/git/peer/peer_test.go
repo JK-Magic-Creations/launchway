@@ -49,7 +49,7 @@ func serve(t *testing.T, handler http.Handler, inFlight int) (*peer.Client, *htt
 	if err != nil {
 		t.Fatal(err)
 	}
-	c.Connect(s.Client())
+	c.Connect(s.Client(), s.Client())
 	return c, s
 }
 
