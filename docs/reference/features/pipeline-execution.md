@@ -26,7 +26,7 @@ question: "Which capabilities does the platform specify in pipeline execution, a
 | Protocol response meanings: nothing or stop, lease lost, too large, conflict and refresh credentials | - | [Pipeline execution: Station protocol](../../architecture/pipelines/execution.md#station-protocol) | Planned |
 | Client and response size limits | Every limit a visible setting | [Pipeline execution: Station protocol](../../architecture/pipelines/execution.md#station-protocol) | Planned |
 | Transient server errors tell the Station to retry rather than that the deployment is gone | Retry signaled, not deletion | [Pipeline execution: Station protocol](../../architecture/pipelines/execution.md#station-protocol) | Planned |
-| Disk spool holds logs and results while the server is unreachable, flushed with retry back-off, results kept until accepted | - | [Pipeline execution: Station protocol](../../architecture/pipelines/execution.md#station-protocol) | Planned |
+| Disk spool holds logs and results while the server is unreachable, flushed with retry back-off, results kept until accepted | - | [Pipeline execution: Station protocol](../../architecture/pipelines/execution.md#station-protocol) | Building |
 | Leave call releases a Station's holds so others take over | - | [Pipeline execution: Station protocol](../../architecture/pipelines/execution.md#station-protocol) | Planned |
 
 ### Enrollment and identity
@@ -113,7 +113,7 @@ question: "Which capabilities does the platform specify in pipeline execution, a
 | Image identity resolved to a digest, so one tag is never two meanings in cache keys | - | [Pipeline execution: Images](../../architecture/pipelines/execution.md#images) | Planned |
 | Image pull policy chosen per step with tag drift refreshed, and private registry pull secrets | Per-step policy with tag refresh | [Pipeline execution: Images](../../architecture/pipelines/execution.md#images) | Planned |
 | Registry push credential verified when a Station starts, and registry-to-project mismatch caught at configuration time | Caught early | [Pipeline execution: Images](../../architecture/pipelines/execution.md#images) | Planned |
-| Registry blobs encrypted at rest with keys held per Organization | - | [Pipeline execution: Images](../../architecture/pipelines/execution.md#images) | Built |
+| Registry blobs encrypted at rest with keys held per Organization | - | [Pipeline execution: Images](../../architecture/pipelines/execution.md#images) | Planned |
 | Named outside registries with credentials from a secret store, pull credentials for listed Projects, certificate authority file and per-registry push rules | - | [Pipeline execution: Images](../../architecture/pipelines/execution.md#images) | Planned |
 
 ### Logs

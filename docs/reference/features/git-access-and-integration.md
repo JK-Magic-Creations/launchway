@@ -43,6 +43,6 @@ question: "Which capabilities does the platform specify in git access and integr
 
 | Capability | Design note | Specified in | Status |
 |---|---|---|---|
-| Webhook secrets stored encrypted | - | [Encryption at rest](../../concepts/encryption-at-rest.md) | Built |
-| Delivery workers with timeouts, retries with backoff, and disabling a hook after repeated failures with the reason shown and audited | - | [Job queue](../../concepts/job-queue.md) | Built |
-| Delivery that stops retrying unreadable payloads and leases work correctly | Bad payloads fail once and are marked | [Job queue](../../concepts/job-queue.md) | Built |
+| Webhook secrets stored encrypted | - | [Encryption at rest](../../concepts/encryption-at-rest.md) | Planned |
+| Delivery workers with timeouts, retries with backoff, and disabling a hook after repeated failures with the reason shown and audited | - | [Job queue](../../concepts/job-queue.md) | Planned |
+| Delivery that stops retrying unreadable payloads and leases work correctly | Bad payloads fail once and are marked | [Job queue](../../concepts/job-queue.md) | Planned |

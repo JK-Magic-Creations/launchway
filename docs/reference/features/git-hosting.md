@@ -77,4 +77,4 @@ question: "Which capabilities does the platform specify in git hosting, and wher
 
 | Capability | Design note | Specified in | Status |
 |---|---|---|---|
-| Signing keys and verification walled per Organization | Walled per Organization | [Organizations and isolation](../../concepts/tenancy.md) | Built |
+| Signing keys and verification walled per Organization | Walled per Organization | [Organizations and isolation](../../concepts/tenancy.md) | Planned |

@@ -33,7 +33,7 @@
     {
       "name": "Encryption at rest",
       "page": "concepts/encryption-at-rest.md",
-      "status": "built",
+      "status": "building",
       "sentence": "Stored secrets and customer content are sealed under a key of each Organization.",
       "provides": "Secrets and customer content sealed under a key of each Organization."
     },
