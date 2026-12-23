@@ -47,10 +47,11 @@ func TestANewOwnerBetweenTwoLocksOfTheOwnersMakesNoDeadlock(t *testing.T) {
 	}
 	var blocked bool
 	var other func() reply
+	var second error
 	ask := func() {
 		blocked, other = w.whileWaiting(func() reply {
-			if err := wall.InOrg(asMemberOf(t), scope, tenancy.Options{}, lockThem); err != nil {
-				return reply{status: http.StatusConflict, body: []byte(err.Error())}
+			if second = wall.InOrg(asMemberOf(t), scope, tenancy.Options{}, lockThem); second != nil {
+				return reply{status: http.StatusConflict}
 			}
 			return reply{status: http.StatusOK}
 		})
@@ -71,7 +72,7 @@ func TestANewOwnerBetweenTwoLocksOfTheOwnersMakesNoDeadlock(t *testing.T) {
 	}
 	if other != nil {
 		if r := other(); r.status != http.StatusOK {
-			t.Errorf("the second change: %s", r.body)
+			t.Errorf("the second change: %v", second)
 		}
 	}
 }
