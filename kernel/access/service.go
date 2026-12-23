@@ -370,15 +370,29 @@ func (s *Service) RotatePeerKey(ctx context.Context, restarted bool) (uint32, er
 	return s.keys.RotatePeerKey(ctx, read, write, restarted)
 }
 
-// RewrapDirectory wraps the keys of the directory, the peer keys among them, under the key-encryption key the server is now given,
-// and returns how many it changed (crypt.Service.RewrapDirectory).
-func (s *Service) RewrapDirectory(ctx context.Context) (int, error) {
+// RewrapDirectory wraps the keys of the directory, the peer keys among them, under the key-encryption key ref, which the server is
+// now given, and returns how many it changed (crypt.Service.RewrapDirectory). It records the whole run in the installation's
+// trail, once: ref, its own count and organizations, the count of the keys of Organizations that the caller moved before.
+func (s *Service) RewrapDirectory(ctx context.Context, ref string, organizations int) (int, error) {
 	read, _ := s.keyDoors(string(crypt.PurposeData))
-	return s.keys.RewrapDirectory(ctx, read, func(ctx context.Context, fn func(ctx context.Context, tx tenancy.Tx) error) error {
+	record := func(ctx context.Context, installation int, fn func(ctx context.Context, tx tenancy.Tx) error) error {
 		return s.door.Write(ctx, func(ctx context.Context, tx tenancy.Tx) ([]directory.Entry, error) {
-			return []directory.Entry{{Kind: KindKeysRewrapped}}, fn(ctx, tx)
+			facts := map[string]any{"key_ref": ref, "installation_keys": int64(installation), "organization_keys": int64(organizations)}
+			return []directory.Entry{{Kind: KindKeysRewrapped, Facts: facts}}, fn(ctx, tx)
 		})
-	})
+	}
+	n, err := s.keys.RewrapDirectory(ctx, read, record)
+	if err != nil {
+		// Nothing of the directory moved; the keys of Organizations that did are recorded all the same.
+		return 0, errors.Join(err, record(ctx, 0, func(context.Context, tenancy.Tx) error { return nil }))
+	}
+	return n, nil
+}
+
+// DirectoryKeysLeft is how many keys of the directory are not under ref (crypt.Service.DirectoryLeft).
+func (s *Service) DirectoryKeysLeft(ctx context.Context, ref string) (int, error) {
+	read, _ := s.keyDoors(string(crypt.PurposeData))
+	return s.keys.DirectoryLeft(ctx, read, crypt.KeyRef(ref))
 }
 
 // keyDoors are the transactions a key of the directory is read and made in: the making is in the installation's trail.

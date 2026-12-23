@@ -327,6 +327,15 @@ func (c *Cell) Walk(ctx context.Context, after uuid.UUID, size int32) (Page, err
 	})
 }
 
+// HomeCells names every cell that an Organization of the database lives in.
+func (c *Cell) HomeCells(ctx context.Context) (names []string, err error) {
+	err = c.housekeep(ctx, true, func(ctx context.Context, tx data.DBTX) (err error) {
+		names, err = tenancydb.New(tx).ListHomeCells(ctx)
+		return err
+	})
+	return names, err
+}
+
 // list is List in the door it is given.
 func (c *Cell) list(ctx context.Context, p ListParams, door func(ctx context.Context, fn func(ctx context.Context, tx data.DBTX) error) error) (Page, error) {
 	size := p.PageSize

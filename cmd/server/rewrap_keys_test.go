@@ -39,12 +39,12 @@ func TestAfterRewrapKeysTheOldRootKeyCanBeThrownAway(t *testing.T) {
 	keyringOf(t, s, map[string]string{keyRef: "r", "next": "n"})
 	code, out, errOut := hostCommandAs(t, "rewrap-keys", s.hostArgs())
 	// The directory's data key and the peer key, and the data and index keys of the Organization.
-	if code != 0 || !strings.HasPrefix(out, "2 keys of the installation and 2 of Organizations are now wrapped under next.") {
+	if code != 0 || !strings.HasPrefix(out, "Keys moved under next: 2 of the installation, 2 of Organizations.") {
 		t.Fatalf("rewrap-keys: exit %d, %q, %s", code, out, errOut)
 	}
 
 	keyringOf(t, s, map[string]string{"next": "n"})
-	if code, out, errOut = hostCommandAs(t, "rewrap-keys", s.hostArgs()); code != 0 || !strings.HasPrefix(out, "0 keys of the installation and 0 ") {
+	if code, out, errOut = hostCommandAs(t, "rewrap-keys", s.hostArgs()); code != 0 || !strings.HasPrefix(out, "No key had to be moved") {
 		t.Fatalf("a second run with the old key gone: exit %d, %q, %s", code, out, errOut)
 	}
 	r = startOn(t, s, wiring{})

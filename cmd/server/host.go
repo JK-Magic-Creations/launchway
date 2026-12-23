@@ -15,7 +15,6 @@ import (
 	"github.com/jk-magic-creations/launchway-kernel/kernel/crypt"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/data"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/observe"
-	"github.com/jk-magic-creations/launchway-kernel/kernel/tenancy"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/tenancy/admin"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/wait"
 )
@@ -99,7 +98,7 @@ func rotatePeerKey(ctx context.Context, args []string, out, errOut io.Writer, w 
 	if err := checkHostFlags(a); err != nil {
 		return fail(errOut, "server: will not run", err)
 	}
-	ids, _, _, done, err := onHost(ctx, *a, w, errOut)
+	ids, _, done, err := onHost(ctx, *a, w, errOut)
 	if err != nil {
 		return fail(errOut, "server: the key was not rotated", err)
 	}
@@ -112,66 +111,6 @@ func rotatePeerKey(ctx context.Context, args []string, out, errOut io.Writer, w 
 		return 1
 	}
 	return 0
-}
-
-// rewrapKeys is the host's command that wraps every key the database holds under the key -key-ref: the keys of the installation
-// and of every Organization. It runs with a keyring that holds both the new key-encryption key and the old ones; once it has
-// ended, and every server has been restarted with -key-ref at the new one, the old keys can be taken out of the keyring. It can
-// be run again: a key already under -key-ref is left as it is.
-func rewrapKeys(ctx context.Context, args []string, out, errOut io.Writer, w wiring) int {
-	fs := flag.NewFlagSet("rewrap-keys", flag.ContinueOnError)
-	fs.SetOutput(io.Discard)
-	a := hostCommandFlags(fs)
-	if err := fs.Parse(args); err != nil || fs.NArg() != 0 {
-		return fail(errOut, "server: will not run", errUsage)
-	}
-	if err := checkHostFlags(a); err != nil {
-		return fail(errOut, "server: will not run", err)
-	}
-	ids, cell, keys, done, err := onHost(ctx, *a, w, errOut)
-	if err != nil {
-		return fail(errOut, "server: no key was moved", err)
-	}
-	defer done()
-	installation, err := ids.RewrapDirectory(ctx)
-	if err != nil {
-		return fail(errOut, "server: the keys of the installation were not moved", err)
-	}
-	organizations, err := rewrapOrganizations(ctx, cell, keys)
-	if err != nil {
-		return fail(errOut, "server: not every key was moved; run the command again, and keep the old keys until it ends well", err)
-	}
-	if _, err = fmt.Fprintf(out, "%d keys of the installation and %d of Organizations are now wrapped under %s. Restart every server with -key-ref=%s before the old key leaves the keyring.\n", installation, organizations, a.keyRef, a.keyRef); err != nil {
-		return 1
-	}
-	return 0
-}
-
-// rewrapOrganizations moves the keys of every Organization of the cell, suspended ones too, and returns how many it changed. An
-// Organization that is being deleted or is deleted has no key that is still needed.
-func rewrapOrganizations(ctx context.Context, cell *admin.Cell, keys *crypt.Service) (int, error) {
-	total := 0
-	for after := uuid.Nil; ; {
-		page, err := cell.Walk(ctx, after, 0)
-		if err != nil {
-			return total, fmt.Errorf("list the Organizations: %w", err)
-		}
-		for _, o := range page.Items {
-			scope := admin.OrgScope(o)
-			n, err := keys.RewrapThrough(ctx, scope, func(ctx context.Context, fn func(ctx context.Context, tx tenancy.Tx) error) error {
-				return admin.Operate(ctx, scope, tenancy.Options{}, fn)
-			})
-			switch {
-			case errors.Is(err, tenancy.ErrGone), errors.Is(err, tenancy.ErrNotFound):
-			case err != nil:
-				return total, fmt.Errorf("organization %s: %w", o.ID(), err)
-			}
-			total += n
-		}
-		if after = page.Next; after == uuid.Nil {
-			return total, nil
-		}
-	}
 }
 
 // target is whom a recovery code is for: an operator, or a member of an Organization, or its one Owner; the zero value is the
@@ -197,11 +136,18 @@ func targetOf(operator, org, member string, owner bool) (target, error) {
 	return target{}, errNoOperatorFlag
 }
 
+// hostCell is the cell a command of the host works on, its keys, and any other cell of the same database.
+type hostCell struct {
+	*admin.Cell
+	keys  *crypt.Service
+	named func(name string) (*admin.Cell, error)
+}
+
 // onHost is the identity part and the cell as a command of the host uses them, with the server's files; done closes the database.
-func onHost(ctx context.Context, a serveArgs, w wiring, errOut io.Writer) (ids *access.Service, cell *admin.Cell, keys *crypt.Service, done func(), err error) {
+func onHost(ctx context.Context, a serveArgs, w wiring, errOut io.Writer) (ids *access.Service, at hostCell, done func(), err error) {
 	url, err := readSecret(a.dbFile)
 	if err != nil {
-		return nil, nil, nil, nil, err
+		return nil, hostCell{}, nil, err
 	}
 	clk := w.clock
 	if clk == nil {
@@ -210,7 +156,7 @@ func onHost(ctx context.Context, a serveArgs, w wiring, errOut io.Writer) (ids *
 	log := slog.New(observe.Scrub(slog.NewJSONHandler(errOut, nil)))
 	pool, err := data.Open(ctx, data.Config{URL: string(url), Name: "launchway-host-code"})
 	if err != nil {
-		return nil, nil, nil, nil, fmt.Errorf("open the database: %w", err)
+		return nil, hostCell{}, nil, fmt.Errorf("open the database: %w", err)
 	}
 	defer func() {
 		if err != nil {
@@ -219,35 +165,38 @@ func onHost(ctx context.Context, a serveArgs, w wiring, errOut io.Writer) (ids *
 	}()
 	sources, err := servedSources()
 	if err != nil {
-		return nil, nil, nil, nil, err
+		return nil, hostCell{}, nil, err
 	}
 	if _, err = pool.CheckSchema(ctx, sources...); err != nil {
-		return nil, nil, nil, nil, fmt.Errorf("the schema: %w", err)
+		return nil, hostCell{}, nil, fmt.Errorf("the schema: %w", err)
 	}
-	keys, err = keyService(log, clk, a)
+	keys, err := keyService(log, clk, a)
 	if err != nil {
-		return nil, nil, nil, nil, err
+		return nil, hostCell{}, nil, err
 	}
-	cell, err = admin.New(admin.Config{Name: a.cell, Pool: pool, Clock: clk, Participants: participants(keys, &lateBlob{})})
+	named := func(name string) (*admin.Cell, error) {
+		return admin.New(admin.Config{Name: name, Pool: pool, Clock: clk, Participants: participants(keys, &lateBlob{})})
+	}
+	cell, err := named(a.cell)
 	if err != nil {
-		return nil, nil, nil, nil, fmt.Errorf("the cell: %w", err)
+		return nil, hostCell{}, nil, fmt.Errorf("the cell: %w", err)
 	}
 	ids, err = identity(log, clk, a, cell, keys, wait.Real(), identityParts{})
 	if err != nil {
-		return nil, nil, nil, nil, err
+		return nil, hostCell{}, nil, err
 	}
-	return ids, cell, keys, pool.Close, nil
+	return ids, hostCell{Cell: cell, keys: keys, named: named}, pool.Close, nil
 }
 
 func issueCode(ctx context.Context, a serveArgs, w wiring, t target, reason, note string, errOut io.Writer) (string, error) {
-	ids, cell, _, done, err := onHost(ctx, a, w, errOut)
+	ids, at, done, err := onHost(ctx, a, w, errOut)
 	if err != nil {
 		return "", err
 	}
 	defer done()
 	switch {
 	case t.org != "":
-		o, gerr := cell.GetBySlug(ctx, t.org)
+		o, gerr := at.GetBySlug(ctx, t.org)
 		if gerr != nil {
 			return "", gerr
 		}

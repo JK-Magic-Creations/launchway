@@ -119,12 +119,19 @@ func TestTheDirectorysKeysMoveToAnotherRootKey(t *testing.T) {
 	secret := derived(t, before, door)[0]
 	both := server("new", map[crypt.KeyRef][]byte{"old": old, "new": fresh})
 	for want := 2; want >= 0; want -= 2 {
-		if n, err := both.RewrapDirectory(t.Context(), door, door); err != nil || n != want {
+		if n, err := both.RewrapDirectory(t.Context(), door, moving(door)); err != nil || n != want {
 			t.Fatalf("rewrapped %d, %v: want %d", n, err, want)
 		}
 	}
 	after := server("new", map[crypt.KeyRef][]byte{"new": fresh})
 	if got := derived(t, after, door)[0]; got != secret {
 		t.Error("another secret after the move")
+	}
+}
+
+// moving is the door of a rewrap: it needs no count of what moves.
+func moving(door crypt.GlobalDoor) crypt.MovingDoor {
+	return func(ctx context.Context, _ int, fn func(ctx context.Context, tx tenancy.Tx) error) error {
+		return door(ctx, fn)
 	}
 }

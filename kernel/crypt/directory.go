@@ -135,10 +135,13 @@ func (s *Service) RotatePeerKey(ctx context.Context, read, write GlobalDoor, res
 	return newest + 1, nil
 }
 
+// MovingDoor is a GlobalDoor that is told how many keys its function moves.
+type MovingDoor func(ctx context.Context, moving int, fn func(ctx context.Context, tx tenancy.Tx) error) error
+
 // RewrapDirectory wraps every key of the directory, the peer keys among them, under the reference the policy now names, and returns
 // how many it changed: Rewrap for what belongs to no Organization. The old reference must still unwrap while it runs, and a key
 // already under the right reference is left alone, so the run can be repeated.
-func (s *Service) RewrapDirectory(ctx context.Context, read, write GlobalDoor) (int, error) {
+func (s *Service) RewrapDirectory(ctx context.Context, read GlobalDoor, write MovingDoor) (int, error) {
 	if s.dir == nil {
 		return 0, ErrNotConfigured
 	}
@@ -168,10 +171,8 @@ func (s *Service) RewrapDirectory(ctx context.Context, read, write GlobalDoor) (
 		}
 		todo = append(todo, moved{r, w})
 	}
-	if len(todo) == 0 {
-		return 0, nil
-	}
-	err = write(ctx, func(ctx context.Context, tx tenancy.Tx) error {
+	// The door is opened even with nothing to move, so that every run is in the installation's trail.
+	err = write(ctx, len(todo), func(ctx context.Context, tx tenancy.Tx) error {
 		for _, m := range todo {
 			if werr := s.dir.Rewrap(ctx, tx, m.rec.Purpose, m.rec.ID, ref, NewWrapped(m.wrapped)); werr != nil {
 				return werr

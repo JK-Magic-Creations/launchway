@@ -820,6 +820,31 @@ func (q *Queries) ListDeletingOrganizations(ctx context.Context, arg ListDeletin
 	return items, nil
 }
 
+const listHomeCells = `-- name: ListHomeCells :many
+SELECT DISTINCT home_cell FROM kernel.organizations ORDER BY home_cell LIMIT 1000
+`
+
+// The cells that Organizations of the database live in, for the host's command that must account for every key there is.
+func (q *Queries) ListHomeCells(ctx context.Context) ([]string, error) {
+	rows, err := q.db.Query(ctx, listHomeCells)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []string{}
+	for rows.Next() {
+		var home_cell string
+		if err := rows.Scan(&home_cell); err != nil {
+			return nil, err
+		}
+		items = append(items, home_cell)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listOrganizations = `-- name: ListOrganizations :many
 SELECT id, slug, state, previous_state, home_cell, created_at, updated_at, erasers
 FROM kernel.organizations

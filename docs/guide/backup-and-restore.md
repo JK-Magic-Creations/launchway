@@ -26,7 +26,18 @@ A backup is a **set**: an encrypted dump of the database, a copy of the blob sto
 
 Two things about what a set holds. **Erasure takes effect on backups only after retention:** the Organization keys a set holds are wrapped, but every set holds them, so a key you erased stays recoverable from the sets that still hold it until the keep counts have removed them. **The backup login reads every database it may connect to** on a shared server. Give the platform a dedicated PostgreSQL server, or revoke `CONNECT` from `PUBLIC` on the other databases so the login's own grant is the only way in.
 
-**Changing the root key.** `server rewrap-keys` is the step before an old root key may leave the keyring: see [the flags of the server](../reference/configuration.md). Until it has run with the new `-key-ref`, and once more after every server was restarted with it, keep the old key. A backup made before the change needs the old key to be restored, so keep it with that backup.
+## Changing the root key
+
+Follow this order. Another order can stop running servers: a server that does not hold the new key cannot open a key that was moved to it, and it finds out within five minutes.
+
+1. Add the new key to the keyring, beside the old one. Keep `-key-ref` as it is.
+2. Restart every server, so that each holds both keys.
+3. Run `server rewrap-keys` with `-key-ref` naming the new key, once for each cell (`-cell`).
+4. Restart every server with `-key-ref` naming the new key.
+5. Run `server rewrap-keys` again. It moves what a server still on the old `-key-ref` made in the meantime. Run it until it says that no key had to be moved and that the old key may leave the keyring.
+6. Only then take the old key out of the keyring, and restart the servers.
+
+**A backup made before the change opens only with the old key.** Keep that key, away from the servers, until the last such backup has expired. To restore one, put the old key back into the keyring beside the new one and follow the same order.
 
 ## How the Git repositories are kept
 
