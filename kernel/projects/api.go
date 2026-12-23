@@ -13,7 +13,9 @@ import (
 
 	"github.com/jk-magic-creations/launchway-kernel/kernel/api"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/api/contract"
+	"github.com/jk-magic-creations/launchway-kernel/kernel/projects/internal/projectsdb"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/records/graph"
+	"github.com/jk-magic-creations/launchway-kernel/kernel/tenancy"
 )
 
 //go:embed contract.yaml
@@ -140,7 +142,7 @@ func answer(err error) error {
 	case errors.Is(err, ErrLimit):
 		return api.NewError("project_limit", "The change is past a limit of Projects.").WithCause(err)
 	case errors.Is(err, ErrNotEmpty):
-		return api.NewError("project_not_empty", "The Project holds a resource or a Project.")
+		return api.NewError("project_not_empty", "The Project holds a resource or a Project. A repository or a pipeline in the trash counts, though lists leave it out: restore it and move it, or remove it for good.")
 	case errors.Is(err, ErrArchived):
 		return api.NewError("project_archived", "The Project, or one above it, is archived.")
 	case errors.Is(err, ErrDefault):
@@ -411,10 +413,10 @@ func (s *Service) moveProjectResources(ctx context.Context, call *api.PartCall, 
 	if err != nil {
 		return ResourcesMoved{}, err
 	}
-	// In the order of their ids, so that two such moves of the same resources do not wait for each other.
-	ids := slices.Clone(in.Resources)
-	slices.SortFunc(ids, func(a, b uuid.UUID) int { return bytes.Compare(a[:], b[:]) })
-	ids = slices.Compact(ids)
+	ids, err := moveOrder(ctx, call, in.Resources)
+	if err != nil {
+		return ResourcesMoved{}, err
+	}
 	moved := make([]Resource, 0, len(ids))
 	for _, id := range ids {
 		// One that is there already, such as a pipeline taken along by its repository just now, is left as it is.
@@ -433,6 +435,29 @@ func (s *Service) moveProjectResources(ctx context.Context, call *api.PartCall, 
 		return ResourcesMoved{}, err
 	}
 	return ResourcesMoved{Items: shown}, nil
+}
+
+// moveOrder is the order a move of several is made in: those that follow nothing first, each group in the order of the ids. A
+// resource that follows another and is moved before it would be put elsewhere than the one it follows, and stop following; and one
+// order for every move keeps two moves of the same resources from waiting for each other.
+func moveOrder(ctx context.Context, call *api.PartCall, resources []uuid.UUID) ([]uuid.UUID, error) {
+	ids := slices.Clone(resources)
+	slices.SortFunc(ids, func(a, b uuid.UUID) int { return bytes.Compare(a[:], b[:]) })
+	ids = slices.Compact(ids)
+	q, org := projectsdb.New(call.Tx), call.Scope.Organization().ID()
+	leaders, followers := make([]uuid.UUID, 0, len(ids)), []uuid.UUID{}
+	for _, id := range ids {
+		f, err := q.GetFollows(ctx, projectsdb.GetFollowsParams{OrgID: org, ID: id})
+		switch {
+		case tenancy.IsNoRows(err), err == nil && f.FollowsID == nil:
+			leaders = append(leaders, id) // one that is not there is refused by its own move
+		case err != nil:
+			return nil, err
+		default:
+			followers = append(followers, id)
+		}
+	}
+	return append(leaders, followers...), nil
 }
 
 // moveReadable moves a resource of a kind the caller may read from one Project to another, and answers what the API says.

@@ -291,6 +291,36 @@ func (q *Queries) EraseRepositories(ctx context.Context, arg EraseRepositoriesPa
 	return result.RowsAffected(), nil
 }
 
+const existingRepositories = `-- name: ExistingRepositories :many
+SELECT id FROM git.repositories WHERE org_id = $1 AND id = ANY($2::uuid[])
+`
+
+type ExistingRepositoriesParams struct {
+	OrgID uuid.UUID
+	Ids   []uuid.UUID
+}
+
+// Which of the ids name a repository, in any state: a page of the register asks.
+func (q *Queries) ExistingRepositories(ctx context.Context, arg ExistingRepositoriesParams) ([]uuid.UUID, error) {
+	rows, err := q.db.Query(ctx, existingRepositories, arg.OrgID, arg.Ids)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []uuid.UUID{}
+	for rows.Next() {
+		var id uuid.UUID
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		items = append(items, id)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const getCommitIntent = `-- name: GetCommitIntent :one
 SELECT org_id, id, repository_id, branch, old_commit, new_commit, way, actor_kind, actor, bypassed, is_pull_asked, created_at, recorded_at FROM git.commit_intents WHERE org_id = $1 AND id = $2
 `

@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
 
 	"github.com/google/uuid"
 
@@ -124,7 +125,20 @@ func (r *Records) unplace(ctx context.Context, u *work.Unit, id uuid.UUID) error
 	return err
 }
 
+// placeBeside gives a pipeline of an earlier build its place: beside its repository, or, when the repository's Project takes
+// nothing more because it is archived, in the default Project, where it does not follow. One repository in an archived Project
+// must not stop the pass over every other pipeline.
+func (r *Records) placeBeside(ctx context.Context, u *work.Unit, id uuid.UUID, name string, repository uuid.UUID) error {
+	err := r.place(ctx, u, id, name, uuid.Nil, repository)
+	if errors.Is(err, projects.ErrArchived) {
+		return r.place(ctx, u, id, name, projects.DefaultID(u.Organization()), repository)
+	}
+	return err
+}
+
 type placeTask struct {
+	// Gone says the pipelines have their places and the pass now looks for places of pipelines that are gone.
+	Gone  bool      `json:"gone,omitempty"`
 	After uuid.UUID `json:"after"`
 }
 
@@ -140,34 +154,82 @@ func (r *Records) PlaceJob(ctx context.Context, u *work.Unit, raw []byte) error 
 			return fmt.Errorf("pipelines: the payload of a step of placing: %w", err)
 		}
 	}
+	if t.Gone {
+		return r.unplaceGone(ctx, u, t.After)
+	}
 	rows, err := pipelinesdb.New(u.Tx()).PipelinesToPlace(ctx, pipelinesdb.PipelinesToPlaceParams{OrgID: u.Organization(), After: t.After, RowLimit: placePage})
-	if err != nil || len(rows) == 0 {
-		return err
-	}
-	ids := make([]uuid.UUID, 0, len(rows))
-	for _, row := range rows {
-		ids = append(ids, row.ID)
-	}
-	placed, err := r.register.places.ListingsIn(ctx, u, ids)
 	if err != nil {
 		return err
 	}
-	for _, row := range rows {
-		if _, ok := placed[row.ID]; !ok {
-			if err = r.place(ctx, u, row.ID, row.Name, uuid.Nil, poolOf(row.RepositoryID)); err != nil {
-				return err
-			}
-		}
-		if err = r.keep(ctx, u, row.ID, row.IsTrashed); err != nil {
-			return err
-		}
+	ids, err := r.placeRows(ctx, u, rows)
+	if err != nil {
+		return err
 	}
 	if len(rows) < placePage {
-		return nil
+		return r.lookForGone(ctx, u, uuid.Nil)
 	}
 	if r.queue == nil {
 		return ErrNoQueue
 	}
 	_, err = r.queue.EnqueueFor(ctx, u, KindPlace, placeTask{After: ids[len(ids)-1]})
 	return err
+}
+
+// placeRows places those of the pipelines that have no place, writes to the register whether each is in the trash, and returns
+// their ids.
+func (r *Records) placeRows(ctx context.Context, u *work.Unit, rows []pipelinesdb.PipelinesToPlaceRow) ([]uuid.UUID, error) {
+	ids := make([]uuid.UUID, 0, len(rows))
+	for _, row := range rows {
+		ids = append(ids, row.ID)
+	}
+	placed, err := r.register.places.ListingsIn(ctx, u, ids)
+	if err != nil {
+		return nil, err
+	}
+	for _, row := range rows {
+		if _, ok := placed[row.ID]; !ok {
+			if err = r.placeBeside(ctx, u, row.ID, row.Name, poolOf(row.RepositoryID)); err != nil {
+				return nil, err
+			}
+		}
+		if err = r.keep(ctx, u, row.ID, row.IsTrashed); err != nil {
+			return nil, err
+		}
+	}
+	return ids, nil
+}
+
+// lookForGone queues the next step of the look for places of pipelines that are gone, or takes it at once with no queue.
+func (r *Records) lookForGone(ctx context.Context, u *work.Unit, after uuid.UUID) error {
+	if r.queue == nil {
+		return r.unplaceGone(ctx, u, after)
+	}
+	_, err := r.queue.EnqueueFor(ctx, u, KindPlace, placeTask{Gone: true, After: after})
+	return err
+}
+
+// unplaceGone takes out of the register and the graph, a page at a time, the pipelines that are held there and are no more: a
+// build from before places, running beside this one during a rollout, removes a pipeline and not its place.
+func (r *Records) unplaceGone(ctx context.Context, u *work.Unit, after uuid.UUID) error {
+	held, next, more, err := r.register.places.PlacedIn(ctx, u, resourcePipeline, after, placePage)
+	if err != nil {
+		return err
+	}
+	if len(held) > 0 {
+		there, err := pipelinesdb.New(u.Tx()).ExistingPipelines(ctx, pipelinesdb.ExistingPipelinesParams{OrgID: u.Organization(), Ids: held})
+		if err != nil {
+			return err
+		}
+		for _, id := range held {
+			if !slices.Contains(there, id) {
+				if err = r.unplace(ctx, u, id); err != nil {
+					return err
+				}
+			}
+		}
+	}
+	if !more {
+		return nil
+	}
+	return r.lookForGone(ctx, u, next)
 }

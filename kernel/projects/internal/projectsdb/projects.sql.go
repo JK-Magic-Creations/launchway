@@ -1636,6 +1636,42 @@ func (q *Queries) ReopenHookMark(ctx context.Context, arg ReopenHookMarkParams) 
 	return err
 }
 
+const resourcesAfter = `-- name: ResourcesAfter :many
+SELECT id, kind_name FROM kernel.resources WHERE org_id = $1 AND id > $2 ORDER BY id LIMIT $3
+`
+
+type ResourcesAfterParams struct {
+	OrgID    uuid.UUID
+	After    uuid.UUID
+	RowLimit int32
+}
+
+type ResourcesAfterRow struct {
+	ID       uuid.UUID
+	KindName string
+}
+
+// The resources of every kind after an id, in the order of their ids: at most row_limit.
+func (q *Queries) ResourcesAfter(ctx context.Context, arg ResourcesAfterParams) ([]ResourcesAfterRow, error) {
+	rows, err := q.db.Query(ctx, resourcesAfter, arg.OrgID, arg.After, arg.RowLimit)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ResourcesAfterRow{}
+	for rows.Next() {
+		var i ResourcesAfterRow
+		if err := rows.Scan(&i.ID, &i.KindName); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const saveSweep = `-- name: SaveSweep :exec
 INSERT INTO kernel.graph_sweeps (id, name, build, after_id, is_done, has_failed, began_at, seen_at)
 VALUES ($1, $2, $3, $4, $5, $6, $7, $8)

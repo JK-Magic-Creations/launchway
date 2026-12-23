@@ -19,7 +19,7 @@ import (
 // projectCalls is every query of the Projects part's generated package.
 func projectCalls() call.Table[projectsdb.Queries] {
 	return call.Table[projectsdb.Queries]{
-		Names: []string{"AnyChildOf", "AnyProjectChangedSince", "AnyResourceIn", "ArchivedIn", "CarryResource", "CountAliases", "CountProjects", "DeleteAlias", "DeleteAliasesIn", "DeleteProject", "DeleteResource", "DeleteSweep", "DropOldestAliases", "ExistingProjects", "FindAliases", "GetFollows", "GetProject", "GetProjectByPath", "GetResource", "GetSettings", "InsertAlias", "InsertDefaultProject", "InsertProject", "InsertResource", "LeaderProject", "ListChildProjects", "ListHookMarks", "ListProjectRange", "ListProjectResources", "ListProjectsAfterID", "ListProjectsAmong", "ListProjectsFiltered", "ListProjectsSinceAfterID", "ListResources", "ListTopProjects", "ListWaitingSweeps", "LockAncestors", "LockFollowers", "LockProject", "LockResource", "LockSweep", "MoveDescendants", "MoveResource", "PlacedResources", "ReopenHookMark", "SaveSweep", "SetFollows", "SetProjectState", "SetResourceVisibility", "SubtreeIDs", "SubtreeSize", "Unfollow", "UpdateProjectPlace", "UpsertHookMark", "UpsertSettings"},
+		Names: []string{"AnyChildOf", "AnyProjectChangedSince", "AnyResourceIn", "ArchivedIn", "CarryResource", "CountAliases", "CountProjects", "DeleteAlias", "DeleteAliasesIn", "DeleteProject", "DeleteResource", "DeleteSweep", "DropOldestAliases", "ExistingProjects", "FindAliases", "GetFollows", "GetProject", "GetProjectByPath", "GetResource", "GetSettings", "InsertAlias", "InsertDefaultProject", "InsertProject", "InsertResource", "LeaderProject", "ListChildProjects", "ListHookMarks", "ListProjectRange", "ListProjectResources", "ListProjectsAfterID", "ListProjectsAmong", "ListProjectsFiltered", "ListProjectsSinceAfterID", "ListResources", "ListTopProjects", "ListWaitingSweeps", "LockAncestors", "LockFollowers", "LockProject", "LockResource", "LockSweep", "MoveDescendants", "MoveResource", "PlacedResources", "ReopenHookMark", "ResourcesAfter", "SaveSweep", "SetFollows", "SetProjectState", "SetResourceVisibility", "SubtreeIDs", "SubtreeSize", "Unfollow", "UpdateProjectPlace", "UpsertHookMark", "UpsertSettings"},
 		Calls: []call.Call[projectsdb.Queries]{
 			{Name: "AnyChildOf", Run: runAnyChildOf},
 			{Name: "AnyProjectChangedSince", Run: runAnyProjectChangedSince},
@@ -44,6 +44,7 @@ func projectCalls() call.Table[projectsdb.Queries] {
 			{Name: "Unfollow", Run: runUnfollow},
 			{Name: "PlacedResources", Run: runPlacedResources},
 			{Name: "CarryResource", Run: runCarryResource},
+			{Name: "ResourcesAfter", Run: runResourcesAfter},
 			{Name: "GetSettings", Run: runGetSettings},
 			{Name: "InsertAlias", Run: runInsertAlias},
 			{Name: "InsertDefaultProject", Run: runInsertDefaultProject},
@@ -1268,6 +1269,19 @@ func runPlacedResources(ctx context.Context, qr *projectsdb.Queries, v call.Valu
 	call.ID(&out.Given, a1.OrgID)
 	call.IDs(&out.Given, a1.Ids)
 	r0, err := qr.PlacedResources(ctx, a1)
+	out.Err = err
+	for _, row := range r0 {
+		call.ID(&out.Returned, row.ID)
+	}
+	return out
+}
+
+func runResourcesAfter(ctx context.Context, qr *projectsdb.Queries, v call.Values, tune call.TuneFunc) call.Outcome {
+	var out call.Outcome
+	a1 := projectsdb.ResourcesAfterParams{OrgID: v.OrgID(), RowLimit: 100}
+	call.Tune(tune, "ResourcesAfter", &a1)
+	call.ID(&out.Given, a1.OrgID)
+	r0, err := qr.ResourcesAfter(ctx, a1)
 	out.Err = err
 	for _, row := range r0 {
 		call.ID(&out.Returned, row.ID)

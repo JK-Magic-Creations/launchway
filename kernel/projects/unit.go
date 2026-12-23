@@ -5,6 +5,7 @@ import (
 
 	"github.com/google/uuid"
 
+	"github.com/jk-magic-creations/launchway-kernel/kernel/projects/internal/projectsdb"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/work"
 )
 
@@ -68,6 +69,27 @@ func (p *Units) ListingsIn(ctx context.Context, u *work.Unit, ids []uuid.UUID) (
 		return nil, err
 	}
 	return p.s.Listings(ctx, k.Tx, k.Scope, ids)
+}
+
+// PlacedIn looks at one page of the register, the resources after an id, and returns the ids of those of the module's kind, the
+// id the next page starts after, and whether there may be more: for a module that looks for places of what it no longer holds,
+// as after a build that removed one without knowing of places.
+func (p *Units) PlacedIn(ctx context.Context, u *work.Unit, kind string, after uuid.UUID, limit int) (ids []uuid.UUID, next uuid.UUID, more bool, err error) {
+	ctx, k, err := work.KernelOf(ctx, u)
+	if err != nil {
+		return nil, after, false, err
+	}
+	rows, err := projectsdb.New(k.Tx).ResourcesAfter(ctx, projectsdb.ResourcesAfterParams{OrgID: u.Organization(), After: after, RowLimit: p.s.limit(limit)})
+	if err != nil || len(rows) == 0 {
+		return nil, after, false, err
+	}
+	full := FullKind(u.Module(), kind)
+	for _, r := range rows {
+		if r.KindName == full {
+			ids = append(ids, r.ID)
+		}
+	}
+	return ids, rows[len(rows)-1].ID, true, nil
 }
 
 // AllowsPublicIn says whether the unit's Organization lets its resources be read by anyone.

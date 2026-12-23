@@ -34,6 +34,7 @@ import (
 // placingWorld is the two modules started on a database an earlier build left and this one upgraded, with their queue.
 type placingWorld struct {
 	t      *testing.T
+	url    string
 	scope  tenancy.Scope
 	places *projects.Service
 	set    *module.Set
@@ -60,7 +61,9 @@ func newPlacingWorld(t *testing.T) *placingWorld {
 	}
 	testlib.Seed(t, url, scope.Organization().ID(), string(seed))
 	testlib.Upgrade(t, url, sources...)
-	return startPlacing(t, cell, scope, keys)
+	w := startPlacing(t, cell, scope, keys)
+	w.url = url
+	return w
 }
 
 func startPlacing(t *testing.T, cell *admin.Cell, scope tenancy.Scope, keys *crypt.Service) *placingWorld {
@@ -295,4 +298,60 @@ func TestWhatAnEarlierBuildMadeIsGivenAPlaceOnceEvenAfterAStop(t *testing.T) {
 	if !w.held(other.ID, "pipelines.pipeline")[pipeline] {
 		t.Error("the pipeline of the repository did not go with it")
 	}
+}
+
+// repositoryOf is the id of the repository of the seed with a number.
+func repositoryOf(number int) uuid.UUID {
+	return uuid.MustParse(fmt.Sprintf("0192a3b4-0001-7000-8000-%012d", number))
+}
+
+func (w *placingWorld) pass() {
+	w.t.Helper()
+	w.queueThePass()
+	w.start()
+	defer w.stop()
+	w.idle()
+}
+
+// A repository that was put in a Project which was archived before its pipeline had a place stops nothing: that pipeline is
+// given the default Project, and every other one its place.
+func TestAPipelineBesideARepositoryInAnArchivedProjectStopsNothing(t *testing.T) {
+	w := newPlacingWorld(t)
+	home := projects.DefaultID(w.scope.Organization().ID())
+	w.pass()
+	var frozen projects.Project
+	// As a rollout leaves it: the repository has its place and is put away, and its pipeline has none yet.
+	if err := admin.Operate(actortest.User(t.Context(), uuid.New(), uuid.New()), w.scope, tenancy.Options{}, func(ctx context.Context, tx tenancy.Tx) (err error) {
+		if err = w.places.Remove(ctx, tx, w.scope, pipelines.Name, "pipeline", uuid.MustParse("0192a3b4-0002-7000-8000-000000000001")); err != nil {
+			return err
+		}
+		if frozen, err = w.places.Create(ctx, tx, w.scope, uuid.Nil, "frozen"); err != nil {
+			return err
+		}
+		if _, err = w.places.MoveResourceOf(ctx, tx, w.scope, home, repositoryOf(1), frozen.ID); err != nil {
+			return err
+		}
+		archived := true
+		_, err = w.places.Update(ctx, tx, w.scope, frozen.ID, projects.Change{Archived: &archived}, nil)
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+	w.expectHeld(home, 158, 58)
+	w.newQueue()
+	w.pass()
+	w.expectHeld(home, 158, 59)
+	w.expectHeld(frozen.ID, 1, 0)
+}
+
+// A build from before places removes a repository and leaves its place: the next pass takes it out.
+func TestThePlaceOfARepositoryThatIsGoneIsTakenOut(t *testing.T) {
+	w := newPlacingWorld(t)
+	home := projects.DefaultID(w.scope.Organization().ID())
+	w.pass()
+	w.expectHeld(home, 159, 59)
+	testlib.Seed(t, w.url, w.scope.Organization().ID(), "DELETE FROM git.repositories WHERE id = '"+repositoryOf(100).String()+"'")
+	w.newQueue()
+	w.pass()
+	w.expectHeld(home, 158, 59)
 }

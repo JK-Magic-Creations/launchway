@@ -262,6 +262,36 @@ func (q *Queries) EraseGrants(ctx context.Context, arg EraseGrantsParams) (int64
 	return result.RowsAffected(), nil
 }
 
+const existingPipelines = `-- name: ExistingPipelines :many
+SELECT id FROM pipelines.pipelines WHERE org_id = $1 AND id = ANY($2::uuid[])
+`
+
+type ExistingPipelinesParams struct {
+	OrgID uuid.UUID
+	Ids   []uuid.UUID
+}
+
+// Which of the ids name a pipeline, in any state: a page of the register asks.
+func (q *Queries) ExistingPipelines(ctx context.Context, arg ExistingPipelinesParams) ([]uuid.UUID, error) {
+	rows, err := q.db.Query(ctx, existingPipelines, arg.OrgID, arg.Ids)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []uuid.UUID{}
+	for rows.Next() {
+		var id uuid.UUID
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		items = append(items, id)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const grantsAround = `-- name: GrantsAround :many
 SELECT org_id, id, store, key_pattern, field, use, target_kind, target_id, allow_any_pipeline, definition_paths, granted_by_kind, granted_by, created_at FROM pipelines.secret_grants g
 WHERE g.org_id = $1 AND g.use = 'secret' AND ((g.target_kind = 'repository' AND g.target_id = $2::uuid)
@@ -408,36 +438,6 @@ func (q *Queries) InsertGrant(ctx context.Context, arg InsertGrantParams) (Pipel
 		&i.CreatedAt,
 	)
 	return i, err
-}
-
-const linkedDefinitionPaths = `-- name: LinkedDefinitionPaths :many
-SELECT definition_path FROM pipelines.pipelines WHERE org_id = $1 AND repository_id = $2 AND state = 'live' ORDER BY definition_path
-`
-
-type LinkedDefinitionPathsParams struct {
-	OrgID        uuid.UUID
-	RepositoryID *uuid.UUID
-}
-
-// The definition paths of the live pipelines linked to a repository, which a grant to the repository covers by default.
-func (q *Queries) LinkedDefinitionPaths(ctx context.Context, arg LinkedDefinitionPathsParams) ([]string, error) {
-	rows, err := q.db.Query(ctx, linkedDefinitionPaths, arg.OrgID, arg.RepositoryID)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	items := []string{}
-	for rows.Next() {
-		var definition_path string
-		if err := rows.Scan(&definition_path); err != nil {
-			return nil, err
-		}
-		items = append(items, definition_path)
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return items, nil
 }
 
 const listGrants = `-- name: ListGrants :many

@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
 
 	"github.com/google/uuid"
 
@@ -151,6 +152,8 @@ func (h *Hosting) unplace(ctx context.Context, u *work.Unit, id uuid.UUID) error
 }
 
 type placeTask struct {
+	// Gone says the repositories have their places and the pass now looks for places of repositories that are gone.
+	Gone  bool      `json:"gone,omitempty"`
 	After uuid.UUID `json:"after"`
 }
 
@@ -167,6 +170,9 @@ func (h *Hosting) placeJob(ctx context.Context, u *work.Unit, raw []byte) error 
 			return fmt.Errorf("git: the payload of a step of placing: %w", err)
 		}
 	}
+	if t.Gone {
+		return h.unplaceGone(ctx, u, t.After)
+	}
 	q := gitdb.New(u.Tx())
 	if t.After == uuid.Nil {
 		if err := h.carryPublic(ctx, u); err != nil {
@@ -174,7 +180,7 @@ func (h *Hosting) placeJob(ctx context.Context, u *work.Unit, raw []byte) error 
 		}
 	}
 	rows, err := q.RepositoriesToPlace(ctx, gitdb.RepositoriesToPlaceParams{OrgID: u.Organization(), After: t.After, RowLimit: placePage})
-	if err != nil || len(rows) == 0 {
+	if err != nil {
 		return err
 	}
 	ids, err := h.placeRows(ctx, u, rows)
@@ -182,7 +188,7 @@ func (h *Hosting) placeJob(ctx context.Context, u *work.Unit, raw []byte) error 
 		return err
 	}
 	if len(rows) < placePage {
-		return nil
+		return h.lookForGone(ctx, u, uuid.Nil)
 	}
 	if h.jobs == nil {
 		return errors.New("git: there are more repositories than one page and the module was given no job queue")
@@ -222,4 +228,39 @@ func (h *Hosting) placeRows(ctx context.Context, u *work.Unit, rows []gitdb.Repo
 		}
 	}
 	return ids, nil
+}
+
+// lookForGone queues the next step of the look for places of repositories that are gone, or takes it at once with no queue.
+func (h *Hosting) lookForGone(ctx context.Context, u *work.Unit, after uuid.UUID) error {
+	if h.jobs == nil {
+		return h.unplaceGone(ctx, u, after)
+	}
+	_, err := h.jobs.EnqueueFor(ctx, u, KindPlace, placeTask{Gone: true, After: after})
+	return err
+}
+
+// unplaceGone takes out of the register and the graph, a page at a time, the repositories that are held there and are no more:
+// a build from before places, running beside this one during a rollout, removes a repository and not its place.
+func (h *Hosting) unplaceGone(ctx context.Context, u *work.Unit, after uuid.UUID) error {
+	held, next, more, err := h.register.places.PlacedIn(ctx, u, resourceRepository, after, placePage)
+	if err != nil {
+		return err
+	}
+	if len(held) > 0 {
+		there, err := gitdb.New(u.Tx()).ExistingRepositories(ctx, gitdb.ExistingRepositoriesParams{OrgID: u.Organization(), Ids: held})
+		if err != nil {
+			return err
+		}
+		for _, id := range held {
+			if !slices.Contains(there, id) {
+				if err = h.unplace(ctx, u, id); err != nil {
+					return err
+				}
+			}
+		}
+	}
+	if !more {
+		return nil
+	}
+	return h.lookForGone(ctx, u, next)
 }

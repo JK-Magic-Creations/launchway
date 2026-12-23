@@ -223,6 +223,10 @@ SELECT id FROM git.repository_storage WHERE org_id = @org_id AND id > @after::uu
 -- row_limit.
 SELECT id, name, visibility, state FROM git.repositories WHERE org_id = @org_id AND id > @after ORDER BY id LIMIT @row_limit FOR UPDATE;
 
+-- name: ExistingRepositories :many
+-- Which of the ids name a repository, in any state: a page of the register asks.
+SELECT id FROM git.repositories WHERE org_id = @org_id AND id = ANY(@ids::uuid[]);
+
 -- name: CountPublicRepositories :one
 -- How many live repositories of the Organization anyone may read.
 SELECT count(*) FROM git.repositories WHERE org_id = @org_id AND visibility = 'public' AND state = 'live';

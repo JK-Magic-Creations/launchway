@@ -154,9 +154,9 @@ SELECT * FROM pipelines.secret_grants g
 WHERE g.org_id = @org_id AND g.use = 'secret' AND ((g.target_kind = 'repository' AND g.target_id = @repository_id::uuid)
     OR (g.target_kind = 'pipeline' AND g.target_id IN (SELECT p.id FROM pipelines.pipelines p WHERE p.org_id = @org_id AND p.repository_id = @repository_id::uuid)));
 
--- name: LinkedDefinitionPaths :many
--- The definition paths of the live pipelines linked to a repository, which a grant to the repository covers by default.
-SELECT definition_path FROM pipelines.pipelines WHERE org_id = @org_id AND repository_id = @repository_id AND state = 'live' ORDER BY definition_path;
+-- name: ExistingPipelines :many
+-- Which of the ids name a pipeline, in any state: a page of the register asks.
+SELECT id FROM pipelines.pipelines WHERE org_id = @org_id AND id = ANY(@ids::uuid[]);
 
 -- name: PipelinesToPlace :many
 -- The pipelines after an id, those in the trash included, locked so that none is removed while it is given a place, at most

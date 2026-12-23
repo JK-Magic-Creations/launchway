@@ -60,7 +60,7 @@ func Kinds() []entry.Spec {
 		{KindProjectDeleted, "An empty Project was deleted, alone or with the empty Projects below it."},
 		{KindSettingsChanged, "The Organization changed how deep its Projects may nest or whether its resources may be public."},
 		{KindResourcePlaced, "A module placed one of its resources in a Project."},
-		{KindResourceMoved, "A resource was moved to another Project, and takes what is granted there from then on."},
+		{KindResourceMoved, "A resource was moved to another Project."},
 		{KindResourceRemoved, "A module removed one of its resources from the register."},
 		{KindVisibilityChanged, "Who may read a resource beyond its grants was changed."},
 		{KindPublicCarried, "The upgrade allowed public resources for an Organization that had public repositories already."},

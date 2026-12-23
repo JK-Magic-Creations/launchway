@@ -220,8 +220,8 @@ func (s *Service) homeIn(ctx context.Context, tx tenancy.Tx, q *projectsdb.Queri
 	return s.home(ctx, q, scope, project)
 }
 
-// MoveResource moves a resource of the module to another Project: from then on it takes what is granted there. Neither Project may
-// be frozen.
+// MoveResource moves a resource of the module to another Project, which changes where it is listed; rights are held for the whole
+// Organization. Neither Project may be frozen.
 func (s *Service) MoveResource(ctx context.Context, tx tenancy.Tx, scope tenancy.Scope, module, kind string, id, to uuid.UUID) (Resource, error) {
 	r, full, err := s.owned(ctx, projectsdb.New(tx), scope.Organization().ID(), module, kind, id)
 	if err != nil {

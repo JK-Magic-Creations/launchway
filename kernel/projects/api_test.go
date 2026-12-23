@@ -22,6 +22,7 @@ import (
 	"github.com/jk-magic-creations/launchway-kernel/kernel/clock"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/projects"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/records/entry"
+	"github.com/jk-magic-creations/launchway-kernel/kernel/spawn"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/tenancy"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/work"
 )
@@ -486,5 +487,60 @@ func TestAPrivateResourceIsLeftOutOfTheListingOfThoseWhoDoNotManage(t *testing.T
 		if !slices.Equal(ids, shown) || got.NextCursor != nil {
 			t.Errorf("a reader%s sees %v with next %v, want %v and no next", query, ids, got.NextCursor, shown)
 		}
+	}
+}
+
+// A move of several takes those that are followed first, whatever the order of their ids, so a resource that follows one of them
+// goes on following; and two equal moves made at once do not wait for each other.
+func TestAMoveOfSeveralKeepsWhatFollowsFollowing(t *testing.T) {
+	w := newAPIWorld(t)
+	home := projects.DefaultID(w.scope.Organization().ID())
+	var left, right projects.ProjectJSON
+	w.do("POST", base+"/projects", map[string]any{"name": "left"}).into(t, &left)
+	w.do("POST", base+"/projects", map[string]any{"name": "right"}).into(t, &right)
+	follower, leader := uuid.MustParse("00000000-0000-7000-8000-000000000001"), uuid.MustParse("00000000-0000-7000-8000-000000000002")
+	w.place(leader, home)
+	if err := w.mem.InOrg(actortest.User(t.Context(), person, uuid.New()), w.scope, tenancy.Options{}, func(ctx context.Context, tx tenancy.Tx) error {
+		_, err := w.svc.PlaceFollowing(ctx, tx, w.scope, pingModule, thing, follower, projects.Placement{Follows: leader, Visibility: projects.VisibilityPrivate})
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+	both := func(from, to uuid.UUID) reply {
+		return w.do("POST", base+"/projects/"+from.String()+"/resources/move", map[string]any{"to": to, "resources": []uuid.UUID{follower, leader}})
+	}
+	if r := both(home, left.ID); r.status != 200 {
+		t.Fatalf("the move of both: %d %s", r.status, r.body)
+	}
+	if r := w.do("POST", base+"/projects/"+left.ID.String()+"/resources/"+leader.String()+"/move", map[string]any{"to": right.ID}); r.status != 200 {
+		t.Fatalf("the move of the leader: %d %s", r.status, r.body)
+	}
+	var held projects.ResourcePage
+	w.do("GET", base+"/projects/"+right.ID.String()+"/resources", nil).into(t, &held)
+	if len(held.Items) != 2 {
+		t.Errorf("the follower did not go with the one it follows: %+v", held.Items)
+	}
+	from, to := right.ID, left.ID
+	for range 8 {
+		var replies [2]reply
+		var tasks []*spawn.Task
+		for i := range replies {
+			tasks = append(tasks, spawn.Go(t.Context(), "mover", func(context.Context) error {
+				replies[i] = both(from, to)
+				return nil
+			}))
+		}
+		for _, task := range tasks {
+			if err := task.Wait(t.Context()); err != nil {
+				t.Fatal(err)
+			}
+		}
+		// The second finds them moved already, or gone from the Project it names; neither is refused for waiting.
+		for _, r := range replies {
+			if r.status != 200 && r.status != 404 {
+				t.Fatalf("one of two equal moves: %d %s", r.status, r.body)
+			}
+		}
+		from, to = to, from
 	}
 }

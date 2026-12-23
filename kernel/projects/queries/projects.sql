@@ -219,6 +219,10 @@ UPDATE kernel.resources SET follows_id = NULL, follow_stopped_at = NULL WHERE or
 -- What the register holds of the ids named: who may read each, and whether it is left out of lists. An id with no place has no row.
 SELECT id, visibility, (hidden_at IS NOT NULL)::bool AS is_hidden FROM kernel.resources WHERE org_id = @org_id AND id = ANY(@ids::uuid[]);
 
+-- name: ResourcesAfter :many
+-- The resources of every kind after an id, in the order of their ids: at most row_limit.
+SELECT id, kind_name FROM kernel.resources WHERE org_id = @org_id AND id > @after ORDER BY id LIMIT @row_limit;
+
 -- name: CarryResource :exec
 -- Who may read a resource and whether it is left out of lists, as its module holds them.
 UPDATE kernel.resources SET visibility = @visibility, hidden_at = CASE WHEN @is_hidden::bool THEN @now::timestamptz END, updated_at = @now::timestamptz
