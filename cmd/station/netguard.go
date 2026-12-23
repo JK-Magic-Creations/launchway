@@ -40,7 +40,7 @@ func guardProgram(ctx context.Context, mode string, identity bool, try func(cont
 	case identity:
 		return "", fmt.Errorf("steps cannot be kept from the cloud metadata service here: %w", err)
 	default:
-		return "", fmt.Errorf("steps cannot be kept from the cloud metadata service here (where no step can take a role of this machine from it, --block-metadata off runs them without the guard): %w", err)
+		return "", fmt.Errorf("steps cannot be kept from the cloud metadata service here: %w. To run them without the guard, start with --block-metadata off, but only where no step can take a role of this machine from that service", err)
 	}
 	return program, nil
 }
