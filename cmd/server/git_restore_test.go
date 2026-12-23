@@ -330,3 +330,114 @@ func TestGivingUpARestoreNamesWhatWasNotRestored(t *testing.T) {
 		t.Errorf("a second time: exit %d, %q", code, complained)
 	}
 }
+
+// A repository that was written down, lost, taken away by the operator and then only half made again is not one that is restored: the
+// line outlives the repository it was written for.
+func TestGitRestoreMakesAgainARecordedRepositoryThatIsEmpty(t *testing.T) {
+	dir, root, e := stoppedRestore(t)
+	at := repoPath(root, e[0].Organization, e[0].Repository)
+	// A power cut leaves it unreadable, and the run refuses it.
+	if err := openRoot(t, at).WriteFile("config", []byte("torn"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if code, _, complained := restoreInto(t, root, dir); code == 0 || !strings.Contains(complained, e[0].Repository.String()) {
+		t.Fatalf("an unreadable repository: exit %d, %q", code, complained)
+	}
+	halfMadeAgain := func() {
+		t.Helper()
+		// The operator moves it away, and the next run is killed after it made the repository and before it set the refs.
+		if err := os.Rename(at, filepath.Join(t.TempDir(), "moved.git")); err != nil {
+			t.Fatal(err)
+		}
+		s, err := role.NewStorage(t.Context(), root, testlib.NeedTool(t, "git"), gitRunner{clk: gitDoorClock{}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err = s.Create(t.Context(), e[0].Organization, e[0].Repository, "main"); err != nil {
+			t.Fatal(err)
+		}
+		if err = s.Close(); err != nil {
+			t.Fatal(err)
+		}
+	}
+	halfMadeAgain()
+	code, _, complained := restoreInto(t, root, dir)
+	if code != 0 {
+		t.Fatalf("the run after: exit %d: %s", code, complained)
+	}
+	restoredRefs(t, root, e[0])
+}
+
+// brokenOutput is an output that cannot be written to.
+type brokenOutput struct{}
+
+func (brokenOutput) Write([]byte) (int, error) { return 0, io.ErrClosedPipe }
+
+// The list of what was not restored cannot be had again once the restore is given up, so a run that cannot say it does not give up.
+func TestGivingUpARestoreSaysWhatWasNotRestoredBeforeItEndsIt(t *testing.T) {
+	_, root, e := stoppedRestore(t)
+	forgetRestored(t, root, e[0])
+	args := []string{"-git-root", root, "-give-up", "-git-binary", testlib.NeedTool(t, "git")}
+	var errOut bytes.Buffer
+	if code := gitRestore(t.Context(), args, brokenOutput{}, &errOut); code == 0 {
+		t.Fatal("exit 0 with nothing said")
+	}
+	var out bytes.Buffer
+	if code := gitRestore(t.Context(), args, &out, &errOut); code != 0 || !strings.Contains(out.String(), e[0].Repository.String()) {
+		t.Errorf("a run again: exit %d, %q %q", code, out.String(), errOut.String())
+	}
+}
+
+// Git sets the refs of a restore one file at a time, so a run that was killed can leave a recorded repository that was remade with some
+// of its refs and not the others. That is not a restored one either: it is refused by name, and made again once it is moved away.
+func TestGitRestoreRefusesARecordedRepositoryWithPartOfItsRefs(t *testing.T) {
+	dir, root, e := stoppedRestore(t)
+	at := repoPath(root, e[0].Organization, e[0].Repository)
+	away := func() {
+		t.Helper()
+		if err := os.Rename(at, filepath.Join(t.TempDir(), "moved.git")); err != nil {
+			t.Fatal(err)
+		}
+	}
+	away()
+	s, err := role.NewStorage(t.Context(), root, testlib.NeedTool(t, "git"), gitRunner{clk: gitDoorClock{}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = s.Create(t.Context(), e[0].Organization, e[0].Repository, "one"); err != nil {
+		t.Fatal(err)
+	}
+	if err = s.Close(); err != nil {
+		t.Fatal(err)
+	}
+	// The objects are all there and one of the refs is, as a kill between two refs leaves it.
+	plainGit(t, t.TempDir(), "--git-dir="+at, "bundle", "unbundle", filepath.Join(dir, role.BundlesDir, e[0].File))
+	plainGit(t, t.TempDir(), "--git-dir="+at, "update-ref", e[0].Refs[0].Name, e[0].Refs[0].Hash)
+	code, _, complained := restoreInto(t, root, dir)
+	if code == 0 || !strings.Contains(complained, e[0].Repository.String()) {
+		t.Fatalf("part of the refs: exit %d, %q", code, complained)
+	}
+	away()
+	if code, _, complained = restoreInto(t, root, dir); code != 0 {
+		t.Fatalf("moved away and run again: exit %d: %s", code, complained)
+	}
+	restoredRefs(t, root, e[0])
+}
+
+// A recorded repository that is no longer what was restored is served as it is too, so giving up names it.
+func TestGivingUpARestoreNamesARecordedRepositoryThatIsNotWhatWasRestored(t *testing.T) {
+	_, root, e := stoppedRestore(t)
+	dropRefs := func(entry role.BundleEntry, refs []role.BundleRef) {
+		t.Helper()
+		for _, ref := range refs {
+			plainGit(t, t.TempDir(), "--git-dir="+repoPath(root, entry.Organization, entry.Repository), "update-ref", "-d", ref.Name)
+		}
+	}
+	dropRefs(e[0], e[0].Refs[:1]) // part of its refs
+	dropRefs(e[1], e[1].Refs)     // none
+	var out, errOut bytes.Buffer
+	code := gitRestore(t.Context(), []string{"-git-root", root, "-give-up", "-git-binary", testlib.NeedTool(t, "git")}, &out, &errOut)
+	if code != 0 || !strings.Contains(out.String(), e[0].Repository.String()) || !strings.Contains(out.String(), e[1].Repository.String()) {
+		t.Errorf("exit %d: %q %q", code, out.String(), errOut.String())
+	}
+}

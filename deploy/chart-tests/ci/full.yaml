@@ -98,3 +98,4 @@ station:
 backup:
   enabled: true
   persistence: {existingClaim: launchway-backups}
+  gitBundles: {timeout: 6h}

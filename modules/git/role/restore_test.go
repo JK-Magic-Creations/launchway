@@ -2,6 +2,8 @@ package role
 
 import (
 	"errors"
+	"io/fs"
+	"os"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -69,4 +71,76 @@ func under(t *testing.T, root, name string) []string {
 		t.Fatal(err)
 	}
 	return found
+}
+
+// bundledAndRestored is a repository with two commits, bundled, taken off the disk and put back by a restore that goes on.
+func bundledAndRestored(t *testing.T) (s *Storage, root string, restore *Restore, e BundleEntry, path string) {
+	t.Helper()
+	clk := clock.NewFake(time.Date(2026, 12, 23, 9, 0, 0, 0, time.UTC))
+	root = storageRoot(t)
+	s = openStorage(t, root, WithRetention(clk, DefaultRetention))
+	org, repo := newID(t), newID(t)
+	if err := s.Create(t.Context(), org, repo, "trunk"); err != nil {
+		t.Fatal(err)
+	}
+	push(t, s, org, repo, "trunk", "a.txt")
+	push(t, s, org, repo, "more", "b.txt")
+	dir, _ := openBundleDir(t)
+	e, err := s.Bundle(t.Context(), org, repo, dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = s.Delete(t.Context(), org, repo); err != nil {
+		t.Fatal(err)
+	}
+	if restore, err = s.BeginRestore(); err != nil {
+		t.Fatal(err)
+	}
+	return s, root, restore, e, filepath.Join(dir.Name(), e.File)
+}
+
+// A shallow repository lacks history and Git's check of it says nothing, so it is not one to keep: it is made again from its bundle.
+func TestARestoreDoesNotKeepAShallowRepository(t *testing.T) {
+	s, root, restore, e, path := bundledAndRestored(t)
+	if err := s.RestoreBundle(t.Context(), e, path); err != nil {
+		t.Fatal(err)
+	}
+	shallow := filepath.Join(mustPath(t, s, e.Organization, e.Repository), "shallow")
+	if err := os.WriteFile(shallow, []byte(e.Refs[0].Hash+"\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	before := len(under(t, root, ".removed"))
+	if err := restore.Repository(t.Context(), e, path); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Lstat(shallow); !errors.Is(err, fs.ErrNotExist) {
+		t.Errorf("the repository is shallow still: %v", err)
+	}
+	if got := len(under(t, root, ".removed")); got != before+1 {
+		t.Errorf("%d under .removed, want %d: the shallow copy is kept", got, before+1)
+	}
+}
+
+// A copy that was moved aside and then not flushed is still moved: the failure says where it is.
+func TestAMoveAsideThatFailsOnTheFlushSaysWhereTheCopyWent(t *testing.T) {
+	s, root, restore, e, path := bundledAndRestored(t)
+	if err := s.Create(t.Context(), e.Organization, e.Repository, "trunk"); err != nil {
+		t.Fatal(err)
+	}
+	full := errors.New("no room to flush")
+	s.syncer = func(rel string) error {
+		if rel == ".removed" {
+			return full
+		}
+		return nil
+	}
+	before := under(t, root, ".removed")
+	err := restore.Repository(t.Context(), e, path)
+	if !errors.Is(err, full) {
+		t.Fatalf("a flush that failed: %v", err)
+	}
+	var moved *movedAsideError
+	if !errors.As(err, &moved) || slices.Contains(before, moved.At) || !slices.Contains(under(t, root, ".removed"), moved.At) {
+		t.Errorf("the failure does not say where the copy went: %v", err)
+	}
 }
