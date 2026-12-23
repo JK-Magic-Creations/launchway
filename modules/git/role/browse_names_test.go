@@ -5,6 +5,7 @@ import (
 	"errors"
 	"log/slog"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -179,13 +180,13 @@ func TestTheErrorOfAGitCommandHoldsNoCredentialAndNoTextOfAFile(t *testing.T) {
 		"fatal: the token gh" + "p_" + word:                                           "git log failed: fatal: the token [redacted] (the process ended with a status)",
 		"":                                                                            "git log failed: (the process ended with a status)",
 	} {
-		if got := (&gitFailure{Args: "log", Stderr: stderr, Cause: exited(-1)}).Error(); got != want {
-			t.Errorf("%q is said as\n%q, want\n%q", stderr, got, want)
+		if line := logged(&gitFailure{Args: "log", Stderr: stderr, Cause: exited(-1)}); !strings.HasSuffix(line, " error="+strconv.Quote(want)+"\n") {
+			t.Errorf("%q is logged as\n%s, want\n%q", stderr, line, want)
 		}
 	}
-	long := &gitFailure{Args: "log", Stderr: "fatal: " + strings.Repeat("x", 4096), Cause: exited(-1)}
-	if n := len(long.Error()); n > maxText+100 {
-		t.Errorf("the error is %d bytes long", n)
+	long := logged(&gitFailure{Args: "log", Stderr: "fatal: " + strings.Repeat("x", 4096), Cause: exited(-1)})
+	if n := strings.Count(long, "x"); n == 0 || n > maxText {
+		t.Errorf("%d of the characters Git wrote are logged, want at most %d", n, maxText)
 	}
 }
 

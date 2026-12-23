@@ -197,7 +197,7 @@ func (e *gitFailure) Error() string {
 	if said != "" {
 		said += " "
 	}
-	return fmt.Sprintf("git %s failed: %s(%v)", e.Args, said, e.Cause)
+	return "git " + e.Args + " failed: " + said + "(" + e.Cause.Error() + ")"
 }
 
 // userInfo is who an address is opened as: a token may stand there alone, which credshape does not know for one.
