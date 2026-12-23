@@ -288,9 +288,6 @@ func TestTheReconcilerQueuesWhatTheDiskLacksReportsWhatHasNoRecordAndPages(t *te
 func TestTheHeadOnDiskFollowsTheDefaultBranchOfTheRecord(t *testing.T) {
 	w := newJobWorld(t)
 	repo := w.mustCreate(t, w.a, "shop")
-	if herr, uerr := w.run(t, w.h.DiskSync, 1, diskPayload(repo.ID, git.WantPresent)); herr != nil || uerr != nil || w.waited(t, repo.ID) != 0 {
-		t.Fatalf("make it on disk: %v %v", herr, uerr)
-	}
 	change := func(c git.Change) int {
 		before := len(w.queue.kinds())
 		if err := w.do(t, w.a, false, func(ctx context.Context, u *work.Unit) (err error) {
@@ -307,9 +304,6 @@ func TestTheHeadOnDiskFollowsTheDefaultBranchOfTheRecord(t *testing.T) {
 	if n := change(git.Change{DefaultBranch: ptr("dev")}) + change(git.Change{DefaultBranch: ptr("next")}); n != 2 {
 		t.Errorf("two changes of the default branch queued %d jobs", n)
 	}
-	if n := w.waited(t, repo.ID); n != 0 {
-		t.Error("the repository is held for one that is still being made while its HEAD follows")
-	}
 	head := diskPayload(repo.ID, git.WantHead)
 	for range 2 {
 		if herr, uerr := w.run(t, w.h.DiskSync, 1, head); herr != nil || uerr != nil || w.disk.heads[repo.ID] != "next" {
@@ -325,6 +319,27 @@ func TestTheHeadOnDiskFollowsTheDefaultBranchOfTheRecord(t *testing.T) {
 	}
 	if herr, uerr := w.run(t, w.h.DiskSync, git.DiskAttempts, head); herr != nil || uerr != nil || w.count(string(git.KindDiskGaveUp)) != 1 {
 		t.Errorf("the last attempt: %v, %v, %d give-ups", herr, uerr, w.count(string(git.KindDiskGaveUp)))
+	}
+}
+
+// A repository goes on being served while its HEAD follows: only one that is made is waited for.
+func TestARepositoryIsThereWhileItsHeadFollows(t *testing.T) {
+	w := newJobWorld(t)
+	repo := w.mustCreate(t, w.a, "shop")
+	if n := w.waited(t, repo.ID); n != 1 {
+		t.Errorf("%d rows wait for a repository that is not on disk yet", n)
+	}
+	if herr, uerr := w.run(t, w.h.DiskSync, 1, diskPayload(repo.ID, git.WantPresent)); herr != nil || uerr != nil {
+		t.Fatalf("make it on disk: %v %v", herr, uerr)
+	}
+	if err := w.do(t, w.a, false, func(ctx context.Context, u *work.Unit) error {
+		_, err := w.h.Update(ctx, u, repo.ID, repo.Version, git.Change{DefaultBranch: ptr("next")})
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if n := w.waited(t, repo.ID); n != 0 {
+		t.Error("the repository is held for one that is still being made while its HEAD follows")
 	}
 }
 

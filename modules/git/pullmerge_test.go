@@ -322,7 +322,8 @@ func TestAMergeIsJudgedAgainRightBeforeGitIsAsked(t *testing.T) {
 // A repository that is archived while the merge is put together takes no merge.
 func TestARepositoryArchivedDuringAMergeTakesNone(t *testing.T) {
 	s := newMergeServer(t)
-	s.fb.preparing = func(context.Context) { s.archive(t) }
+	archive := s.archive
+	s.fb.preparing = func(context.Context) { archive(t) }
 	expect(t, "merge", s.merge(t, "cy", ofHead(tipSource, "")), 409, "detail~", "archived")
 	s.published(t, 0)
 	if n := len(s.intents(t)); n != 0 {

@@ -60,6 +60,7 @@ erDiagram
 | `kernel.audit_outbox` | Global | `0002_organizations.sql` | Retired: events of global work, replaced by `kernel.cell_entries`; nothing writes or reads it and it holds nothing new |
 | `kernel.cell_entries` | Global, insert only | `0016_cell_entries.sql` | Entries about what the cell did |
 | `kernel.directory_keys` | Global | `operators` | The directory's keys, wrapped by the key service; seal the operators' secrets |
+| `kernel.peer_keys` | Global | `0097_peer_keys.sql` | The wrapped keys by which the servers of one cell know one another |
 | `kernel.operators` | Global | `operators` | The installation's operators |
 | `kernel.operator_passkeys` | Global | `operators` | Each operator's passkeys |
 | `kernel.host_codes` | Global | `operators` | One-time codes the host prints, as sealed verifiers |

@@ -223,19 +223,17 @@ func (w *heldWorld) change(t *testing.T, method, name, more, body string) {
 	}
 }
 
-// A push is held to what its sender may do and to the rules as they are when it ends, not when it began: whoever keeps the end of a pack back
-// while a role, the default branch, its setting or a rule changes, or the repository is archived, gains nothing, over either door and
-// whichever server of the cell the change is made at. The push is ended in the words of the refusal while its client still says nothing, no
-// ref moves, and the refusal of a rule is on the trail once.
-func TestAPushThatIsHeldBackIsJudgedByWhatIsTrueWhenItEnds(t *testing.T) {
-	w := newHeldWorld(t)
-	cases := []struct {
-		what, ref, words string
-		by               *teammate
-		tokenEnds        bool // the change ends the token of the push with it, which is no judgement of the push
-		before, change   func(t *testing.T, name string)
-		untold           bool // the push is ended without an entry of a refusal
-	}{
+// heldCase is a change that is made while the end of a push is kept back.
+type heldCase struct {
+	what, ref, words string
+	by               *teammate
+	tokenEnds        bool // the change ends the token of the push with it, which is no judgement of the push
+	before, change   func(t *testing.T, name string)
+	untold           bool // the push is ended without an entry of a refusal
+}
+
+func (w *heldWorld) cases() []heldCase {
+	return []heldCase{
 		{"the maintainer is made a developer", "main", "it is the default branch", w.lead, true,
 			nil, func(t *testing.T, _ string) { w.role(t, w.lead, access.RoleDeveloper) }, false},
 		{"the branch becomes the default one", "topic", "it is the default branch", w.dev, false,
@@ -258,9 +256,17 @@ func TestAPushThatIsHeldBackIsJudgedByWhatIsTrueWhenItEnds(t *testing.T) {
 		{"the developer is made a viewer at a server with no disk", "topic", "Your access to this repository has ended", w.guest, false,
 			nil, func(t *testing.T, _ string) { w.atBare(func() { w.role(t, w.guest, access.RoleViewer) }) }, true},
 	}
+}
+
+// A push is held to what its sender may do and to the rules as they are when it ends, not when it began: whoever keeps the end of a pack back
+// while a role, the default branch, its setting or a rule changes, or the repository is archived, gains nothing, over either door and
+// whichever server of the cell the change is made at. The push is ended in the words of the refusal while its client still says nothing, no
+// ref moves, and the refusal of a rule is on the trail once.
+func TestAPushThatIsHeldBackIsJudgedByWhatIsTrueWhenItEnds(t *testing.T) {
+	w := newHeldWorld(t)
 	refusals := 0
 	for _, door := range []string{"HTTPS", "SSH"} {
-		for i, c := range cases {
+		for i, c := range w.cases() {
 			t.Run(door+", "+c.what, func(t *testing.T) {
 				name := fmt.Sprintf("%s-%d", strings.ToLower(door), i)
 				w.role(t, w.lead, access.RoleMaintainer)

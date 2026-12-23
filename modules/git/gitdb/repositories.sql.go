@@ -1107,7 +1107,7 @@ func (q *Queries) SetDefaultPush(ctx context.Context, arg SetDefaultPushParams) 
 }
 
 const storageFailed = `-- name: StorageFailed :exec
-UPDATE git.repository_storage SET state = 'failed', reason = $1, since = $2
+UPDATE git.repository_storage SET state = 'failed', reason = $1, changed_at = $2
 WHERE org_id = $3 AND id = $4::uuid
 `
 
@@ -1158,7 +1158,7 @@ func (q *Queries) StorageMadeOf(ctx context.Context, arg StorageMadeOfParams) er
 }
 
 const storageOf = `-- name: StorageOf :many
-SELECT id AS repository_id, state, reason, since FROM git.repository_storage WHERE org_id = $1 AND id = ANY($2::uuid[])
+SELECT id AS repository_id, state, reason, changed_at FROM git.repository_storage WHERE org_id = $1 AND id = ANY($2::uuid[])
 `
 
 type StorageOfParams struct {
@@ -1170,7 +1170,7 @@ type StorageOfRow struct {
 	RepositoryID uuid.UUID
 	State        string
 	Reason       string
-	Since        time.Time
+	ChangedAt    time.Time
 }
 
 // The rows of the repositories named: one with no row is made.
@@ -1187,7 +1187,7 @@ func (q *Queries) StorageOf(ctx context.Context, arg StorageOfParams) ([]Storage
 			&i.RepositoryID,
 			&i.State,
 			&i.Reason,
-			&i.Since,
+			&i.ChangedAt,
 		); err != nil {
 			return nil, err
 		}
@@ -1231,9 +1231,9 @@ func (q *Queries) StorageWaiting(ctx context.Context, arg StorageWaitingParams) 
 }
 
 const storageWanted = `-- name: StorageWanted :exec
-INSERT INTO git.repository_storage (org_id, id, state, reason, since)
+INSERT INTO git.repository_storage (org_id, id, state, reason, changed_at)
 VALUES ($1, $2::uuid, 'preparing', '', $3)
-ON CONFLICT (org_id, id) DO UPDATE SET state = 'preparing', reason = '', since = EXCLUDED.since
+ON CONFLICT (org_id, id) DO UPDATE SET state = 'preparing', reason = '', changed_at = EXCLUDED.changed_at
 `
 
 type StorageWantedParams struct {

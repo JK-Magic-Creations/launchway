@@ -143,7 +143,7 @@ func TestTheRunBeforeARolloutHoldsRemovingMigrationsBack(t *testing.T) {
 }
 
 // The first and last file that let a member be a maintainer or a developer.
-const firstRolesMigration, lastRolesMigration = 98, 101
+const firstRolesMigration, lastRolesMigration = 99, 102
 
 // A server that has every file before the roles of members is rolled out with HoldRemoving: a wider CHECK is no removal, so none of them is
 // held back and the new build starts.
