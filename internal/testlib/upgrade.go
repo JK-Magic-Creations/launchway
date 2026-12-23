@@ -67,7 +67,7 @@ func Seed(t testing.TB, appURL string, org uuid.UUID, script string) {
 		err = tx.Commit(t.Context())
 	}
 	if err != nil {
-		if rerr := tx.Rollback(context.WithoutCancel(t.Context())); rerr != nil {
+		if rerr := tx.Rollback(t.Context()); rerr != nil {
 			t.Errorf("seed: roll back: %v", rerr)
 		}
 		t.Fatalf("seed: %v", err)
