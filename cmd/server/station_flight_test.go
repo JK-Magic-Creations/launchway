@@ -251,6 +251,9 @@ func TestAStationRunsAPipelineOfThreeStepsParallelThenSerialOnTheRealServer(t *t
 	if !strings.Contains(all, "hello from the commit") {
 		t.Errorf("a step did not see the checkout: %q", all)
 	}
+	if !ex.hears("token=" + flightSecret) {
+		t.Error("the container of the step was not given the secret")
+	}
 	if strings.Contains(all, flightSecret) || !strings.Contains(all, "token=") {
 		t.Errorf("the secret reached a log, or the step did not run: %q", all)
 	}

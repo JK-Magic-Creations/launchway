@@ -4,6 +4,7 @@ package main
 
 import (
 	"context"
+	"fmt"
 	"io"
 	"log/slog"
 	"net"
@@ -300,5 +301,10 @@ func TestRealCancelDuringACut(t *testing.T) {
 		if ran := w.beats(step); len(ran) != 1 || ran[0][1] > at {
 			t.Errorf("%s ran %v, want one attempt that ended before the Flight did, at %d", step, ran, at)
 		}
+	}
+	// What the step wrote during the cut is in the log the server has, to the last beat.
+	ran := w.beats("once")
+	if log := w.stepLog(w.id, "once"); len(ran) != 1 || !strings.Contains(log, fmt.Sprintf("once beat %d", ran[0][1])) {
+		t.Errorf("the log of the canceled step ends %q, and the step beat %v", log[max(0, len(log)-200):], ran)
 	}
 }
