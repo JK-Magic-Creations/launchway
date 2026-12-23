@@ -110,12 +110,19 @@ func (r *Records) follow(ctx context.Context, u *work.Unit, id, repository uuid.
 	return err
 }
 
-// followChanged has a pipeline follow the repository it is linked to after a change, when that changed.
-func (r *Records) followChanged(ctx context.Context, u *work.Unit, id, was, is uuid.UUID) error {
-	if was == is {
+// afterChange does what follows from a change of a pipeline for its place and its sums: it follows the repository it is linked to
+// now, and, as whether the default branch is failing is said of the branch that is the default one now, has its Flights counted
+// again when that changed.
+func (r *Records) afterChange(ctx context.Context, u *work.Unit, id uuid.UUID, was, is Pipeline) error {
+	if was.RepositoryID != is.RepositoryID {
+		if err := r.follow(ctx, u, id, is.RepositoryID); err != nil {
+			return err
+		}
+	}
+	if was.DefaultBranch == is.DefaultBranch {
 		return nil
 	}
-	return r.follow(ctx, u, id, is)
+	return r.countLater(ctx, u, id)
 }
 
 // unplace takes a pipeline that is removed for good out of the register and the graph.

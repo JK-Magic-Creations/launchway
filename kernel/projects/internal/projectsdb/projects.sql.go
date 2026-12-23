@@ -2317,7 +2317,8 @@ SELECT 2, d.resource_id, d.id, d.id, 0, '', false, false, false, now(), 0, d.day
 FROM kernel.resource_days d WHERE d.org_id = $1 AND d.resource_id = ANY($2::uuid[]) AND d.day >= $3
 UNION ALL
 (SELECT 3, r.resource_id, r.id, r.run_id, r.run_number, r.status, r.is_on_default, r.is_tolerated, false, r.reported_at, 0, 0, 0, 0
-FROM kernel.resource_reports r WHERE r.org_id = $1 AND r.resource_id = ANY($2::uuid[]) ORDER BY r.id LIMIT $4)
+FROM kernel.resource_reports r WHERE r.org_id = $1 AND r.resource_id = ANY($2::uuid[])
+    AND EXISTS (SELECT 1 FROM kernel.resources p WHERE p.org_id = $1 AND p.id = r.resource_id) ORDER BY r.id LIMIT $4)
 ORDER BY 1, 3
 `
 
