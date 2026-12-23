@@ -123,7 +123,7 @@ The core defines three operations, all `global`, class `quick`, authentication `
 | Operation id | Method and path | Answers | Codes | Source |
 |---|---|---|---|---|
 | `getHealth` | `GET /v1/health` | `200` `Health` while the process runs; does not look at the database | none | `kernel/api/core.yaml`, `paths` |
-| `getReadiness` | `GET /v1/ready` | `200` `Health` when every `ReadyCheck` passes, else `503` `unavailable`; the answer is reused for `ReadyCacheFor` (2 s) | `unavailable` | `kernel/api/core.yaml`, `paths` |
+| `getReadiness` | `GET /v1/ready` | `200` `Health` when every `ReadyCheck` passes, else `503` `unavailable`; the answer is reused for `ReadyCacheFor` (2 s), counted from the end of the checks. One request at a time runs them, detached from it with a limit of 3 s, so a caller that hangs up does not decide the answer for others; a waiting request stops waiting when it ends | `unavailable` | `kernel/api/core.yaml`, `paths` |
 | `getContract` | `GET /v1/openapi.json` | `200`, the built document as JSON | none | `kernel/api/core.yaml`, `paths` |
 
 ### Operations of the example module

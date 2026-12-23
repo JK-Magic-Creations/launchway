@@ -291,7 +291,8 @@ func (s *Server) enterAnonymous(rq *reqState) bool {
 const anonymousWait = 100 * time.Millisecond
 
 // takesAnonymousSlot says whether a request of the route runs in the places of those that need no credential: all of them but
-// health, readiness and the contract, which are answered from memory.
+// health, readiness and the contract. Health and the contract are answered from memory; readiness from the answer kept of the
+// last check, or by one check at a time, which the others wait for only as long as their requests live (readyCache).
 func takesAnonymousSlot(rt *route) bool {
 	switch rt.op.ID {
 	case "getHealth", "getReadiness", "getContract":
