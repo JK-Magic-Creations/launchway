@@ -1,10 +1,12 @@
 package git_test
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
 	"io"
+	"log/slog"
 	"net/http"
 	"strings"
 	"sync"
@@ -244,6 +246,26 @@ func TestTheErrorsOfAReadAreTheAPIsErrors(t *testing.T) {
 	bare := newServerWorld(t)
 	expect(t, "create", bare.call(t, "POST", "/repositories", `{"name":"payments"}`, "Idempotency-Key", key()), 201)
 	expect(t, "no Git storage", bare.call(t, "GET", "/repositories/payments/refs", ""), 503, "code", "unavailable")
+}
+
+// A read that Git did not answer is logged with why (Git may be killed since a disk is failing), and the caller is told none of it.
+func TestAReadGitDidNotAnswerIsLoggedWithItsCauseAndTheAnswerHoldsNone(t *testing.T) {
+	const why = "git log failed: signal: bus error"
+	for name, failure := range map[string]error{
+		"the server cannot be reached": fmt.Errorf("%w: %w: %s", gitview.ErrUnreachable, gitview.ErrNotReady, why),
+		"the storage is not ready":     fmt.Errorf("%w: %s", gitview.ErrNotReady, why),
+	} {
+		var log bytes.Buffer
+		w, fb := browseWorld(t, func(c *api.Config) { c.Logger = slog.New(slog.NewTextHandler(&log, nil)) })
+		fb.err = failure
+		a := w.call(t, "GET", "/repositories/payments/blob?path=a.txt", "")
+		if a.status != 503 || strings.Contains(fmt.Sprintf("%+v", a), "bus error") {
+			t.Errorf("%s: the answer %+v", name, a)
+		}
+		if !strings.Contains(log.String(), why) {
+			t.Errorf("%s: the log does not say %q:\n%s", name, why, log.String())
+		}
+	}
 }
 
 // Every operation gives the Browser the right ref (the default branch when none is named), path and caller, and the caller is the

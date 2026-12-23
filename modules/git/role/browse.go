@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"regexp"
 	"strconv"
 	"strings"
 	"time"
@@ -16,6 +17,7 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/jk-magic-creations/launchway-kernel/kernel/clock"
+	"github.com/jk-magic-creations/launchway-kernel/kernel/credshape"
 	"github.com/jk-magic-creations/launchway-kernel/modules/git/gitview"
 )
 
@@ -189,7 +191,30 @@ type gitFailure struct {
 	Cause        error
 }
 
-func (e *gitFailure) Error() string { return "git " + e.Args + " failed: " + e.Stderr }
+// Error is what Git said of itself and what became of it: a signal is seldom told by Git. It is written to logs.
+func (e *gitFailure) Error() string {
+	said := ownWords(e.Stderr)
+	if said != "" {
+		said += " "
+	}
+	return fmt.Sprintf("git %s failed: %s(%v)", e.Args, said, e.Cause)
+}
+
+// userInfo is who an address is opened as: a token may stand there alone, which credshape does not know for one.
+var userInfo = regexp.MustCompile(`://[^/\s@]+@`)
+
+// ownWords are the lines in which Git says what is wrong, without the credentials in them and cut to maxText. The other lines are left out: in
+// some of them Git repeats what a file of the repository holds, such as an attribute it does not know.
+func ownWords(stderr string) string {
+	var own []string
+	for line := range strings.SplitSeq(stderr, "\n") {
+		if strings.HasPrefix(line, "fatal: ") || strings.HasPrefix(line, "error: ") {
+			own = append(own, line)
+		}
+	}
+	return clip(userInfo.ReplaceAllString(credshape.Redact(strings.Join(own, "; ")), "://[redacted]@"))
+}
+
 func (e *gitFailure) Unwrap() error { return e.Cause }
 
 // Is says a failed command is a gitview.ErrCommandFailed, which a reader outside the role tests for. One that did not end by itself says nothing of

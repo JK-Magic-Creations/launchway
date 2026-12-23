@@ -147,8 +147,32 @@ func TestAGitThatDidNotEndByItselfIsNoMissingCommit(t *testing.T) {
 			})
 			if _, err := hs.h.srv.Commits(t.Context(), hs.caller, gitview.CommitQuery{Rev: c.rev, Limit: 1}); err == nil || errors.Is(err, gitview.ErrNotFound) != absent || errors.Is(err, gitview.ErrUnreachable) == absent || errors.Is(err, gitview.ErrNotReady) == absent {
 				t.Errorf("%s when %s fails with %v: %v, want not found: %v", c.rev, c.command, failure, err, absent)
+			} else if !absent && !strings.Contains(err.Error(), failure.Error()) {
+				t.Errorf("%s when %s fails with %v: the error does not say why: %v", c.rev, c.command, failure, err)
 			}
 		}
+	}
+}
+
+// The error of a Git command goes to a log. It holds what Git says of itself, and no credential, nor a line in which Git repeats what a file of the
+// repository holds, as it does with a bad attribute.
+func TestTheErrorOfAGitCommandHoldsNoCredentialAndNoTextOfAFile(t *testing.T) {
+	const word = "a1B2c3D4e5F6g7H8i9J0k1L2m3N4o5P6q7R8s9T0"
+	for stderr, want := range map[string]string{
+		"error: unable to read ./objects/ab: Input/output error\nfatal: bad object\n": "git log failed: error: unable to read ./objects/ab: Input/output error; fatal: bad object (the process ended with a status)",
+		"WORD!OF!A!FILE is not a valid attribute name: .gitattributes:1\n":            "git log failed: (the process ended with a status)",
+		"fatal: unable to access 'https://ann:" + "hunter2@host/r.git/'":              "git log failed: fatal: unable to access 'https[redacted]host/r.git/' (the process ended with a status)",
+		"fatal: unable to access 'https://hunter2@host/r.git/'":                       "git log failed: fatal: unable to access 'https://[redacted]@host/r.git/' (the process ended with a status)",
+		"fatal: the token gh" + "p_" + word:                                           "git log failed: fatal: the token [redacted] (the process ended with a status)",
+		"":                                                                            "git log failed: (the process ended with a status)",
+	} {
+		if got := (&gitFailure{Args: "log", Stderr: stderr, Cause: exited(-1)}).Error(); got != want {
+			t.Errorf("%q is said as\n%q, want\n%q", stderr, got, want)
+		}
+	}
+	long := &gitFailure{Args: "log", Stderr: "fatal: " + strings.Repeat("x", 4096), Cause: exited(-1)}
+	if n := len(long.Error()); n > maxText+100 {
+		t.Errorf("the error is %d bytes long", n)
 	}
 }
 
