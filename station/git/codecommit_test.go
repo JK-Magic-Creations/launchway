@@ -1,15 +1,17 @@
 package git
 
 import (
+	"bytes"
 	"context"
 	"crypto/hmac"
 	"encoding/pem"
+	"io"
 	"net"
 	"net/http"
-	"net/http/cgi"
 	"net/http/httptest"
 	"net/url"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -25,8 +27,8 @@ var roleCreds = sigv4.Credentials{AccessKeyID: "ASIAEXAMPLE", SecretAccessKey: "
 // codeCommitStandIn serves one repository over TLS the way CodeCommit does: it takes only the Git credential that the role's keys sign
 // for this host, this path and a time near now.
 func codeCommitStandIn(t *testing.T, bare string) *httptest.Server {
+	ctx := t.Context()
 	t.Helper()
-	backend := &cgi.Handler{Path: testGit, Args: []string{"http-backend"}, Env: []string{"GIT_PROJECT_ROOT=" + filepath.Dir(bare), "GIT_HTTP_EXPORT_ALL=1"}}
 	server := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		user, password, ok := r.BasicAuth()
 		key, token, _ := strings.Cut(user, "%")
@@ -43,11 +45,40 @@ func codeCommitStandIn(t *testing.T, bare string) *httptest.Server {
 			http.Error(w, "forbidden", http.StatusForbidden)
 			return
 		}
-		r.URL.Path = "/" + filepath.Base(bare) + strings.TrimPrefix(r.URL.Path, "/v1/repos/app")
-		backend.ServeHTTP(w, r)
+		uploadPack(ctx, t, bare, w, r)
 	}))
 	t.Cleanup(server.Close)
 	return server
+}
+
+// uploadPack answers the two requests of a smart HTTP fetch with git itself.
+func uploadPack(ctx context.Context, t *testing.T, bare string, w http.ResponseWriter, r *http.Request) {
+	t.Helper()
+	args := []string{"upload-pack", "--stateless-rpc"}
+	in, err := io.ReadAll(r.Body)
+	if err != nil {
+		t.Error(err)
+		return
+	}
+	switch r.URL.Path {
+	case "/v1/repos/app/info/refs":
+		args = append(args, "--advertise-refs")
+		w.Header().Set("Content-Type", "application/x-git-upload-pack-advertisement")
+		if _, err := io.WriteString(w, "001e# service=git-upload-pack\n0000"); err != nil {
+			t.Error(err)
+		}
+	case "/v1/repos/app/git-upload-pack":
+		w.Header().Set("Content-Type", "application/x-git-upload-pack-result")
+	default:
+		http.NotFound(w, r)
+		return
+	}
+	cmd := exec.CommandContext(ctx, "git")
+	cmd.Args = append(append([]string{"git"}, args...), bare)
+	cmd.Env, cmd.Stdin, cmd.Stdout = testEnv(t), bytes.NewReader(in), w
+	if err := cmd.Run(); err != nil {
+		t.Error(err)
+	}
 }
 
 // codeCommitClient is a client whose one store is a codecommit store at the stand-in, loaded from a store file as a Station loads it.

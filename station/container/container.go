@@ -24,6 +24,7 @@ import (
 	"log/slog"
 	"net/http"
 	"net/url"
+	"os"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -218,25 +219,13 @@ func (e *Executor) Run(ctx context.Context, stdout, stderr io.Writer, s agent.St
 	defer e.untrack(st)
 	endWatch := e.watchStop(rctx, s, st)
 	defer endWatch()
-	network := "bridge"
-	var held holder
-	if e.cfg.GuardProgram != "" {
-		var gerr error
-		held, gerr = e.guard(rctx, s)
-		if held.id != "" {
-			// Deferred before the step's own removal, so it runs after it. How the step ended does not depend on this either.
-			defer func() {
-				if rerr := e.remove(ctx, held.id); rerr != nil {
-					e.cfg.Log.Warn("the holder of a step was not removed", "container", held.id, "error", rerr)
-				}
-			}()
-		}
-		if gerr != nil {
-			return out, gerr
-		}
-		network = "container:" + held.id
+	around, release, serr := e.surround(ctx, rctx, s)
+	defer release() // Deferred before the step's own removal, so it runs after it.
+	if serr != nil {
+		return out, serr
 	}
-	id, cerr := e.create(ctx, s, network)
+	held := around.held
+	id, cerr := e.create(ctx, s, around.network, around.binds)
 	if cerr != nil {
 		return out, cerr
 	}
@@ -275,6 +264,38 @@ func (e *Executor) Run(ctx context.Context, stdout, stderr io.Writer, s agent.St
 		return out, fmt.Errorf("%w: %w", agent.ErrBegun, err)
 	}
 	return e.ended(ctx, output, out, stderr)
+}
+
+// surroundings are what a step's container is made with: its network, the holder that guards it, if one does, and its files.
+type surroundings struct {
+	network string
+	held    holder
+	binds   []string
+}
+
+// surround makes them, and gives how to take them away again, which is to be called whatever it returns. How the step ended does not
+// depend on that.
+func (e *Executor) surround(ctx, rctx context.Context, s agent.Step) (around surroundings, release func(), err error) {
+	around.network = "bridge"
+	unplace := func() error { return nil }
+	release = func() {
+		if rerr := unplace(); rerr != nil {
+			e.cfg.Log.Warn("the files of a step were not removed", "error", rerr)
+		}
+		if id := around.held.id; id != "" {
+			if rerr := e.remove(ctx, id); rerr != nil {
+				e.cfg.Log.Warn("the holder of a step was not removed", "container", id, "error", rerr)
+			}
+		}
+	}
+	if e.cfg.GuardProgram != "" {
+		if around.held, err = e.guard(rctx, s); err != nil {
+			return around, release, err
+		}
+		around.network = "container:" + around.held.id
+	}
+	around.binds, unplace, err = placeFiles(s)
+	return around, release, err
 }
 
 // ended waits for the copy of the output of a container that has ended, and says last that the memory was used up. A step whose output was lost
@@ -514,6 +535,16 @@ func (e *Executor) Sweep(ctx context.Context, workspaces string) (int, error) {
 	if !filepath.IsAbs(workspaces) {
 		return 0, fmt.Errorf("%w: the directory of the workspaces is an absolute path", ErrStep)
 	}
+	// A Station that ended mid-step left its files, a sign-in among them.
+	left, err := filepath.Glob(filepath.Join(filepath.Clean(workspaces), ".files-*"))
+	if err != nil {
+		return 0, err
+	}
+	for _, dir := range left {
+		if rerr := os.RemoveAll(dir); rerr != nil {
+			return 0, rerr
+		}
+	}
 	list, err := e.labelled(ctx, labelWorkspace)
 	if err != nil {
 		return 0, err
@@ -536,6 +567,9 @@ func (e *Executor) Sweep(ctx context.Context, workspaces string) (int, error) {
 // what is left is a container Run could not remove because its context had ended; Cleanup removes it under the caller's context, if that
 // is still live.
 func (e *Executor) Cleanup(ctx context.Context, s agent.Step) error {
+	if err := os.RemoveAll(filesDir(s)); err != nil {
+		return err
+	}
 	ids, err := e.containersOf(ctx, s)
 	if err != nil {
 		return err
@@ -663,6 +697,53 @@ func checkStep(s agent.Step) error {
 	return nil
 }
 
+// filesDir is where the files of a step are while it runs: beside its workspace, so neither a cache nor an artifact of the workspace
+// holds them.
+func filesDir(s agent.Step) string {
+	return filepath.Join(filepath.Dir(s.Workspace), ".files-"+filepath.Base(s.Workspace))
+}
+
+// placeFiles writes the step's files and gives the binds that show them to it, and how to remove them. The directory above them is the
+// Station's alone; what is shown to the step is readable by whatever user its image runs as.
+func placeFiles(s agent.Step) (binds []string, remove func() error, err error) {
+	if len(s.Files) == 0 {
+		return nil, func() error { return nil }, nil
+	}
+	root := filesDir(s)
+	remove = func() error { return os.RemoveAll(root) }
+	if err = errors.Join(remove(), os.MkdirAll(root, 0o700)); err != nil {
+		return nil, remove, fmt.Errorf("container: the files of the step: %w", err)
+	}
+	for _, set := range s.Files {
+		if !element(set.Name) {
+			return nil, remove, fmt.Errorf("%w: a directory of files has a name that is not one path element", ErrStep)
+		}
+		dir := filepath.Join(root, set.Name)
+		if err = errors.Join(os.Mkdir(dir, 0o700), showToStep(dir, 0o755)); err != nil {
+			return nil, remove, fmt.Errorf("container: the files of the step: %w", err)
+		}
+		for name, content := range set.Files {
+			if !element(name) {
+				return nil, remove, fmt.Errorf("%w: a file has a name that is not one path element", ErrStep)
+			}
+			file := filepath.Join(dir, name)
+			if err = errors.Join(os.WriteFile(file, []byte(content), 0o400), showToStep(file, 0o444)); err != nil {
+				return nil, remove, fmt.Errorf("container: the files of the step: %w", err)
+			}
+		}
+		binds = append(binds, dir+":"+agent.FilesAt+"/"+set.Name+":ro")
+	}
+	return binds, remove, nil
+}
+
+// showToStep lets whatever user a step's image runs as read what is bound into it; the directory above is the Station's alone.
+func showToStep(name string, mode os.FileMode) error { return os.Chmod(name, mode) }
+
+// element says the name is one path element that a bind can name.
+func element(name string) bool {
+	return name != "" && name != "." && name != ".." && !strings.ContainsAny(name, "/:\x00")
+}
+
 // noLogs is the log driver of a step's container: none, which Docker and Podman both take.
 const noLogs = "none"
 
@@ -672,7 +753,7 @@ type logConfig struct {
 }
 
 // create makes the step's container: the workspace as its only bind mount, the sandbox flags, the limits and the script.
-func (e *Executor) create(ctx context.Context, s agent.Step, network string) (string, error) {
+func (e *Executor) create(ctx context.Context, s agent.Step, network string, binds []string) (string, error) {
 	type hostConfig struct {
 		Binds          []string          `json:"Binds"`
 		Memory         int64             `json:"Memory"`
@@ -702,7 +783,7 @@ func (e *Executor) create(ctx context.Context, s agent.Step, network string) (st
 		WorkingDir: "/workspace",
 		Labels:     map[string]string{labelWorkspace: s.Workspace},
 		HostConfig: hostConfig{
-			Binds:      []string{s.Workspace + ":/workspace:rw"},
+			Binds:      append([]string{s.Workspace + ":/workspace:rw"}, binds...),
 			Memory:     e.cfg.MemoryBytes,
 			NanoCpus:   int64(e.cfg.CPUs * 1e9),
 			PidsLimit:  pids,

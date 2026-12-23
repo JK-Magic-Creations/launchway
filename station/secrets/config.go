@@ -200,21 +200,33 @@ func openStore(s storeEntry, opts StoreOptions) (Reader, error) {
 			return nil, errors.New("a store of kind env needs a prefix such as CI_: it reads only the variables whose names start with it")
 		}
 		return EnvReader{Prefix: s.Prefix, Lookup: opts.Lookup, Reserved: opts.reserved}, nil
-	case "codecommit":
-		if opts.AWS == nil {
-			return nil, errors.New("this Station has no AWS identity to use")
-		}
-		credentials, err := opts.AWS(s.InstanceProfile)
-		if err != nil {
-			return nil, err
-		}
-		return newCodeCommit(s.Region, s.Endpoint, credentials, opts.Clock)
+	case "codecommit", "ecr":
+		return openAWS(s, opts)
 	case "vault":
 		return openVault(s, opts)
 	case "kubernetes":
 		return openKubernetes(s, opts)
 	}
 	return nil, errors.New("a kind this Station cannot read")
+}
+
+// openAWS makes a store that uses the Station's AWS identity.
+func openAWS(s storeEntry, opts StoreOptions) (Reader, error) {
+	if opts.AWS == nil {
+		return nil, errors.New("this Station has no AWS identity to use")
+	}
+	credentials, err := opts.AWS(s.InstanceProfile)
+	if err != nil {
+		return nil, err
+	}
+	if s.Kind == "codecommit" {
+		return newCodeCommit(s.Region, s.Endpoint, credentials, opts.Clock)
+	}
+	client, err := storeClient(s, s.CAFile)
+	if err != nil {
+		return nil, err
+	}
+	return newECR(s.Region, s.Endpoint, credentials, client, opts.Clock)
 }
 
 // fieldsOutsideKind names the first field set that the store's kind does not take, or "".
@@ -230,6 +242,7 @@ func fieldsOutsideKind(s storeEntry) string {
 		"file":       {"dir"},
 		"inline":     {"values"},
 		"codecommit": {"region", "endpoint", "instance_profile"},
+		"ecr":        {"region", "endpoint", "instance_profile", "ca_file", "allow_networks"},
 		"env":        {"prefix"},
 		"kubernetes": {"address", "ca_file", "allow_networks", "token_file", "secrets"},
 		"vault": {"address", "mount", "kv_version", "namespace", "ca_file", "allow_networks", "token_file", "token_env", "role", "jwt_file",

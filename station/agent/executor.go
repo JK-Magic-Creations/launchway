@@ -19,6 +19,9 @@ type Step struct {
 	Workspace string
 	Timeout   time.Duration
 	Secrets   []string
+	// Files are directories of files the step finds under FilesAt, read-only, such as a registry sign-in. An executor that cannot
+	// give them refuses the step.
+	Files []StepFiles
 	// Notes are lines the handler writes at the head of the step's log, for what the reader must know about how the step was made (a
 	// secret that was withheld, and what to grant). They hold names and instructions, never a value.
 	Notes []string
@@ -27,6 +30,15 @@ type Step struct {
 	RoomLeft time.Duration
 	// Stop is closed when this step must stop: the executor does for it what Cancel does for every step. Nil is never closed.
 	Stop <-chan struct{}
+}
+
+// FilesAt is the directory of a step's container that the directories of Step.Files are in.
+const FilesAt = "/run/launchway/files"
+
+// StepFiles is one directory of files: its name, one path element, and each file's content by its name.
+type StepFiles struct {
+	Name  string
+	Files map[string]string
 }
 
 // NoExit is the Exit of an outcome whose step had no exit status: it was stopped before it ran, or how it ended could not be seen.

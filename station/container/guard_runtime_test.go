@@ -62,3 +62,19 @@ func TestRealStepCannotReachTheMetadataService(t *testing.T) {
 	}
 	t.Logf("a step took %s without the holder and %s with it", took[""], took[program])
 }
+
+// A step reads the files it is given and cannot change them, with its root filesystem read-only.
+func TestRealStepReadsItsFiles(t *testing.T) {
+	rt, sock := runtimeSocket(t)
+	e, err := container.New(container.Config{Runtime: rt, Socket: sock, MemoryBytes: 64 << 20, CPUs: 1, MaxTimeout: time.Minute, Log: slog.New(slog.DiscardHandler)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var stdout, stderr bytes.Buffer
+	out, err := e.Run(t.Context(), &stdout, &stderr, agent.Step{Image: localAlpine(t), Workspace: t.TempDir(),
+		Commands: []string{"cat /run/launchway/files/ECR/config.json", "echo x >/run/launchway/files/ECR/config.json 2>/dev/null && echo WROTE || echo read-only"},
+		Files:    []agent.StepFiles{{Name: "ECR", Files: map[string]string{"config.json": "held\n"}}}})
+	if err != nil || out.Exit != 0 || stdout.String() != "held\nread-only\n" {
+		t.Errorf("outcome %+v, %v\nstdout %q\nstderr %q", out, err, stdout.String(), stderr.String())
+	}
+}

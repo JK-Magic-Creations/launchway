@@ -197,6 +197,10 @@ type Grant struct {
 	Scope string
 	// User is set for a credential that is made for the address (a codecommit store): the value is its password.
 	User string
+	// Files are what a store that makes them for one step gives in place of a value, by name, and Masks the values among them that a
+	// log must not show.
+	Files map[string]string
+	Masks []string
 }
 
 // Layer is the Station's one way to read a secret: it checks a request against the stores, the ceiling and the credential's list
@@ -214,7 +218,8 @@ func NewLayer(stores map[string]Reader, ceiling Ceiling) *Layer {
 // UsesCloudIdentity says a store of the layer makes credentials from the role the Station runs as.
 func (l *Layer) UsesCloudIdentity() bool {
 	for _, r := range l.resolver.stores {
-		if _, ok := r.(gitSigner); ok {
+		switch r.(type) {
+		case gitSigner, filesMaker:
 			return true
 		}
 	}
@@ -252,11 +257,19 @@ func (l *Layer) Resolve(ctx context.Context, req Request) (Grant, error) {
 			scope = own
 		}
 	}
+	return l.obtain(ctx, req, scope)
+}
+
+// obtain is the reading itself, of a request every check has allowed: a stored value, or what a store makes for it.
+func (l *Layer) obtain(ctx context.Context, req Request, scope string) (Grant, error) {
 	if l.resolver.stores[req.Ref.Store] == nil {
 		return Grant{}, ErrUnknownStore
 	}
 	if signer, ok := l.resolver.stores[req.Ref.Store].(gitSigner); ok {
 		return l.sign(ctx, signer, req, scope)
+	}
+	if maker, ok := l.resolver.stores[req.Ref.Store].(filesMaker); ok {
+		return l.files(ctx, maker, req, scope)
 	}
 	value, err := l.resolver.Resolve(ctx, req.Ref)
 	if err != nil {
@@ -265,21 +278,40 @@ func (l *Layer) Resolve(ctx context.Context, req Request) (Grant, error) {
 	return Grant{Value: value, Scope: scope}, nil
 }
 
+// files asks a store for a step's files, under the same time limit and with the same classes of failure as a read.
+func (*Layer) files(ctx context.Context, maker filesMaker, req Request, scope string) (Grant, error) {
+	within, cancel := context.WithTimeout(ctx, ecrTimeout)
+	defer cancel()
+	files, masks, err := maker.makeFiles(within, req)
+	if fault := madeFault(ctx, err); fault != nil {
+		return Grant{}, fault
+	}
+	return Grant{Files: files, Masks: masks, Scope: scope}, nil
+}
+
+// madeFault is the class of a failure to make a credential, with nothing of the store's text.
+func madeFault(ctx context.Context, err error) error {
+	var refused Refusal
+	switch {
+	case ctx.Err() != nil:
+		return ctx.Err()
+	case errors.As(err, &refused):
+		return refused
+	case errors.Is(err, ErrReaderUnavailable):
+		return ErrUnavailable
+	case err != nil:
+		return ErrRead
+	}
+	return nil
+}
+
 // sign asks a store for a credential made for the address, under the same time limit and with the same classes of failure as a read.
 func (l *Layer) sign(ctx context.Context, signer gitSigner, req Request, scope string) (Grant, error) {
 	within, cancel := context.WithTimeout(ctx, l.resolver.timeout)
 	defer cancel()
 	user, password, err := signer.signGit(within, req)
-	var refused Refusal
-	switch {
-	case ctx.Err() != nil:
-		return Grant{}, ctx.Err()
-	case errors.As(err, &refused):
-		return Grant{}, refused
-	case errors.Is(err, ErrReaderUnavailable):
-		return Grant{}, ErrUnavailable
-	case err != nil:
-		return Grant{}, ErrRead
+	if fault := madeFault(ctx, err); fault != nil {
+		return Grant{}, fault
 	}
 	return Grant{Value: password, User: user, Scope: scope}, nil
 }

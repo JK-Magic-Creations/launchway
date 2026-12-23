@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"math"
 	"net"
 	"net/netip"
 	"os"
@@ -112,12 +113,12 @@ func cannotSend(a netip.Addr, device string) (err error) {
 // addUnreachable is "ip route add unreachable ADDRESS", over the kernel's routing socket.
 func addUnreachable(a netip.Addr) error {
 	raw := a.AsSlice()
-	family := byte(unix.AF_INET)
+	family, bits := byte(unix.AF_INET), byte(8*net.IPv4len)
 	if a.Is6() {
-		family = unix.AF_INET6
+		family, bits = unix.AF_INET6, 8*net.IPv6len
 	}
 	r := make([]byte, unix.SizeofRtMsg)
-	r[0], r[1], r[4], r[5], r[6], r[7] = family, byte(8*len(raw)), unix.RT_TABLE_MAIN, unix.RTPROT_STATIC, unix.RT_SCOPE_UNIVERSE, unix.RTN_UNREACHABLE
+	r[0], r[1], r[4], r[5], r[6], r[7] = family, bits, unix.RT_TABLE_MAIN, unix.RTPROT_STATIC, unix.RT_SCOPE_UNIVERSE, unix.RTN_UNREACHABLE
 	msg := netlinkMessage(unix.RTM_NEWROUTE, unix.NLM_F_CREATE|unix.NLM_F_EXCL, 1, append(r, attribute(unix.RTA_DST, raw)...))
 	return netlinkAsk(unix.NETLINK_ROUTE, msg, 1)
 }
@@ -126,7 +127,7 @@ func addUnreachable(a netip.Addr) error {
 func netlinkMessage(kind, flags uint16, seq uint32, body []byte) []byte {
 	msg := make([]byte, unix.SizeofNlMsghdr, unix.SizeofNlMsghdr+len(body))
 	o := binary.NativeEndian
-	o.PutUint32(msg[0:], uint32(unix.SizeofNlMsghdr+len(body)))
+	o.PutUint32(msg[0:], uint32((unix.SizeofNlMsghdr+len(body))&math.MaxInt32))
 	o.PutUint16(msg[4:], kind)
 	o.PutUint16(msg[6:], unix.NLM_F_REQUEST|unix.NLM_F_ACK|flags)
 	o.PutUint32(msg[8:], seq)
@@ -137,7 +138,7 @@ func netlinkMessage(kind, flags uint16, seq uint32, body []byte) []byte {
 func attribute(kind uint16, data []byte) []byte {
 	n := unix.SizeofRtAttr + len(data)
 	out := make([]byte, (n+3)&^3)
-	binary.NativeEndian.PutUint16(out, uint16(n))
+	binary.NativeEndian.PutUint16(out, uint16(n&math.MaxUint16))
 	binary.NativeEndian.PutUint16(out[2:], kind)
 	copy(out[unix.SizeofRtAttr:], data)
 	return out
@@ -171,7 +172,8 @@ func netlinkAsk(protocol int, messages []byte, answers int) (err error) {
 			if m.Header.Type != unix.NLMSG_ERROR || len(m.Data) < 4 {
 				return errors.New("the kernel answered with something else")
 			}
-			if code := int32(o.Uint32(m.Data)); code != 0 {
+			// The kernel says the error number negated, as a signed 32-bit number.
+			if code := o.Uint32(m.Data); code != 0 {
 				return unix.Errno(-code)
 			}
 			answers--

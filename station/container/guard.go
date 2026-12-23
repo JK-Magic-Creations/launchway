@@ -43,10 +43,10 @@ const (
 	guardSaid   = 1024
 )
 
-// ErrCannotGuard: a holder was made and the runtime or the holder itself refused: this runtime cannot keep steps from the service.
+// ErrCannotGuard means a holder was made and the runtime or the holder itself refused: this runtime cannot keep steps from the service.
 var ErrCannotGuard = errors.New("container: a holder cannot run here")
 
-// ErrGuard: the holder that keeps a step from the metadata service could not be had, so the step was not started.
+// ErrGuard means the holder that keeps a step from the metadata service could not be had, so the step was not started.
 var ErrGuard = errors.New("container: the step was not started, as it could not be kept from the machine's cloud metadata service (--block-metadata)")
 
 // TryGuard makes one holder as a step would get it and removes it, so a Station learns at its start whether it can guard at all. An
@@ -117,8 +117,8 @@ func rootArchive(program string) ([]byte, string, error) {
 		w.WriteHeader(&tar.Header{Typeflag: tar.TypeReg, Name: guardPath[1:], Mode: 0o755, Size: int64(len(raw))}),
 	)
 	_, werr := w.Write(raw)
-	if err := errors.Join(err, werr, w.Close()); err != nil {
-		return nil, "", err
+	if closed := errors.Join(err, werr, w.Close()); closed != nil {
+		return nil, "", closed
 	}
 	sum := sha256.Sum256(raw)
 	return out.Bytes(), hex.EncodeToString(sum[:8]), nil
@@ -189,7 +189,7 @@ func (e *Executor) state(ctx context.Context, id string) (started string, runnin
 	return c.State.StartedAt, c.State.Running, err
 }
 
-func (e *Executor) holderConfig(image, workspace string) map[string]any {
+func (*Executor) holderConfig(image, workspace string) map[string]any {
 	return map[string]any{
 		"Image":       image,
 		"Entrypoint":  []string{guardPath},
@@ -220,8 +220,8 @@ func (e *Executor) startGuard(ctx context.Context, id string) (err error) {
 		return err
 	}
 	defer func() { err = errors.Join(err, resp.Body.Close()) }()
-	if err := e.call(within, http.MethodPost, "/containers/"+id+"/start", nil, nil, nil); err != nil {
-		return cannot(err)
+	if serr := e.call(within, http.MethodPost, "/containers/"+id+"/start", nil, nil, nil); serr != nil {
+		return cannot(serr)
 	}
 	said := &readiness{}
 	err = demux(resp.Body, said, said)
