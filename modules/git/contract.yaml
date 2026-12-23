@@ -749,6 +749,7 @@ paths:
       x-launchway-class: default
       x-launchway-scope: organization
       x-launchway-auth: required
+      x-launchway-bearer: true
       x-launchway-permission: git.admin
       x-launchway-idempotency: optional
       x-launchway-concurrency: none
@@ -896,6 +897,7 @@ paths:
       x-launchway-class: default
       x-launchway-scope: organization
       x-launchway-auth: required
+      x-launchway-bearer: true
       x-launchway-permission: git.admin
       x-launchway-idempotency: none
       x-launchway-concurrency: none
@@ -1028,6 +1030,7 @@ paths:
       x-launchway-class: default
       x-launchway-scope: organization
       x-launchway-auth: required
+      x-launchway-bearer: true
       x-launchway-permission: git.admin
       x-launchway-idempotency: none
       x-launchway-concurrency: none
@@ -1070,6 +1073,7 @@ paths:
       x-launchway-class: default
       x-launchway-scope: organization
       x-launchway-auth: required
+      x-launchway-bearer: true
       x-launchway-permission: git.admin
       x-launchway-idempotency: optional
       x-launchway-concurrency: none
@@ -1138,6 +1142,7 @@ paths:
       x-launchway-class: default
       x-launchway-scope: organization
       x-launchway-auth: required
+      x-launchway-bearer: true
       x-launchway-permission: git.admin
       x-launchway-idempotency: none
       x-launchway-concurrency: none
@@ -1172,6 +1177,7 @@ paths:
       x-launchway-class: default
       x-launchway-scope: organization
       x-launchway-auth: required
+      x-launchway-bearer: true
       x-launchway-permission: git.admin
       x-launchway-idempotency: optional
       x-launchway-concurrency: none
@@ -2378,6 +2384,7 @@ paths:
       x-launchway-class: default
       x-launchway-scope: organization
       x-launchway-auth: required
+      x-launchway-bearer: true
       x-launchway-permission: git.admin
       x-launchway-idempotency: none
       x-launchway-concurrency: none
@@ -2518,6 +2525,7 @@ paths:
       x-launchway-class: default
       x-launchway-scope: organization
       x-launchway-auth: required
+      x-launchway-bearer: true
       x-launchway-permission: git.admin
       x-launchway-idempotency: none
       x-launchway-concurrency: none
@@ -2671,6 +2679,7 @@ paths:
       x-launchway-class: default
       x-launchway-scope: organization
       x-launchway-auth: required
+      x-launchway-bearer: true
       x-launchway-permission: git.admin
       x-launchway-idempotency: none
       x-launchway-concurrency: none
@@ -2729,6 +2738,7 @@ paths:
       x-launchway-class: default
       x-launchway-scope: organization
       x-launchway-auth: required
+      x-launchway-bearer: true
       x-launchway-permission: git.admin
       x-launchway-idempotency: none
       x-launchway-concurrency: none
@@ -2867,6 +2877,7 @@ paths:
       x-launchway-class: default
       x-launchway-scope: organization
       x-launchway-auth: required
+      x-launchway-bearer: true
       x-launchway-permission: git.admin
       x-launchway-idempotency: none
       x-launchway-concurrency: none
