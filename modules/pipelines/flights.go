@@ -227,6 +227,9 @@ func flightKinds() []entry.Spec {
 		Kind: KindCleanUpHeld, Explain: "The steps of a canceled Flight that run always wait for a Station that does not answer and may still run a step before them: until when they have time.",
 		Fields: []entry.Field{{Name: "flight", Type: entry.FieldUUID}, {Name: "until", Type: entry.FieldString, Max: 32}},
 	}, {
+		Kind: KindCleanUpStopped, Explain: "A person canceled a Flight once more, or forced its end, before its clean-up was done: how many steps that run always were stopped or did not run.",
+		Fields: []entry.Field{{Name: "flight", Type: entry.FieldUUID}, {Name: "steps", Type: entry.FieldInt}},
+	}, {
 		Kind: KindStopForced, Explain: "A canceled Flight was ended by force, although a Station that did not answer may still run a step of it: how many steps, and until when they may run there.",
 		Fields: []entry.Field{
 			{Name: "flight", Type: entry.FieldUUID}, {Name: "steps", Type: entry.FieldInt}, {Name: "may_run_until", Type: entry.FieldString, Max: 32},

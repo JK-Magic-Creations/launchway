@@ -1350,7 +1350,7 @@ paths:
     post:
       operationId: pipelinesCancelFlight
       summary: Cancel a Flight
-      description: "Cancels a Flight that has not ended. Whoever may start a Flight may cancel one, also one that somebody else or a push started. What no Station works on ends at once. The Station of each step that runs is told to stop it: the step gets the signal to end and ten seconds to do so, then the Station sends its log and its artifacts and reports. Until then the Flight is open and says stopping; a Station that answers and does not report within two minutes is no longer waited for. One that does not answer cannot be told: it ends the step when its lease ends (station_silent_since and may_run_until of the step), and the Flight says stopping until then. A person who knows that its machine is gone ends the wait by a second cancel with force true; the step may still be running there, which the ledger records with who forced it. A run again of the Flight and a newer push that replaces it wait until the step can no longer run; a Flight started anew does not, and may run beside it. No other step starts, but for those that run always (when: always): they clean up once the rest has stopped, for at most fifteen minutes from the cancel, or from the end of the lease of a Station that does not answer. The reason is shown with the Flight; the ledger says that one was given and not what it says. To cancel a canceled Flight again without force changes nothing: the first person and the first reason stay. A Flight that has ended is a conflict, which says how it ended."
+      description: "Cancels a Flight that has not ended. Whoever may start a Flight may cancel one, also one that somebody else or a push started. What no Station works on ends at once. The Station of each step that runs is told to stop it: the step gets the signal to end and ten seconds to do so, then the Station sends its log and its artifacts and reports. Until then the Flight is open and says stopping; a Station that answers and does not report within two minutes is no longer waited for. One that does not answer cannot be told: it ends the step when its lease ends (station_silent_since and may_run_until of the step), and the Flight says stopping until then. A person who knows that its machine is gone ends the wait by a second cancel with force true; the step may still be running there, which the ledger records with who forced it. A run again of the Flight and a newer push that replaces it wait until the step can no longer run; a Flight started anew does not, and may run beside it. No other step starts, but for those that run always (when: always): they clean up once the rest has stopped, for at most fifteen minutes from the cancel, or from the end of the lease of a Station that does not answer; clean_up in the answer says until when. A Flight no Station began a step of has nothing to clean up, and they do not run. A second cancel by a person stops the clean-up too, at once, and so does force. The reason is shown with the Flight; the ledger says that one was given and not what it says. A second cancel changes nothing else: the first person and the first reason stay. One by a service account or an agent does not stop the clean-up, since a program may only be repeating its request. A Flight that has ended is a conflict, which says how it ended."
       tags: [pipelines]
       x-launchway-class: default
       x-launchway-scope: organization
@@ -1360,7 +1360,7 @@ paths:
       x-launchway-idempotency: optional
       x-launchway-concurrency: none
       x-launchway-safety: change
-      x-launchway-records: [pipelines.flight_cancel_requested, pipelines.flight_stop_forced]
+      x-launchway-records: [pipelines.flight_cancel_requested, pipelines.clean_up_stopped, pipelines.flight_stop_forced]
       x-launchway-error-codes: [conflict, unprocessable, organization_suspended, idempotency_key_reuse, not_found]
       parameters:
         - $ref: "#/components/parameters/CSRFWithSession"
@@ -3776,6 +3776,8 @@ components:
         stopping:
           type: boolean
           description: True while a canceled Flight waits for the Stations of its steps to stop them. It is open until then. Absent otherwise.
+        clean_up:
+          $ref: "#/components/schemas/FlightCleanUp"
         cancel_requested:
           type: boolean
           description: Whether the Flight was canceled.
@@ -3810,6 +3812,19 @@ components:
           type: string
           format: date-time
           description: When the Flight ended. Absent while it is open.
+    FlightCleanUp:
+      type: object
+      description: The clean-up of a canceled Flight, the steps that run always, while it has time left. Given by a read of one Flight and by the answer of a cancel.
+      additionalProperties: false
+      required: [ends_at, note]
+      properties:
+        ends_at:
+          type: string
+          format: date-time
+          description: Until when the clean-up may run; what is left of it then is stopped.
+        note:
+          type: string
+          description: What runs, and how a person stops it.
     FlightRef:
       type: object
       description: Another Flight of the same pipeline. As rerun_of it is the Flight that was repeated; as taken_from the one a step ran in, whose end, log and artifacts this Flight shows without running the step; as replaced_by the one of a newer push, for which this Flight was canceled with the cause replaced.

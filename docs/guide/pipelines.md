@@ -108,7 +108,7 @@ sequenceDiagram
    launchway pipelines read-step-log-text <flight-id> test
    ```
 
-6. **Stop it, or run it again.** A cancel takes a reason, which everyone who opens the Flight can read. A Flight that ended runs again whole, from the steps that failed, or from the ones you name; `plan-rerun` says first what would run and what would be taken over.
+6. **Stop it, or run it again.** A cancel takes a reason, which everyone who opens the Flight can read. Steps with `when: always` still clean up, for at most 15 minutes; the answer says until when, and a second cancel stops them too. A Flight that ended runs again whole, from the steps that failed, or from the ones you name; `plan-rerun` says first what would run and what would be taken over.
 
    ```sh
    launchway pipelines cancel-flight <flight-id> --reason "The change was withdrawn"

@@ -2293,7 +2293,7 @@ type RequestCancelParams struct {
 	Reason        *string
 	ReplacedBy    *uuid.UUID
 	OrgID         uuid.UUID
-	CleanUpEndsAt time.Time
+	CleanUpEndsAt *time.Time
 	ID            uuid.UUID
 }
 

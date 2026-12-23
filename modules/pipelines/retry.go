@@ -69,7 +69,7 @@ func judge(fl pipelinesdb.PipelinesFlight, step definition.Step, attempt int32, 
 		if !cleansUp(fl, step, now) {
 			return verdict{}
 		}
-		until = fl.CancelRequestedAt.Add(cleanUpWithin)
+		until = *fl.CleanUpEndsAt
 	}
 	v := verdict{allowed: step.OnFailure == definition.OnFailureContinue}
 	r := step.Retry

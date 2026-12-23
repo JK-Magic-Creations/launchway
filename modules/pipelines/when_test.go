@@ -1,12 +1,15 @@
 package pipelines_test
 
 import (
+	"context"
 	"slices"
 	"testing"
 	"time"
 
 	"github.com/google/uuid"
 
+	"github.com/jk-magic-creations/launchway-kernel/internal/testlib/actortest"
+	"github.com/jk-magic-creations/launchway-kernel/kernel/work"
 	"github.com/jk-magic-creations/launchway-kernel/modules/pipelines"
 	"github.com/jk-magic-creations/launchway-kernel/modules/pipelines/flight"
 )
@@ -146,38 +149,44 @@ func TestACleanUpRunsAfterASilentStation(t *testing.T) {
 	w.wantCanceled(t, id, pipelines.CauseCanceled, cleanedUp)
 }
 
-// A Station that does not answer may run its step until its lease ends, half an hour on. The clean-up waits for that end, or for a person who
-// forces it, and has its whole fifteen minutes from there.
+// A Station that does not answer may run its step until its lease ends, half an hour on. The clean-up waits for that end and has its whole
+// fifteen minutes from there. A person who forces the end stops the clean-up with it.
 func TestACleanUpWaitsForTheLeaseOfASilentStation(t *testing.T) {
-	for name, forced := range map[string]bool{"the lease ends": false, "a person forces it": true} {
-		t.Run(name, func(t *testing.T) {
-			w := newOutageWorld(t)
-			f := w.planFlight(t, "payments", watchedBuild)
-			w.succeeds(t)
-			w.takeSilent(t)
-			w.pass(time.Minute)
-			w.mustCancel(t, f.ID, "")
-			for range 14 {
-				w.pass(2 * time.Minute)
-				w.runSilent(t)
-				w.runCleanUp(t)
-			}
-			w.wantNothingToClaim(t)
-			if forced {
-				if _, err := w.force(t, f.ID); err != nil {
-					t.Fatal(err)
-				}
-			}
-			w.pass(time.Minute)
+	waiting := func(t *testing.T) (*flightWorld, uuid.UUID) {
+		w := newOutageWorld(t)
+		f := w.planFlight(t, "payments", watchedBuild)
+		w.succeeds(t)
+		w.takeSilent(t)
+		w.pass(time.Minute)
+		w.mustCancel(t, f.ID, "")
+		for range 14 {
+			w.pass(2 * time.Minute)
 			w.runSilent(t)
-			w.pass(14 * time.Minute)
 			w.runCleanUp(t)
-			if ran := w.runs(t, 1); !slices.Equal(ran, []string{"clean"}) {
-				t.Errorf("ran %v", ran)
-			}
-			w.wantCanceled(t, f.ID, pipelines.CauseCanceled, cleanedUp)
-		})
+		}
+		w.wantNothingToClaim(t)
+		return w, f.ID
 	}
+	t.Run("the lease ends", func(t *testing.T) {
+		w, id := waiting(t)
+		w.pass(time.Minute)
+		w.runSilent(t)
+		w.pass(14 * time.Minute)
+		w.runCleanUp(t)
+		if ran := w.runs(t, 1); !slices.Equal(ran, []string{"clean"}) {
+			t.Errorf("ran %v", ran)
+		}
+		w.wantCanceled(t, id, pipelines.CauseCanceled, cleanedUp)
+	})
+	t.Run("a person forces it", func(t *testing.T) {
+		w, id := waiting(t)
+		if _, err := w.force(t, id); err != nil {
+			t.Fatal(err)
+		}
+		w.wantNothingToClaim(t)
+		w.wantCanceled(t, id, pipelines.CauseCanceled, map[string]flight.StepStatus{"build": flight.StepSucceeded, "test": flight.StepCanceled,
+			"tell": flight.StepCanceled, "publish": flight.StepCanceled, "clean": flight.StepCanceled})
+	})
 }
 
 // The clean-up of a canceled Flight has fifteen minutes: what is left of it is then stopped, and ended without its Station when that is silent.
@@ -225,7 +234,9 @@ func TestACleanUpHasATime(t *testing.T) {
 func TestACleanUpIsTriedAgainInACanceledFlight(t *testing.T) {
 	w := newFlightWorld(t)
 	f := w.planFlight(t, "payments", head+"  a: {run: make a}\n  clean: {run: make clean, when: always, retry: {times: 2, wait: 10m, on: [exit, infrastructure]}}\n")
+	a := w.take(t)
 	w.mustCancel(t, f.ID, "")
+	w.mustEnd(t, a, stoppedResult(a))
 	w.take(t)
 	if err := w.lose(t, w.lostRaw(t, w.stepsOf(t, f.ID)["clean"].ID, "")); err != nil {
 		t.Fatal(err)
@@ -249,4 +260,119 @@ func TestARepeatCleansUpAgain(t *testing.T) {
 	}
 	w.wantFlight(t, again.ID, flight.Succeeded, 0, map[string]flight.StepStatus{"build": flight.StepSucceeded, "test": flight.StepSucceeded,
 		"tell": flight.StepSkipped, "publish": flight.StepSucceeded, "clean": flight.StepSucceeded})
+}
+
+// A Flight no Station began a step of has nothing to clean up: a cancel ends all its steps, those that run always too.
+func TestACancelBeforeAnyStepBeganRunsNoCleanUp(t *testing.T) {
+	w := newFlightWorld(t)
+	f := w.planFlight(t, "payments", watchedBuild)
+	w.mustCancel(t, f.ID, "")
+	w.wantNothingToClaim(t)
+	w.wantCanceled(t, f.ID, pipelines.CauseCanceled, map[string]flight.StepStatus{"build": flight.StepCanceled, "test": flight.StepCanceled,
+		"tell": flight.StepCanceled, "publish": flight.StepCanceled, "clean": flight.StepCanceled})
+}
+
+// A newer push that is replaced while it waits for an older Flight never runs its clean-up, which would run beside that older one.
+func TestAReplacedFlightThatWaitedRunsNoCleanUp(t *testing.T) {
+	w := newOutageWorld(t)
+	repo := w.repository("repo")
+	w.linked(t, "p", repo)
+	source := "supersede: true\n" + replacing + "  clean: {run: make clean, when: always}\n"
+	older, h := w.pushRunning(t, repo, "refs/heads/topic", source, 1)
+	waits := w.pushPlanned(t, repo, "refs/heads/topic", source, 2)
+	w.runReplaces(t)
+	if got := w.flightOf(t, waits.ID); got.WaitReason != flight.WaitOlderStopping {
+		t.Fatalf("the second Flight waits for %q", got.WaitReason)
+	}
+	w.pushPlanned(t, repo, "refs/heads/topic", source, 3)
+	w.runReplaces(t)
+	w.wantNothingToClaim(t)
+	w.wantCanceled(t, waits.ID, pipelines.CauseReplaced, map[string]flight.StepStatus{"build": flight.StepCanceled, "ship": flight.StepCanceled, "clean": flight.StepCanceled})
+	w.mustEnd(t, h, stoppedResult(h))
+	if c := w.take(t); c.work.Step != "clean" || w.stepsOf(t, older.ID)["clean"].Status != flight.StepRunning {
+		t.Errorf("the older Flight began a step and cleans up first, not %+v", c.work)
+	}
+}
+
+// A person who cancels once more, or forces the end, stops the clean-up at once, whether it runs, waits for a Station, or waits for a step that
+// stops. A program that repeats its request does not.
+func TestASecondCancelStopsTheCleanUp(t *testing.T) {
+	left := map[string]flight.StepStatus{"build": flight.StepSucceeded, "test": flight.StepCanceled, "tell": flight.StepCanceled, "publish": flight.StepCanceled, "clean": flight.StepCanceled}
+	again := map[string]func(*flightWorld, *testing.T, uuid.UUID){
+		"a second cancel": func(w *flightWorld, t *testing.T, id uuid.UUID) { w.mustCancel(t, id, "") },
+		"force": func(w *flightWorld, t *testing.T, id uuid.UUID) {
+			if _, err := w.force(t, id); err != nil {
+				t.Fatal(err)
+			}
+		},
+	}
+	for name, stop := range again {
+		t.Run(name+", while it is queued", func(t *testing.T) {
+			w := newFlightWorld(t)
+			id, test := w.canceledInTest(t)
+			w.mustEnd(t, test, stoppedResult(test))
+			stop(w, t, id)
+			w.wantNothingToClaim(t)
+			w.wantCanceled(t, id, pipelines.CauseCanceled, left)
+			if n := len(w.entriesOf(pipelines.KindCleanUpStopped)); n != 1 {
+				t.Errorf("%d entries say that the clean-up was stopped, want 1", n)
+			}
+		})
+		t.Run(name+", while it runs", func(t *testing.T) {
+			w := newFlightWorld(t)
+			id, test := w.canceledInTest(t)
+			w.mustEnd(t, test, stoppedResult(test))
+			h := w.take(t)
+			stop(w, t, id)
+			if !w.leaseStops(t, h) || !w.stepsOf(t, id)["clean"].Stopping {
+				t.Error("the Station of the clean-up is not told to stop")
+			}
+			w.mustEnd(t, h, stoppedResult(h))
+			w.wantCanceled(t, id, pipelines.CauseCanceled, left)
+		})
+		t.Run(name+", before its turn", func(t *testing.T) {
+			w := newFlightWorld(t)
+			id, test := w.canceledInTest(t)
+			stop(w, t, id)
+			w.mustEnd(t, test, stoppedResult(test))
+			w.wantNothingToClaim(t)
+			w.wantCanceled(t, id, pipelines.CauseCanceled, left)
+		})
+	}
+	t.Run("a program asks again", func(t *testing.T) {
+		w := newFlightWorld(t)
+		id, test := w.canceledInTest(t)
+		if err := w.units.Do(actortest.Token(t.Context(), uuid.New(), uuid.New(), uuid.New()), w.a, false, func(ctx context.Context, u *work.Unit) error {
+			_, err := w.flights.Cancel(ctx, u, id, "")
+			return err
+		}); err != nil {
+			t.Fatal(err)
+		}
+		w.mustEnd(t, test, stoppedResult(test))
+		w.runs(t, 1)
+		w.wantCanceled(t, id, pipelines.CauseCanceled, cleanedUp)
+	})
+}
+
+// The clean-up that waited for a silent Station is tried again within its own fifteen minutes, which began when that Station was given up.
+func TestACleanUpIsTriedAgainInItsOwnTime(t *testing.T) {
+	w := newOutageWorld(t)
+	f := w.planFlight(t, "payments", head+"  a: {run: make a}\n  clean: {run: make clean, when: always, retry: {times: 1, wait: 1m, on: [exit]}}\n")
+	w.takeSilent(t)
+	w.pass(time.Minute)
+	w.mustCancel(t, f.ID, "")
+	for range 14 {
+		w.pass(2 * time.Minute)
+		w.runSilent(t)
+		w.runCleanUp(t)
+	}
+	w.pass(time.Minute)
+	w.runSilent(t)
+	w.fails(t, pipelines.CodeScriptExit)
+	w.pass(time.Minute)
+	w.runRetries(t)
+	if ran := w.runs(t, 1); !slices.Equal(ran, []string{"clean"}) {
+		t.Errorf("ran again %v", ran)
+	}
+	w.wantCanceled(t, f.ID, pipelines.CauseCanceled, map[string]flight.StepStatus{"a": flight.StepCanceled, "clean": flight.StepSucceeded})
 }

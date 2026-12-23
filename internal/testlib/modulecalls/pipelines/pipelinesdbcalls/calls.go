@@ -2934,6 +2934,7 @@ func makepipelinesdbRequestCancelParams(v call.Values) pipelinesdb.RequestCancel
 	out.Reason = call.Ptr(v.Text())
 	out.ReplacedBy = call.Ptr(v.ID())
 	out.OrgID = v.OrgID()
+	out.CleanUpEndsAt = call.Ptr(*new(time.Time))
 	out.ID = v.ID()
 	return out
 }

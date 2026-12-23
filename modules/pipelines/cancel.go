@@ -30,7 +30,9 @@ import (
 //
 // The steps that run always (when: always) are the clean-up of the Flight: a cancel leaves them to run once everything before them has stopped,
 // and does not stop one that runs. They have cleanUpWithin for it, counted from the cancel, or from the end
-// of the lease of a Station that does not answer; what is left of them is then stopped like the rest.
+// of the lease of a Station that does not answer; what is left of them is then stopped like the rest. A Flight no Station began a step of has nothing
+// to clean up, and its clean-up would run beside the older Flight it may have waited for: a cancel ends all its steps. A person who cancels once
+// more, or forces the end, stops the clean-up too.
 
 // JobDeadline is the job that cancels a Flight that has not ended when its deadline comes. It is queued with the Flight, for that time.
 // JobSilent is the job that ends the steps of a canceled Flight whose Stations did not say that they stopped. JobSilentBefore is its name in the
@@ -85,7 +87,7 @@ type Cancel struct {
 	Reason string
 	// ReplacedBy is the Flight of a newer push that took its place, for the cause CauseReplaced; nil for any other.
 	ReplacedBy *FlightRef
-	// CleanUpEndsAt is until when the steps that run always may still run.
+	// CleanUpEndsAt is until when the steps that run always may still run; nil when the Flight had nothing to clean up.
 	CleanUpEndsAt *time.Time
 }
 
@@ -108,8 +110,9 @@ type flightJob struct {
 	Flight uuid.UUID `json:"flight"`
 }
 
-// Cancel cancels a Flight for the actor of the unit, with a reason in their words or none. A Flight that was canceled before is answered as
-// it is: who canceled it first, and why, stays. One that ended is ErrEnded, which says how.
+// Cancel cancels a Flight for the actor of the unit, with a reason in their words or none. Of a Flight that was canceled before, who canceled
+// it first, and why, stays; a person who asks again stops its clean-up, and a program that asks again changes nothing, since it may only be
+// repeating a request. One that ended is ErrEnded, which says how.
 func (f *Flights) Cancel(ctx context.Context, u *work.Unit, id uuid.UUID, reason string) (Flight, error) {
 	reason, err := checkReason(reason)
 	if err != nil {
@@ -120,7 +123,7 @@ func (f *Flights) Cancel(ctx context.Context, u *work.Unit, id uuid.UUID, reason
 		return Flight{}, notFound(err)
 	}
 	if fl.IsCancelRequested {
-		return f.GetFlight(ctx, u, id)
+		return f.cancelAgain(ctx, u, fl)
 	}
 	if s := flight.Status(fl.Status); s.Final() {
 		return Flight{}, refuse(ErrEnded, fmt.Sprintf("Flight %d has ended already: it %s", fl.Number, endedAs(s)))
@@ -129,6 +132,46 @@ func (f *Flights) Cancel(ctx context.Context, u *work.Unit, id uuid.UUID, reason
 		return Flight{}, err
 	}
 	return f.GetFlight(ctx, u, id)
+}
+
+// cancelAgain is a cancel of a Flight that was canceled before.
+func (f *Flights) cancelAgain(ctx context.Context, u *work.Unit, fl pipelinesdb.PipelinesFlight) (Flight, error) {
+	if u.Actor().Kind == entry.ActorPerson && !flight.Status(fl.Status).Final() {
+		now, stopped, err := endCleanUp(ctx, u, fl)
+		if err != nil {
+			return Flight{}, err
+		}
+		if stopped {
+			if err = f.stopRest(ctx, u, now); err != nil {
+				return Flight{}, err
+			}
+		}
+	}
+	return f.GetFlight(ctx, u, fl.ID)
+}
+
+// KindCleanUpStopped is the entry of a canceled Flight whose clean-up a person stopped before its time was over.
+const KindCleanUpStopped entry.Kind = "pipelines.clean_up_stopped"
+
+// endCleanUp ends the time of a clean-up that is not done, for a person who asked; stopped is false when there is none.
+func endCleanUp(ctx context.Context, u *work.Unit, fl pipelinesdb.PipelinesFlight) (now pipelinesdb.PipelinesFlight, stopped bool, err error) {
+	_, left, err := openSteps(ctx, u, fl, u.Now())
+	if err != nil || left == 0 {
+		return fl, false, err
+	}
+	if now, err = pipelinesdb.New(u.Tx()).MoveCleanUp(ctx, pipelinesdb.MoveCleanUpParams{OrgID: u.Organization(), ID: fl.ID, Until: u.Now()}); err != nil {
+		return fl, false, err
+	}
+	return now, true, u.Record(ctx, entry.Entry{Kind: KindCleanUpStopped, Target: flightTarget(fl.ID), Facts: map[string]any{"flight": fl.ID, "steps": int64(left)}})
+}
+
+// stopRest stops what is left of a canceled Flight whose clean-up has no more time.
+func (f *Flights) stopRest(ctx context.Context, u *work.Unit, fl pipelinesdb.PipelinesFlight) error {
+	stopping, _, err := f.stopSteps(ctx, u, fl)
+	if err != nil {
+		return err
+	}
+	return f.afterStop(ctx, u, fl, stopping)
 }
 
 // endedAs says in words how a Flight ended.
@@ -202,11 +245,33 @@ func (f *Flights) CleanUp(ctx context.Context, u *work.Unit, raw []byte) error {
 	if fl.CleanUpEndsAt != nil && u.Now().Before(*fl.CleanUpEndsAt) {
 		return f.watch(ctx, u, JobCleanUp, fl.ID, *fl.CleanUpEndsAt)
 	}
-	stopping, _, err := f.stopSteps(ctx, u, fl)
-	if err != nil {
-		return err
+	return f.stopRest(ctx, u, fl)
+}
+
+// needsCleanUp says whether a Flight that is to be canceled has a clean-up to run: a step that runs always and has not ended, after a Station
+// began an attempt of this Flight. What was taken over from another Flight, that one cleaned up after.
+func needsCleanUp(ctx context.Context, u *work.Unit, fl pipelinesdb.PipelinesFlight) (bool, error) {
+	if fl.DefinitionID == nil {
+		return false, nil
 	}
-	return f.afterStop(ctx, u, fl, stopping)
+	rows, err := pipelinesdb.New(u.Tx()).LatestAttempts(ctx, pipelinesdb.LatestAttemptsParams{OrgID: u.Organization(), FlightID: fl.ID})
+	if err != nil {
+		return false, err
+	}
+	def, err := definitionOf(ctx, u, *fl.DefinitionID)
+	if err != nil {
+		return false, err
+	}
+	always := map[string]bool{}
+	for _, s := range def.Steps {
+		always[s.Name] = s.After == definition.AfterAlways
+	}
+	began, open := false, false
+	for _, r := range rows {
+		began = began || r.TakenFrom == nil && (r.StartedAt != nil || r.Attempt > 1)
+		open = open || always[r.Step] && !flight.StepStatus(r.Status).Final()
+	}
+	return began && open, nil
 }
 
 // cleansUp says whether a step of a canceled Flight is its clean-up and still has time.
@@ -289,14 +354,22 @@ func (f *Flights) stop(ctx context.Context, u *work.Unit, fl pipelinesdb.Pipelin
 	if by.Kind == entry.ActorStation {
 		by = entry.Actor{Kind: entry.ActorSystem} // the Station only brought what the module decided on, as the entry of this unit says
 	}
-	params := pipelinesdb.RequestCancelParams{OrgID: u.Organization(), ID: fl.ID, Now: u.Now(), CleanUpEndsAt: u.Now().Add(cleanUpWithin), ByKind: string(by.Kind), By: by.Ref, Cause: why.Cause}
+	cleans, err := needsCleanUp(ctx, u, fl)
+	if err != nil {
+		return err
+	}
+	params := pipelinesdb.RequestCancelParams{OrgID: u.Organization(), ID: fl.ID, Now: u.Now(), ByKind: string(by.Kind), By: by.Ref, Cause: why.Cause}
+	if cleans {
+		until := u.Now().Add(cleanUpWithin)
+		params.CleanUpEndsAt = &until
+	}
 	if why.Reason != "" {
 		params.Reason = &why.Reason
 	}
 	if r := why.ReplacedBy; r != nil {
 		params.ReplacedBy = &r.ID
 	}
-	fl, err := db.RequestCancel(ctx, params)
+	fl, err = db.RequestCancel(ctx, params)
 	if err != nil {
 		return err
 	}
@@ -438,7 +511,8 @@ const KindStopForced entry.Kind = "pipelines.flight_stop_forced"
 
 // Force ends the steps of a canceled Flight whose Stations do not answer, for a person who knows that the machine is gone. The steps may still
 // run there: the entry says so and until when, and the same step is not run again in a repeat of the Flight before. A Flight that nobody
-// canceled, and one whose Stations answer, are refused: the first cancel is what says that something still runs.
+// canceled, and one whose Stations answer and that has no clean-up left, are refused: the first cancel is what says that something still runs. The
+// clean-up is stopped with it.
 func (f *Flights) Force(ctx context.Context, u *work.Unit, id uuid.UUID) (Flight, error) {
 	fl, err := pipelinesdb.New(u.Tx()).LockFlight(ctx, pipelinesdb.LockFlightParams{OrgID: u.Organization(), ID: id})
 	if err != nil {
@@ -472,13 +546,24 @@ func (f *Flights) Force(ctx context.Context, u *work.Unit, id uuid.UUID) (Flight
 			until = k.Until
 		}
 	}
-	if ended == 0 {
-		return Flight{}, refuse(ErrEnded, fmt.Sprintf("the Stations of Flight %d answer and are ending its steps: there is nothing to force", fl.Number))
-	}
-	if err = u.Record(ctx, entry.Entry{Kind: KindStopForced, Target: flightTarget(fl.ID), Facts: map[string]any{"flight": fl.ID, "steps": ended, "may_run_until": until.UTC().Format(time.RFC3339)}}); err != nil {
+	fl, stopped, err := endCleanUp(ctx, u, fl)
+	if err != nil {
 		return Flight{}, err
 	}
-	if err = f.settle(ctx, u, fl); err != nil {
+	if ended == 0 && !stopped {
+		return Flight{}, refuse(ErrEnded, fmt.Sprintf("the Stations of Flight %d answer and are ending its steps: there is nothing to force", fl.Number))
+	}
+	if ended > 0 {
+		if err = u.Record(ctx, entry.Entry{Kind: KindStopForced, Target: flightTarget(fl.ID), Facts: map[string]any{"flight": fl.ID, "steps": ended, "may_run_until": until.UTC().Format(time.RFC3339)}}); err != nil {
+			return Flight{}, err
+		}
+	}
+	if stopped {
+		err = f.stopRest(ctx, u, fl)
+	} else {
+		err = f.settle(ctx, u, fl)
+	}
+	if err != nil {
 		return Flight{}, err
 	}
 	return f.GetFlight(ctx, u, id)

@@ -957,6 +957,7 @@ export interface Schemas {
     readonly canceled_by?: Schemas["FlightPrincipal"];
     /** A code that says why the Flight ended failed before or without a step failing, such as definition_invalid, git_unreachable or station_lost, or what canceled it, such as deadline. Absent otherwise. */
     readonly cause?: string;
+    readonly clean_up?: Schemas["FlightCleanUp"];
     /** The commit the ref named when a Station read the definition. Absent before that. */
     readonly commit?: string;
     /** When the Flight was started. */
@@ -1007,6 +1008,13 @@ export interface Schemas {
     readonly force?: boolean;
     /** Why, in one line of text for the people who read the Flight. None when not given. */
     readonly reason?: string;
+  };
+  /** The clean-up of a canceled Flight, the steps that run always, while it has time left. Given by a read of one Flight and by the answer of a cancel. */
+  readonly FlightCleanUp: {
+    /** Until when the clean-up may run; what is left of it then is stopped. */
+    readonly ends_at: string;
+    /** What runs, and how a person stops it. */
+    readonly note: string;
   };
   /** A page of Flights, newest first. */
   readonly FlightPage: {

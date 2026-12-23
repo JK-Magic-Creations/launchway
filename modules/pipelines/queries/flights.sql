@@ -359,7 +359,7 @@ RETURNING *;
 UPDATE pipelines.flights f
 SET is_cancel_requested = true, cancel_requested_at = @now::timestamptz, cancel_requested_by_kind = @by_kind::text, cancel_requested_by = @by::uuid,
     cancel_cause = @cause::text, cancel_reason = sqlc.narg('reason'), replaced_by = sqlc.narg('replaced_by'), replaced_by_number = (SELECT n.number FROM pipelines.flights n WHERE n.org_id = @org_id AND n.id = sqlc.narg('replaced_by')),
-    clean_up_ends_at = @clean_up_ends_at::timestamptz, wait_reason = NULL, version = f.version + 1
+    clean_up_ends_at = sqlc.narg('clean_up_ends_at')::timestamptz, wait_reason = NULL, version = f.version + 1
 WHERE f.org_id = @org_id AND f.id = @id AND f.status IN ('queued', 'running') AND NOT f.is_cancel_requested
 RETURNING *;
 
