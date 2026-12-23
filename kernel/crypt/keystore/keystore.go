@@ -74,7 +74,8 @@ func (Store) Destroy(ctx context.Context, tx tenancy.Tx, org uuid.UUID) error {
 	return nil
 }
 
-// Directory is the store of the directory's keys, in the table kernel.directory_keys, which belongs to no Organization. Its
+// Directory is the store of the directory's keys, which belong to no Organization: the peer key in kernel.peer_keys and every
+// other in kernel.directory_keys. Its
 // methods run in the transaction the identity part's door opens.
 type Directory struct{}
 
@@ -96,12 +97,28 @@ func (Directory) List(ctx context.Context, tx tenancy.Tx) ([]crypt.KeyRecord, er
 		}
 		out = append(out, crypt.KeyRecord{ID: r.ID, Purpose: crypt.Purpose(r.Purpose), Version: r.Version, State: crypt.KeyState(r.State), Ref: crypt.KeyRef(r.KekRef), Wrapped: r.KeyWrapped})
 	}
+	peers, err := keysdb.New(tx).ListPeerKeys(ctx)
+	if err != nil {
+		return nil, fmt.Errorf("crypt: read the peer keys: %w", err)
+	}
+	for _, r := range peers {
+		if r.Version < 1 {
+			return nil, crypt.ErrMalformed
+		}
+		out = append(out, crypt.KeyRecord{ID: r.ID, Purpose: crypt.PurposePeer, Version: r.Version, State: crypt.KeyState(r.State), Ref: crypt.KeyRef(r.KekRef), Wrapped: r.KeyWrapped})
+	}
 	return out, nil
 }
 
 // Retire retires the active key of the purpose.
 func (Directory) Retire(ctx context.Context, tx tenancy.Tx, p crypt.Purpose) error {
-	if err := keysdb.New(tx).RetireDirectoryKey(ctx, string(p)); err != nil {
+	var err error
+	if p == crypt.PurposePeer {
+		err = keysdb.New(tx).RetirePeerKey(ctx)
+	} else {
+		err = keysdb.New(tx).RetireDirectoryKey(ctx, string(p))
+	}
+	if err != nil {
 		return fmt.Errorf("crypt: retire a key of the directory: %w", err)
 	}
 	return nil
@@ -109,7 +126,13 @@ func (Directory) Retire(ctx context.Context, tx tenancy.Tx, p crypt.Purpose) err
 
 // Insert adds an active key of the directory, and says whether it was added.
 func (Directory) Insert(ctx context.Context, tx tenancy.Tx, rec crypt.KeyRecord) (bool, error) {
-	n, err := keysdb.New(tx).InsertDirectoryKey(ctx, keysdb.InsertDirectoryKeyParams{ID: rec.ID, Purpose: string(rec.Purpose), Version: rec.Version, KekRef: string(rec.Ref), KeyWrapped: rec.Wrapped})
+	var n int64
+	var err error
+	if rec.Purpose == crypt.PurposePeer {
+		n, err = keysdb.New(tx).InsertPeerKey(ctx, keysdb.InsertPeerKeyParams{ID: rec.ID, Version: rec.Version, KekRef: string(rec.Ref), KeyWrapped: rec.Wrapped})
+	} else {
+		n, err = keysdb.New(tx).InsertDirectoryKey(ctx, keysdb.InsertDirectoryKeyParams{ID: rec.ID, Purpose: string(rec.Purpose), Version: rec.Version, KekRef: string(rec.Ref), KeyWrapped: rec.Wrapped})
+	}
 	if err != nil {
 		return false, fmt.Errorf("crypt: store a key of the directory: %w", err)
 	}

@@ -174,7 +174,7 @@
         "dir": "kernel/crypt/keystore/queries",
         "out": "kernel/crypt/keystore/internal/keysdb",
         "kind": "system",
-        "reason": "the key store of kernel/crypt reads and writes the wrapped keys of one Organization in kernel.org_keys, a table of the kernel's own schema (the queries of a module may not name one); every statement names the Organization, and the table is behind the wall; and the wrapped keys of the directory in kernel.directory_keys, which belong to no Organization"
+        "reason": "the key store of kernel/crypt reads and writes the wrapped keys of one Organization in kernel.org_keys, a table of the kernel's own schema (the queries of a module may not name one); every statement names the Organization, and the table is behind the wall; and the wrapped keys of the directory in kernel.directory_keys and kernel.peer_keys, which belong to no Organization"
       },
       {
         "dir": "kernel/profile/queries",
@@ -372,6 +372,10 @@
       {
         "table": "kernel.directory_keys",
         "reason": "the wrapped keys of the directory, which seal the values of the identity part that belong to no Organization: the one place such a key is stored, wrapped by a key-encryption key that the key service holds, as kernel.org_keys"
+      },
+      {
+        "table": "kernel.peer_keys",
+        "reason": "the wrapped keys by which the servers of one cell know one another, which belong to no Organization; wrapped by a key-encryption key that the key service holds, as kernel.directory_keys"
       }
     ],
     "global_tables": [
@@ -434,6 +438,10 @@
       {
         "table": "kernel.storage_roots",
         "reason": "which disk or volume an installation's storage holder keeps its bytes on: one row for each holder of a kind, a handful in all, read at start before any Organization is served, to refuse a root that is not the one the records describe; it belongs to the installation, not to an Organization"
+      },
+      {
+        "table": "kernel.peer_keys",
+        "reason": "the keys by which the servers of one cell know one another: the cell's, of no Organization; wrapped by the key service"
       },
       {
         "table": "kernel.directory_keys",
