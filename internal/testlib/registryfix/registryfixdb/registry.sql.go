@@ -7,7 +7,6 @@ package registryfixdb
 
 import (
 	"context"
-	"time"
 )
 
 const contentsOf = `-- name: ContentsOf :one
@@ -37,18 +36,6 @@ func (q *Queries) ContentsStartedBy(ctx context.Context, startedBy string) (Cont
 	var i ContentsStartedByRow
 	err := row.Scan(&i.Contents, &i.Theirs)
 	return i, err
-}
-
-const dueJobs = `-- name: DueJobs :one
-SELECT count(*) FROM kernel.jobs WHERE state = 'running' OR (state IN ('scheduled', 'pending') AND run_at <= $1::timestamptz)
-`
-
-// The jobs of the Organization that are running, or waiting and due by a time.
-func (q *Queries) DueJobs(ctx context.Context, at time.Time) (int64, error) {
-	row := q.db.QueryRow(ctx, dueJobs, at)
-	var count int64
-	err := row.Scan(&count)
-	return count, err
 }
 
 const heldObjects = `-- name: HeldObjects :one

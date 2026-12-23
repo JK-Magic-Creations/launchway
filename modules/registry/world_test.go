@@ -26,6 +26,7 @@ import (
 	"github.com/jk-magic-creations/launchway-kernel/kernel/api"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/blob"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/clock"
+	"github.com/jk-magic-creations/launchway-kernel/kernel/jobs"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/records/entry"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/tenancy"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/wait"
@@ -84,6 +85,7 @@ func (r byRole) AuthorizeIn(ctx context.Context, _ *work.Unit, req api.AuthzRequ
 }
 
 type world struct {
+	queue  *jobs.Queue
 	t      *testing.T
 	clock  *clock.Fake
 	rec    *recordtest.MemoryRecorder
@@ -113,7 +115,7 @@ func newWorld(t *testing.T, config ...func(*blob.Config)) *world {
 	cell := blobworld.New(t, registry.Module{}, authz, time.Now(), config...)
 	acme, globex := cell.Organization(t, "acme"), cell.Organization(t, "globex")
 	slugs[acme.Organization().ID()], slugs[globex.Organization().ID()] = "acme", "globex"
-	return &world{t: t, clock: cell.Clock, rec: cell.Recorder, cell: cell.Cell, blobs: cell.Blobs, acme: acme, globex: globex,
+	return &world{t: t, clock: cell.Clock, rec: cell.Recorder, cell: cell.Cell, blobs: cell.Blobs, queue: cell.Queue, acme: acme, globex: globex,
 		door: newDoor(t, cell, authz), api: newAPI(t, cell, authz), removed: removed, leaving: leaving}
 }
 
@@ -226,23 +228,31 @@ func (w *world) facts(kind string) []map[string]any {
 	return out
 }
 
-// later moves the clock and waits until the queue has nothing due: the collection that was waiting for it has run.
+// later moves the clock and waits until the queue has nothing to do: the collection that was waiting for it has run. A job that
+// came due is made ready by the queue's next round, so the queue is to be seen idle for many looks in a row, its clock ticking.
 func (w *world) later(d time.Duration) {
 	w.t.Helper()
 	w.clock.Advance(d)
-	watching, stop := context.WithTimeout(w.t.Context(), 30*time.Second)
+	watching, stop := context.WithTimeout(w.t.Context(), 60*time.Second)
 	defer stop()
-	due := int64(-1)
+	const idleLooks = 50
+	idle := 0
+	var st jobs.Stats
 	ended := wait.Every(watching, 10*time.Millisecond, func(ctx context.Context) {
-		if err := wall.InOrg(ctx, w.acme, tenancy.Options{ReadOnly: true}, func(ctx context.Context, tx tenancy.Tx) (err error) {
-			due, err = registryfixdb.New(tx).DueJobs(ctx, w.clock.Now())
+		err := wall.InOrg(ctx, w.acme, tenancy.Options{ReadOnly: true}, func(ctx context.Context, tx tenancy.Tx) (err error) {
+			st, err = w.queue.Stats(ctx, tx, w.acme)
 			return err
-		}); err == nil && due == 0 {
+		})
+		if idle++; err != nil || st.Running != 0 || st.Pending != 0 {
+			idle = 0
+		}
+		if idle >= idleLooks {
 			stop()
 		}
+		w.clock.Advance(time.Millisecond)
 	})
-	if due != 0 {
-		w.t.Fatalf("%d jobs are still due: %v", due, ended)
+	if idle < idleLooks {
+		w.t.Fatalf("the queue did not come to rest: %+v: %v", st, ended)
 	}
 }
 

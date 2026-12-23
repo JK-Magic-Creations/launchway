@@ -35,6 +35,7 @@ type World struct {
 	Recorder *recordtest.MemoryRecorder
 	Clock    *clock.Fake
 	Units    *work.Checker
+	Queue    *jobs.Queue
 }
 
 // New makes a cell with the module started on it, asking the authorizer what a caller may do, and runs its queue until the test
@@ -80,6 +81,7 @@ func New(t testing.TB, mod module.Module, authorizer api.UnitAuthorizer, now tim
 	}
 	queue, start := moduletest.Queue(t, moduletest.QueueParts{Cell: w.Cell, Registry: reg, Clock: w.Clock, Crypt: w.Keys, Recorder: w.Recorder, Units: w.Units})
 	forwarded.q = queue
+	w.Queue = queue
 	if err = late.Set(queue); err != nil {
 		t.Fatal(err)
 	}
