@@ -246,7 +246,8 @@ func (g *limitedGit) Run(ctx context.Context, c Command) error {
 	}
 	if n > g.most {
 		g.refusedFor++
-		return errors.New("the call failed: HTTP 413")
+		_, werr := io.WriteString(c.Stderr, "the call failed: HTTP 413")
+		return errors.Join(werr, errors.New("exit status 128"))
 	}
 	if g.stopAfter > 0 && g.pushes == g.stopAfter {
 		return errors.New("the line was lost")
@@ -373,7 +374,7 @@ func TestTheCopyNeedsRoomAndACacheFolder(t *testing.T) {
 }
 
 func TestASourceSSHCannotSignInToSaysWhatToDo(t *testing.T) {
-	failed := &gitError{err: errors.New("exit status 128"), said: "exit status 128: Host key verification failed"}
+	failed := &gitError{err: errors.New("exit status 128"), said: "Host key verification failed"}
 	for source, hinted := range map[string]bool{"git@example.invalid:a/b.git": true, "ssh://git@example.invalid/a": true, "https://example.invalid/a.git": false} {
 		if got := sshHint(source, failed); strings.Contains(got, "ssh-add") != hinted {
 			t.Errorf("%s: %q", source, got)

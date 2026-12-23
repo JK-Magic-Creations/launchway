@@ -446,13 +446,13 @@ func (i *importer) signedIn(address string) []string {
 		"GIT_CONFIG_KEY_2=http.followRedirects", "GIT_CONFIG_VALUE_2=false")
 }
 
-// gitError is a command of Git that failed. said is how it ended and what Git said, without the secrets.
+// gitError is a command of Git that failed. said is what Git said, without the secrets.
 type gitError struct {
 	err  error
 	said string
 }
 
-func (e *gitError) Error() string { return e.said }
+func (e *gitError) Error() string { return e.err.Error() + ": " + e.said }
 func (e *gitError) Unwrap() error { return e.err }
 
 // saidByGit is what Git said of a command that failed, and nothing for any other error.
@@ -469,7 +469,7 @@ func (i *importer) git(ctx context.Context, env []string, args ...string) (strin
 	var out, said bytes.Buffer
 	err := i.runner.Run(ctx, Command{Args: args, Env: env, Stdout: &out, Stderr: &said, Timeout: gitTime})
 	if err != nil {
-		err = &gitError{err: err, said: err.Error() + ": " + strings.TrimSpace(withoutSecrets(said.String(), i.s.Token(), env))}
+		err = &gitError{err: err, said: strings.TrimSpace(withoutSecrets(said.String(), i.s.Token(), env))}
 	}
 	return out.String(), err
 }

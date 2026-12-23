@@ -15,7 +15,7 @@ func TestOneCredentialHasAtMostHalfOfItsOrganizationsRoomForManifests(t *testing
 		t.Helper()
 		return enterRoom(t, r, who, n, want)
 	}
-	leave := enter(first, manifestRoomPerCredential, true)
+	leave := enterRoom(t, r, first, manifestRoomPerCredential, true)
 	enter(first, 1, false)
 	enter(second, manifestRoomPerCredential, true)
 	enter(sender{"acme", uuid.New()}, 1, false)

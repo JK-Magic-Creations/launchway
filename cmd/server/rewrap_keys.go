@@ -55,7 +55,11 @@ func rewrapKeys(ctx context.Context, args []string, out, errOut io.Writer, w wir
 	if err != nil {
 		failed = append(failed, err)
 	}
-	said, code := rewrapReport(a.keyRef, installation, organizations, left, errors.Join(failed...))
+	why := errors.Join(failed...)
+	if why != nil {
+		fail(errOut, "server: the rewrap of keys failed", why)
+	}
+	said, code := rewrapReport(a.keyRef, installation, organizations, left, why != nil)
 	to := out
 	if code != 0 {
 		to = errOut
@@ -70,16 +74,13 @@ func rewrapKeys(ctx context.Context, args []string, out, errOut io.Writer, w wir
 const orderNote = "Load both keys on every server first: the order is in the guide Back up and restore, under Changing the root key.\n"
 
 // rewrapReport is what a run says and ends with.
-func rewrapReport(ref string, installation, organizations int, left []string, failed error) (string, int) {
+func rewrapReport(ref string, installation, organizations int, left []string, failed bool) (string, int) {
 	moved := fmt.Sprintf("Keys moved under %s: %d of the installation, %d of Organizations.\n", ref, installation, organizations)
 	switch {
-	case failed != nil || len(left) > 0:
+	case failed || len(left) > 0:
 		said := "server: not every key is under " + ref + ": keep every old key in the keyring.\n" + moved
 		if len(left) > 0 {
 			said += "Still under another key: " + strings.Join(left, "; ") + ". Run the command with -cell for each cell named.\n"
-		}
-		if failed != nil {
-			said = fmt.Sprintf("%s%v\n", said, failed)
 		}
 		return said, 1
 	case installation+organizations > 0:

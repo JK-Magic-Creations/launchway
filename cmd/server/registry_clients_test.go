@@ -5,6 +5,10 @@ package main
 import (
 	"context"
 	"io"
+	"maps"
+	"net/http"
+	"net/http/httptest"
+	"net/netip"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -14,7 +18,7 @@ import (
 
 	"github.com/jk-magic-creations/launchway-kernel/internal/testlib"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/access"
-	"github.com/jk-magic-creations/launchway-kernel/kernel/httpclient/httpclienttest"
+	"github.com/jk-magic-creations/launchway-kernel/kernel/httpclient"
 )
 
 // What people and pipelines use against the registry: docker, podman, crane and helm, each as it is, against two servers on one
@@ -31,7 +35,7 @@ func TestRealClientsPushAndPullAcrossTwoServers(t *testing.T) {
 			t.Logf("the second server's log:\n%s", secondLogs.String())
 		}
 	})
-	one, two := httpclienttest.BehindTLS(t, w.base), httpclienttest.BehindTLS(t, second.base)
+	one, two := behindTLS(t, w.base), behindTLS(t, second.base)
 	token := w.mint(t, w.acme, access.RoleOwner).Text
 	home := t.TempDir()
 	dockerConfig, authFile := filepath.Join(home, "docker"), filepath.Join(home, "auth.json")
@@ -122,6 +126,42 @@ func TestRealClientsPushAndPullAcrossTwoServers(t *testing.T) {
 	if sent != got {
 		t.Error("the chart pulled is not the chart pushed")
 	}
+}
+
+// behindTLS puts a server that ends TLS in front of the server at base and returns its address. It passes each request on with the
+// platform's own client, so within that client's limits, and tells the server, as a trusted proxy does, that it came over HTTPS.
+func behindTLS(t *testing.T, base string) string {
+	t.Helper()
+	client, err := httpclient.New(2*time.Minute, httpclient.WithMaxRedirects(0),
+		httpclient.WithAllowedRange(httpclient.Range{Name: "loopback", Prefix: netip.MustParsePrefix("127.0.0.0/8")}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	front := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, in *http.Request) {
+		out, err := http.NewRequestWithContext(in.Context(), in.Method, base+in.URL.RequestURI(), in.Body)
+		if err != nil {
+			http.Error(w, err.Error(), http.StatusBadGateway)
+			return
+		}
+		out.Header, out.Host, out.ContentLength = in.Header.Clone(), in.Host, in.ContentLength
+		if in.ContentLength == 0 {
+			out.Body = http.NoBody
+		}
+		out.Header.Set("X-Forwarded-Proto", "https")
+		res, err := client.Do(in.Context(), out)
+		if err != nil {
+			http.Error(w, err.Error(), http.StatusBadGateway)
+			return
+		}
+		defer func() { _ = res.Body.Close() }()
+		maps.Copy(w.Header(), res.Header)
+		w.WriteHeader(res.StatusCode)
+		if _, err := io.Copy(w, res.Body); err != nil {
+			t.Log("the proxy could not pass an answer on:", err)
+		}
+	}))
+	t.Cleanup(front.Close)
+	return front.Listener.Addr().String()
 }
 
 func readFile(t *testing.T, path string) string {

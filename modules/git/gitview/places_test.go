@@ -20,7 +20,7 @@ func TestPlacesAreGivenInTurn(t *testing.T) {
 		t.Helper()
 		return takePlace(t, places, what, org, want)
 	}
-	first := take("a place is free", one, true)
+	first := takePlace(t, places, "a place is free", one, true)
 	second := take("and another", two, true)
 	take("a third while both are taken", third, false)
 	take("one that holds its place asks for more", one, false)
