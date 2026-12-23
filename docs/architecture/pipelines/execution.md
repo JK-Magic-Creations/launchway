@@ -165,7 +165,9 @@ The `image` step kind builds with a container image builder the Station connects
 
 ### Services
 
-Built. Service containers run beside the step on one network with it, so the step reaches them at `localhost`: in the step's pod on Kubernetes, and with a container runtime in containers that join the network of the first, on a bridge network made for that step alone, so no other step on the machine reaches them. They are started fresh for each attempt of a step and removed with it. A step lists the services it needs, and has every service of the file when it lists none.
+Built. Service containers run beside the step on one network with it, so the step reaches them at `localhost`: in the step's pod on Kubernetes, and with a container runtime in containers that join the network of the first, on a bridge network made for that step alone. They are started fresh for each attempt of a step and removed with it. A step lists the services it needs, and has every service of the file when it lists none.
+
+No other step on the machine reaches them. With a container runtime that is done twice: the runtime keeps the step's network apart from others, and the guard container that owns the step's network namespace refuses every connection that comes from outside it, which does not depend on the firewall the runtime uses. The same guard keeps the step from the cloud's metadata service. Both sets of rules are there before anything of the step runs, or the step does not run. [Each step has a network of its own](../../guide/run-a-station.md#each-step-has-a-network-of-its-own) says what is left where the guard is off.
 
 A service has its own image, resolved to a digest like the step's, its own variables from the file and its own size. It has nothing of the step's: not the workspace, not the variables, not a secret. It may write to its own file system, which goes with it.
 
