@@ -545,19 +545,16 @@ func (k *killedGit) Run(ctx context.Context, p role.Process) error {
 	// It waits for a line that never comes, so it is killed before it ends by itself.
 	cmd := exec.CommandContext(ctx, "/bin/true")
 	cmd.Path, cmd.Args, cmd.Env, cmd.Dir = p.Path, []string{p.Path, "hash-object", "--stdin"}, append([]string{}, p.Env...), p.Dir
-	held, err := cmd.StdinPipe()
-	if err != nil {
+	if _, err := cmd.StdinPipe(); err != nil { // Wait closes it
 		return err
 	}
-	if err = cmd.Start(); err != nil {
+	if err := cmd.Start(); err != nil {
 		return err
 	}
-	if err = cmd.Process.Kill(); err != nil {
+	if err := cmd.Process.Kill(); err != nil {
 		return err
 	}
-	err = cmd.Wait()
-	_ = held.Close() // Wait closed it
-	return err
+	return cmd.Wait()
 }
 
 // A Git that is killed says nothing of the revision, whichever command of the read it was: however often it happens the revision keeps all its

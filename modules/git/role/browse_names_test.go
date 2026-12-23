@@ -65,12 +65,14 @@ func TestABranchWithASpaceThatIsNotASCIIIsRead(t *testing.T) {
 	}
 }
 
-// Such a branch is another than the one its name begins like: the lists and the counts give each by its own name and commit, and it holds the commits
-// of its history as any branch does.
+// spaced are names that begin like main and go on with a space Git allows.
+var spaced = []string{"main\u00a0x", "main\u3000x", "main\u2028x", "main\u0085"}
+
+// Such a branch is another than the one its name begins like: the lists and the counts give each by its own name and commit.
 func TestABranchWithASpaceThatIsNotASCIIIsListedAndCountedByItsOwnName(t *testing.T) {
 	hs := newHistory(t)
-	first, second, third := hs.standard()
-	for _, name := range []string{"main\u00a0x", "main\u3000x", "main\u2028x", "main\u0085"} {
+	_, second, third := hs.standard()
+	for _, name := range spaced {
 		hs.bare("update-ref", headBranch+name, second)
 		hs.bare("tag", "-a", "-m", "one", name, second)
 		for _, kind := range []string{"branch", "tag"} {
@@ -92,6 +94,15 @@ func TestABranchWithASpaceThatIsNotASCIIIsListedAndCountedByItsOwnName(t *testin
 		if got.Branches != 1 || got.Tags != 1 || !slices.Equal(got.First, want) {
 			t.Errorf("what the name %q covers: %+v, want %+v", name, got, want)
 		}
+	}
+}
+
+// It holds the commits of its history as any branch does.
+func TestABranchWithASpaceThatIsNotASCIIHoldsItsHistory(t *testing.T) {
+	hs := newHistory(t)
+	first, second, third := hs.standard()
+	for _, name := range spaced {
+		hs.bare("update-ref", headBranch+name, second)
 		for commit, want := range map[string]bool{first: true, second: true, third: false} {
 			if held, err := hs.h.srv.Holds(t.Context(), hs.caller, name, commit); held != want || err != nil {
 				t.Errorf("%q holds %.10s: %v %v, want %v", name, commit, held, err, want)
