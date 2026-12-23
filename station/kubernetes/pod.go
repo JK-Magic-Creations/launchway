@@ -45,7 +45,7 @@ func newPodName() (string, error) {
 }
 
 // podFor is the pod of a step attempt: the step's container with the step's image, the helper container with the workspace, and the
-// volumes both share.
+// volumes both share, with users of its own where the step may install packages.
 func (e *Executor) podFor(s agent.Step, name string) *corev1.Pod {
 	sandbox := &corev1.SecurityContext{
 		AllowPrivilegeEscalation: ptr(false),
@@ -106,7 +106,7 @@ func (e *Executor) podFor(s agent.Step, name string) *corev1.Pod {
 	for _, secret := range e.cfg.ImagePullSecrets {
 		pod.Spec.ImagePullSecrets = append(pod.Spec.ImagePullSecrets, corev1.LocalObjectReference{Name: secret})
 	}
-	if e.installs && s.Strict == "" {
+	if installs, _ := e.users(); installs && s.Strict == "" {
 		e.asInstaller(pod)
 	}
 	return pod

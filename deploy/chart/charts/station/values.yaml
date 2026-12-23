@@ -73,10 +73,15 @@ executor:
     # cluster (kube-system, kube-public, kube-node-lease, default, anything starting kube-), this release's own namespace (a Station
     # that may create pods where the platform runs could mount any Secret there) and any in forbiddenNamespaces. The Role and its
     # binding are in that namespace alone. You make the namespace and set two labels on it: pod-security.kubernetes.io/enforce:
-    # restricted, and launchway/steps: "true" (your word that it is for steps: the chart lays a deny-all policy over every pod of it).
+    # the value of stepPodSecurity, and launchway/steps: "true" (your word that it is for steps: the chart lays a deny-all policy over every pod of it).
     # When the cluster can be asked (helm install, helm upgrade) the chart refuses a namespace without both; helm template and tools
     # that do not talk to the cluster cannot ask, and render. This chart makes no Namespace.
     namespace: ""
+    # The Pod Security standard the step namespace enforces: restricted or baseline. With restricted, the default, every step runs
+    # strict and CANNOT INSTALL PACKAGES: restricted refuses the pod that a package manager needs. baseline admits it: steps that are
+    # not strict are then root in a pod with users of its own (hostUsers: false), which also needs user namespaces in the cluster.
+    # baseline admits more than restricted to whoever may create pods there, so choose it on purpose.
+    stepPodSecurity: restricted
     # The size of one step's pod (--step-memory-mib, --step-cpus, --step-disk-mib); each Station runs up to maxItems of them at once.
     # Memory is the request and the limit, and /tmp is in that memory (at most 768 MiB of it): a step that fills /tmp can be killed
     # for memory. stepCPUs is the CPU limit; a step asks for 0.25. stepDiskMiB bounds the workspace and the files a step writes. A

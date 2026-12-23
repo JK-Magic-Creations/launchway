@@ -256,6 +256,10 @@
               },
               "description": "a namespace for steps alone; never a namespace of the cluster"
             },
+            "stepPodSecurity": {
+              "enum": ["restricted", "baseline"],
+              "description": "the Pod Security standard of the step namespace; with restricted no step installs packages"
+            },
             "stepNetwork": {
               "type": "object",
               "additionalProperties": false,

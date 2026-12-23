@@ -20,6 +20,16 @@ cases:
     ns: steps
     object: {metadata: {labels: {pod-security.kubernetes.io/enforce: baseline, launchway/steps: "true"}}}
     want: "restricted"
+  - name: baseline when baseline is chosen
+    ns: steps
+    level: baseline
+    object: {metadata: {labels: {pod-security.kubernetes.io/enforce: baseline, launchway/steps: "true"}}}
+    want: ""
+  - name: restricted when baseline is chosen
+    ns: steps
+    level: baseline
+    object: {metadata: {labels: {pod-security.kubernetes.io/enforce: restricted, launchway/steps: "true"}}}
+    want: "enforce: baseline"
   - name: restricted but not marked for steps
     ns: steps
     object: {metadata: {labels: {pod-security.kubernetes.io/enforce: restricted}}}

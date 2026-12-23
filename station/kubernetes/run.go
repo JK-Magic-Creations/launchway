@@ -61,6 +61,7 @@ func (e *Executor) Run(ctx context.Context, stdout, stderr io.Writer, s agent.St
 	}
 	// The limits and the pod are checked and made under the step's context, so a step whose Cancel comes first makes no pod.
 	pod := e.podFor(s, name)
+	st.installer = pod.Spec.HostUsers != nil && !*pod.Spec.HostUsers
 	if lerr := e.checkLimits(sctx, pod); lerr != nil {
 		return e.stoppedBeforeStart(ctx, sctx, st, out, lerr)
 	}
@@ -75,8 +76,12 @@ func (e *Executor) Run(ctx context.Context, stdout, stderr io.Writer, s agent.St
 		}
 	}()
 
+	if werr := e.keptAsAsked(st, made); werr != nil {
+		return out, werr
+	}
+
 	// A step stopped before its script runs has no output and no exit status: it ends as a timeout, or as cancelled.
-	if werr := e.waitRunning(sctx, name, s.RoomLeft); werr != nil {
+	if werr := e.waitRunning(sctx, name, s.RoomLeft, st.installer); werr != nil {
 		return e.stoppedBeforeStart(ctx, sctx, st, out, werr)
 	}
 	beside := beside{e: e, pod: name}
@@ -122,9 +127,10 @@ func (e *Executor) settle(ctx context.Context, name string, s agent.Step, st *st
 	if oom {
 		e.say(stderr, note)
 	}
-	if code != 0 && (!e.installs || s.Strict != "") {
+	if code != 0 && !st.installer {
 		// Without this a package manager's "read-only file system" tells a person nothing.
-		e.say(stderr, strings.TrimSuffix(sandbox.StrictNote(cmp.Or(s.Strict, e.strictWhy, notGiven)), "\n"))
+		_, why := e.users()
+		e.say(stderr, strings.TrimSuffix(sandbox.StrictNote(cmp.Or(s.Strict, why, notGiven)), "\n"))
 	}
 	return out, nil
 }

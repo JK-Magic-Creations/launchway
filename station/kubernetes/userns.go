@@ -3,10 +3,13 @@ package kubernetes
 import (
 	"context"
 	"fmt"
+	"slices"
 
 	corev1 "k8s.io/api/core/v1"
+	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 
+	"github.com/jk-magic-creations/launchway-kernel/station/agent"
 	"github.com/jk-magic-creations/launchway-kernel/station/sandbox"
 )
 
@@ -26,76 +29,195 @@ const (
 	noUsers = "the cluster cannot give a pod users of its own (hostUsers: false needs Kubernetes 1.30 or later with user namespaces, and a kernel and runtime that support them)"
 )
 
-// TryInstalls makes one pod of the helper image with users of its own and reads who its root is on the node. Where that is nobody
-// privileged, steps that are not strict may install packages; else every step runs strict, and the answer says why, which a failed
-// step is told too. It is called once, before any step runs.
-func (e *Executor) TryInstalls(ctx context.Context) string {
-	why := e.probeUsers(ctx)
-	if why == "" {
-		e.installs = true
-		return ""
-	}
-	e.strictWhy = why
-	return why
+// verdict is what one check of the cluster found. again says it found out nothing, so that it is asked again: a quota that is full, an
+// image that is slow to come, a pod that was evicted.
+type verdict struct {
+	why   string
+	again bool
 }
 
-// probeUsers is why the cluster cannot, or "" when it can.
-func (e *Executor) probeUsers(ctx context.Context) (why string) {
+func cannot(why string) verdict { return verdict{why: noUsers + ": " + why} }
+
+func notKnown(why string) verdict {
+	return verdict{why: "whether the cluster can give a pod users of its own is not known yet, and is asked again: " + why, again: true}
+}
+
+// TryInstalls makes one pod shaped as that of a step that may install packages, with the helper image in place of the step's, and
+// waits until it runs: the same users, capabilities and volumes, so that admission and the node answer for a step's pod as they would.
+// Where they do, steps that are not strict may install packages; else every step runs strict, and the answer says why, which a failed
+// step is told too. Where nothing was found out, it asks again every while until it knows or ctx ends. It is called once, before any
+// step runs.
+func (e *Executor) TryInstalls(ctx context.Context) string {
+	v := e.probeUsers(ctx)
+	e.setUsers(v)
+	if v.again {
+		go e.askAgain(ctx)
+	}
+	return v.why
+}
+
+func (e *Executor) askAgain(ctx context.Context) {
+	beat := e.pacer.Beat(probeAgain)
+	defer beat.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-beat.Ticks():
+		}
+		v := e.probeUsers(ctx)
+		if ctx.Err() != nil {
+			return
+		}
+		e.setUsers(v)
+		if v.again {
+			continue
+		}
+		if v.why == "" {
+			e.log.Info("the cluster gives a step's pod users of its own: steps that are not strict may install packages")
+		} else {
+			e.log.Warn("steps run strict and cannot install packages", "why", v.why)
+		}
+		return
+	}
+}
+
+func (e *Executor) setUsers(v verdict) {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	e.installs, e.strictWhy = v.why == "", v.why
+}
+
+// users is whether a step may be given users of its own, and why not.
+func (e *Executor) users() (bool, string) {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	return e.installs, e.strictWhy
+}
+
+// probePod is the pod of a step that may install packages, with the helper image in both containers and the helper's small size.
+func (e *Executor) probePod(name string) *corev1.Pod {
+	pod := e.podFor(agent.Step{Image: e.cfg.HelperImage, Workspace: "/launchway-probe", Strict: "the check of the cluster"}, name)
+	for i := range pod.Spec.Containers {
+		pod.Spec.Containers[i].Resources = helperResources()
+	}
+	e.asInstaller(pod)
+	return pod
+}
+
+func (e *Executor) probeUsers(ctx context.Context) verdict {
 	name, err := newPodName()
 	if err != nil {
-		return noUsers + ": " + err.Error()
+		return notKnown(err.Error())
 	}
-	check := e.usersCheck()
-	pod := &corev1.Pod{
-		ObjectMeta: metav1.ObjectMeta{Name: name, Labels: map[string]string{labelManaged: managedBy, labelStation: e.cfg.Station, labelPod: name}},
-		Spec: corev1.PodSpec{
-			RestartPolicy: corev1.RestartPolicyNever, HostUsers: ptr(false), AutomountServiceAccountToken: ptr(false),
-			NodeSelector: e.cfg.NodeSelector, PriorityClassName: e.cfg.PriorityClassName, Containers: []corev1.Container{check},
-			SecurityContext: &corev1.PodSecurityContext{SeccompProfile: &corev1.SeccompProfile{Type: corev1.SeccompProfileTypeRuntimeDefault}},
-		},
-	}
-	for _, s := range e.cfg.ImagePullSecrets {
-		pod.Spec.ImagePullSecrets = append(pod.Spec.ImagePullSecrets, corev1.LocalObjectReference{Name: s})
-	}
-	made, err := e.create(ctx, pod)
-	if err != nil {
-		return noUsers + ": " + oneLine(err.Error())
+	made, err := e.create(ctx, e.probePod(name))
+	switch {
+	case apierrors.IsForbidden(err) && !isQuotaRefusal(err), apierrors.IsInvalid(err):
+		return cannot("the namespace refuses such a pod: " + oneLine(err.Error()))
+	case err != nil:
+		return notKnown(oneLine(err.Error()))
 	}
 	defer func() {
-		if derr := e.deletePod(ctx, name, made.UID); derr != nil {
+		if derr := e.deletePod(context.WithoutCancel(ctx), name, made.UID); derr != nil {
 			e.log.Warn("the pod that checked the cluster's user namespaces was not removed", "pod", name, "error", derr)
 		}
 	}()
-	if made.Spec.HostUsers == nil || *made.Spec.HostUsers {
-		return noUsers + ": the API server drops the field"
+	if why := e.changed(made); why != "" {
+		return cannot(why)
 	}
 	return e.awaitCheck(ctx, name)
 }
 
-// awaitCheck waits for the pod of probeUsers to end.
-func (e *Executor) awaitCheck(ctx context.Context, name string) string {
+// keptAsAsked refuses the pod of a step that was to have users of its own and was made otherwise.
+func (e *Executor) keptAsAsked(st *stepRun, made *corev1.Pod) error {
+	if !st.installer {
+		return nil
+	}
+	if why := e.changed(made); why != "" {
+		return cannotStart("%s: nothing of the step is run", why)
+	}
+	return nil
+}
+
+// changed is how a pod that was made differs from the one that was asked for, in what keeps the node's root out of it; "" when not.
+func (e *Executor) changed(made *corev1.Pod) string {
+	if made.Spec.HostUsers == nil || *made.Spec.HostUsers {
+		return "the cluster dropped hostUsers: false from the pod"
+	}
+	want := e.usersCheck()
+	for _, c := range made.Spec.InitContainers {
+		if c.Name != want.Name {
+			continue
+		}
+		if c.Image == want.Image && slices.Equal(c.Command, want.Command) && len(c.Args) == 0 {
+			return ""
+		}
+	}
+	return "the cluster removed or changed the container that checks the pod's users"
+}
+
+// awaitCheck waits until the pod of probeUsers runs, or is known not to.
+func (e *Executor) awaitCheck(ctx context.Context, name string) verdict {
 	beat := e.pacer.Beat(startPoll)
 	defer beat.Stop()
 	start := e.clk.Now()
 	for {
 		pod, err := e.client.CoreV1().Pods(e.cfg.Namespace).Get(ctx, name, metav1.GetOptions{})
 		if err != nil {
-			return noUsers + ": " + oneLine(err.Error())
+			return notKnown(oneLine(err.Error()))
 		}
-		switch {
-		case pod.Status.Phase == corev1.PodSucceeded:
-			return ""
-		case pod.Status.Phase == corev1.PodFailed:
-			return noUsers + ": root in the pod is root on the node"
-		case e.clk.Since(start) >= probeWait:
-			return fmt.Sprintf("%s: the pod that checks it did not end within %s: %s", noUsers, probeWait, podProblem(pod))
+		if v, done := judge(pod); done {
+			return v
+		}
+		if e.clk.Since(start) >= probeWait {
+			return notKnown(fmt.Sprintf("the pod that checks it did not run within %s: %s", probeWait, podProblem(pod)))
 		}
 		select {
 		case <-ctx.Done():
-			return noUsers + ": the check was stopped"
+			return notKnown("the check was stopped")
 		case <-beat.Ticks():
 		}
 	}
+}
+
+// judge reads the pod of the check: done is false while it has nothing to say yet.
+func judge(pod *corev1.Pod) (verdict, bool) {
+	for _, st := range slices.Concat(pod.Status.InitContainerStatuses, pod.Status.ContainerStatuses) {
+		if w := st.State.Waiting; w != nil && cannotBeMade(w.Reason) {
+			return cannot(w.Reason + ": " + oneLine(w.Message)), true
+		}
+		if t := st.State.Terminated; t != nil && (t.Reason == "StartError" || t.Reason == "ContainerCannotRun") {
+			return cannot(t.Reason + ": " + oneLine(t.Message)), true
+		}
+	}
+	if pod.Status.Reason == "" && checkExit(pod) == 1 {
+		return cannot("root in the pod is root on the node"), true
+	}
+	ready, err := podStarted(pod, true)
+	switch {
+	case err != nil:
+		return notKnown(err.Error()), true
+	case ready:
+		return verdict{}, true
+	}
+	return verdict{}, false
+}
+
+func cannotBeMade(reason string) bool {
+	return reason == "CreateContainerError" || reason == "CreateContainerConfigError" || reason == "RunContainerError"
+}
+
+// noCheck is what checkExit says of a pod whose check has not ended.
+const noCheck = -1
+
+// checkExit is what the check of the pod's users ended with.
+func checkExit(pod *corev1.Pod) int {
+	for _, st := range pod.Status.InitContainerStatuses {
+		if st.Name == usernsContainer && st.State.Terminated != nil {
+			return int(st.State.Terminated.ExitCode)
+		}
+	}
+	return noCheck
 }
 
 // usersCheck is the container that reads the user map of its pod.
@@ -135,13 +257,14 @@ func (e *Executor) asInstaller(pod *corev1.Pod) {
 	}
 }
 
-// usersRefused is why a pod whose check did not pass did not start: nothing of the step ran.
+// usersRefused is why a pod whose check found the node's root did not start: nothing of the step ran. A pod that was evicted, or a
+// check that was killed, is not said to be that.
 func usersRefused(pod *corev1.Pod) error {
+	if pod.Status.Reason == "" && checkExit(pod) == 1 {
+		return cannotStart("the node %s did not give the step's pod users of its own, so its root would be the node's: nothing of the step was run. Keep steps to nodes that can with a node selector, or start the Station with --strict-steps", pod.Spec.NodeName)
+	}
 	for _, st := range pod.Status.InitContainerStatuses {
-		if t := st.State.Terminated; t != nil && t.ExitCode != 0 {
-			return cannotStart("the node %s did not give the step's pod users of its own, so its root would be the node's: nothing of the step was run. Keep steps to nodes that can with a node selector, or start the Station with --strict-steps", pod.Spec.NodeName)
-		}
-		if w := st.State.Waiting; w != nil && (w.Reason == "ErrImagePull" || w.Reason == "ImagePullBackOff" || w.Reason == "CreateContainerError" || w.Reason == "CreateContainerConfigError") {
+		if w := st.State.Waiting; w != nil && (w.Reason == "ErrImagePull" || w.Reason == "ImagePullBackOff" || cannotBeMade(w.Reason)) {
 			return cannotStart("cannot start a container for %s: %s: %s", st.Image, w.Reason, oneLine(w.Message))
 		}
 	}

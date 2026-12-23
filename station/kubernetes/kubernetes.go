@@ -152,6 +152,8 @@ const (
 	maxStep          = 24 * time.Hour
 	// probeWait is the longest the check of the cluster's user namespaces is waited for.
 	probeWait = 2 * time.Minute
+	// probeAgain is how long until a check that found out nothing is made again.
+	probeAgain = 2 * time.Minute
 	// registryTimeout bounds each request to a registry.
 	registryTimeout = 2 * time.Minute
 	// stepDir is where the step's files are in the pod: the environment, the script and the pid of the running shell.
@@ -209,8 +211,8 @@ type Executor struct {
 	most         agent.Most
 	stopGrace    time.Duration
 	startWait    time.Duration
-	// installs says the cluster gave a pod users of its own (TryInstalls); strictWhy is why steps run strict where it did not. Both
-	// are set before any step runs.
+	// installs says the cluster gave a pod users of its own (TryInstalls); strictWhy is why steps run strict where it did not. mu
+	// guards both.
 	installs  bool
 	strictWhy string
 
@@ -225,6 +227,8 @@ type stepRun struct {
 	cancel    context.CancelFunc
 	cancelled string
 	pod       string
+	// installer says the step's pod has users of its own, and the step is root in them.
+	installer bool
 }
 
 // New returns an executor for the configuration, connected to the cluster the configuration names. It makes no request to the cluster
