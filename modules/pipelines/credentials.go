@@ -47,12 +47,13 @@ func (r *Records) checkSecrets(ctx context.Context, u *work.Unit, was, is Pipeli
 	return proof()
 }
 
-// comesToSecrets says whether a pipeline would come to a secret it did not have: it names a credential, or another, or names one for another address; its secrets may be used
-// on other refs; or it is linked to a repository, or reads another file of it, while there are grants the link or the file would bring in
+// comesToSecrets says whether a pipeline would come to a secret it did not have: it names a credential, or another, or names one for another address or
+// another file, which the credential would then read for everybody who may see the pipeline; its secrets may be used on other refs; or it is linked to a repository, or reads another file of it, while there are grants the link or the file would bring in
 // (any grant to the repository, whichever files it names, and those to the pipeline itself, which give nothing while it is linked to none).
 func comesToSecrets(ctx context.Context, u *work.Unit, was, is Pipeline) (bool, error) {
 	switch {
-	case is.Credential != (keys.SecretRef{}) && (is.Credential != was.Credential || is.RepositoryURL != was.RepositoryURL), !slices.Equal(is.SecretRefs, was.SecretRefs):
+	case is.Credential != (keys.SecretRef{}) && (is.Credential != was.Credential || is.RepositoryURL != was.RepositoryURL || is.DefinitionPath != was.DefinitionPath),
+		!slices.Equal(is.SecretRefs, was.SecretRefs):
 		return true, nil
 	case is.RepositoryID == uuid.Nil, is.RepositoryID == was.RepositoryID && is.DefinitionPath == was.DefinitionPath:
 		return false, nil

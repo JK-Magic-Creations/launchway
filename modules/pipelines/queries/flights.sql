@@ -55,14 +55,19 @@ FOR UPDATE;
 -- Whether a step of a Flight of the same pipeline and branch, or the same pull request, that a push before the one of the Flight given started may
 -- still run: that Flight has not ended, one that is stopping included, or it ended without the word of a Station that may run a step of it for a
 -- while yet.
-SELECT EXISTS (
+SELECT (EXISTS (
     SELECT 1 FROM pipelines.flights f JOIN pipelines.flights mine ON mine.org_id = f.org_id AND mine.pipeline_id = f.pipeline_id AND mine.ref = f.ref
         AND mine.event IS NOT DISTINCT FROM f.event AND EXISTS (SELECT 1 FROM pipelines.flight_pulls p WHERE p.org_id = mine.org_id AND p.flight_id = mine.id AND p.is_proposed)
             = EXISTS (SELECT 1 FROM pipelines.flight_pulls p WHERE p.org_id = f.org_id AND p.flight_id = f.id AND p.is_proposed)
     WHERE mine.org_id = @org_id AND mine.id = @id AND f.trigger_ref_kind = 'branch' AND f.trigger_push_order < mine.trigger_push_order
-        AND (f.status IN ('queued', 'running')
-            OR EXISTS (SELECT 1 FROM pipelines.step_attempts a WHERE a.org_id = f.org_id AND a.flight_id = f.id AND a.may_run_until_at > @now::timestamptz))
-)::boolean AS open;
+        AND f.status IN ('queued', 'running')
+) OR EXISTS (
+    SELECT 1 FROM pipelines.step_attempts a JOIN pipelines.flights f ON f.org_id = a.org_id AND f.id = a.flight_id JOIN pipelines.flights mine ON mine.org_id = f.org_id AND mine.pipeline_id = f.pipeline_id AND mine.ref = f.ref
+        AND mine.event IS NOT DISTINCT FROM f.event AND EXISTS (SELECT 1 FROM pipelines.flight_pulls p WHERE p.org_id = mine.org_id AND p.flight_id = mine.id AND p.is_proposed)
+            = EXISTS (SELECT 1 FROM pipelines.flight_pulls p WHERE p.org_id = f.org_id AND p.flight_id = f.id AND p.is_proposed)
+    WHERE a.org_id = @org_id AND a.may_run_until_at > @now::timestamptz
+        AND mine.org_id = @org_id AND mine.id = @id AND f.trigger_ref_kind = 'branch' AND f.trigger_push_order < mine.trigger_push_order
+))::boolean AS open;
 
 -- name: FlightsWaitingForOlder :many
 -- The queued Flights of a pipeline that were planned to wait for older ones and that nobody canceled, at most most of them.

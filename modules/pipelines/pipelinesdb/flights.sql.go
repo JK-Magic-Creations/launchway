@@ -930,14 +930,19 @@ func (q *Queries) GetStepAttempt(ctx context.Context, arg GetStepAttemptParams) 
 }
 
 const hasOpenOlderPush = `-- name: HasOpenOlderPush :one
-SELECT EXISTS (
+SELECT (EXISTS (
     SELECT 1 FROM pipelines.flights f JOIN pipelines.flights mine ON mine.org_id = f.org_id AND mine.pipeline_id = f.pipeline_id AND mine.ref = f.ref
         AND mine.event IS NOT DISTINCT FROM f.event AND EXISTS (SELECT 1 FROM pipelines.flight_pulls p WHERE p.org_id = mine.org_id AND p.flight_id = mine.id AND p.is_proposed)
             = EXISTS (SELECT 1 FROM pipelines.flight_pulls p WHERE p.org_id = f.org_id AND p.flight_id = f.id AND p.is_proposed)
     WHERE mine.org_id = $1 AND mine.id = $2 AND f.trigger_ref_kind = 'branch' AND f.trigger_push_order < mine.trigger_push_order
-        AND (f.status IN ('queued', 'running')
-            OR EXISTS (SELECT 1 FROM pipelines.step_attempts a WHERE a.org_id = f.org_id AND a.flight_id = f.id AND a.may_run_until_at > $3::timestamptz))
-)::boolean AS open
+        AND f.status IN ('queued', 'running')
+) OR EXISTS (
+    SELECT 1 FROM pipelines.step_attempts a JOIN pipelines.flights f ON f.org_id = a.org_id AND f.id = a.flight_id JOIN pipelines.flights mine ON mine.org_id = f.org_id AND mine.pipeline_id = f.pipeline_id AND mine.ref = f.ref
+        AND mine.event IS NOT DISTINCT FROM f.event AND EXISTS (SELECT 1 FROM pipelines.flight_pulls p WHERE p.org_id = mine.org_id AND p.flight_id = mine.id AND p.is_proposed)
+            = EXISTS (SELECT 1 FROM pipelines.flight_pulls p WHERE p.org_id = f.org_id AND p.flight_id = f.id AND p.is_proposed)
+    WHERE a.org_id = $1 AND a.may_run_until_at > $3::timestamptz
+        AND mine.org_id = $1 AND mine.id = $2 AND f.trigger_ref_kind = 'branch' AND f.trigger_push_order < mine.trigger_push_order
+))::boolean AS open
 `
 
 type HasOpenOlderPushParams struct {

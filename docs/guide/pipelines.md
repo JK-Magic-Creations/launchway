@@ -115,6 +115,8 @@ sequenceDiagram
    launchway pipelines get-pipeline-file build --flight 7
    ```
 
+   The file is shown as it is in the repository. A password typed into it is seen by everyone who may see the pipeline (`pipelines.read`), so name a secret there and never write one. The text stays until the pipeline is removed, also when its repository on this server was deleted. A file without `steps` is no pipeline file and is not kept. When the pipeline names a credential, another definition path takes `pipelines.credentials` and a passkey of the last five minutes, since the credential would read that file.
+
    After you point a pipeline at another repository, this still shows the file of the one before until the next Flight has read the new one: look at the commit and the time.
 
 6. **Stop it, or run it again.** A cancel takes a reason, which everyone who opens the Flight can read. Steps with `when: always` still clean up, for at most 15 minutes; the answer says until when, and a second cancel stops them too. A Flight that ended runs again whole, from the steps that failed, or from the ones you name; `plan-rerun` says first what would run and what would be taken over.
