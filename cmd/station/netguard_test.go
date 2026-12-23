@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
@@ -10,6 +11,17 @@ import (
 
 	"github.com/jk-magic-creations/launchway-kernel/station/container"
 )
+
+// A trial that found no network says that of the network, not of the guard, which stays on.
+func TestAStationThatCannotMakeANetworkSaysSo(t *testing.T) {
+	var said bytes.Buffer
+	program, err := guardProgram(t.Context(), "auto", false, func(context.Context, string) error {
+		return fmt.Errorf("%w: no addresses", container.ErrNetwork)
+	}, slog.New(slog.NewTextHandler(&said, nil)))
+	if err != nil || program == "" || !strings.Contains(said.String(), "a step's network could not be made") || strings.Contains(said.String(), "metadata") {
+		t.Errorf("program %q, error %v, said %q", program, err, said.String())
+	}
+}
 
 // The guard is on unless the operator says off, whatever the machine answers: where a holder cannot run the Station does not start, a
 // runtime that does not answer yet leaves it on, and a Station with a cloud identity refuses off.

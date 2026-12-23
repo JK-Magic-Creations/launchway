@@ -32,6 +32,9 @@ func guardProgram(ctx context.Context, mode string, identity bool, try func(cont
 	switch err := try(ctx, program); {
 	case err == nil:
 		log.Info("steps are kept from the cloud metadata service")
+	case errors.Is(err, container.ErrNetwork):
+		// The trial needs a network as a step does. The Station still starts, as networks an earlier run left are removed only after it.
+		log.Warn("a step's network could not be made: steps fail until it can be", "error", err)
 	case !errors.Is(err, container.ErrCannotGuard):
 		log.Warn("the guard of the metadata service could not be tried yet: steps run only once it can be had", "error", err)
 	case identity:
