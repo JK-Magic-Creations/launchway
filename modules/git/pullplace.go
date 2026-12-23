@@ -117,8 +117,12 @@ func (h *Hosting) placeThreadsFor(ctx context.Context, org uuid.UUID, raw []byte
 	return func(ctx context.Context, u *work.Unit) error { return h.writePlaces(ctx, u, t, found) }, nil
 }
 
-// transient says a read failed for a cause that is not the file's, so that it is worth trying again.
+// transient says a read failed for a cause that is not the file's, so that it is worth trying again. A Git that was killed is a failed command and
+// a role that is not ready: that is asked first.
 func transient(err error) bool {
+	if errors.Is(err, gitview.ErrNotReady) {
+		return true
+	}
 	for _, own := range []error{gitview.ErrNotFound, gitview.ErrNoPath, gitview.ErrTooLarge, gitview.ErrTooSlow, gitview.ErrCommandFailed, gitview.ErrInvalid} {
 		if errors.Is(err, own) {
 			return false

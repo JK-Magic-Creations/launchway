@@ -603,10 +603,12 @@ func (r *readResult) cut(ctx context.Context, err error) bool {
 
 // failed says what a read that could not be made means: an answer too large, a read that took longer than a read may, and a Git command that
 // fails are the revision's own and cost an attempt (each with its reason); the role not being ready or busy, a transport error or any other
-// failure is not, and the read is put off.
+// failure is not, and the read is put off. A Git that was killed is a failed command and a role that is not ready: that is asked first.
 func (r readResult) failed(err error) readResult {
 	r.outcome = outcomeUnread
 	switch {
+	case errors.Is(err, gitview.ErrNotReady):
+		r.outcome = outcomeLater
 	case errors.Is(err, gitview.ErrTooSlow):
 		r.reason = unreadTooSlow
 	case errors.Is(err, gitview.ErrTooLarge):

@@ -139,10 +139,8 @@ func (w *writer) tipOf(ctx context.Context, branch string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	for _, line := range strings.Split(string(raw), "\n") {
-		if id, name, ok := strings.Cut(line, " "); ok && name == full && gitview.CheckCommitID(id) == nil {
-			return id, nil
-		}
+	if id := tipIn(string(raw), full); gitview.CheckCommitID(id) == nil {
+		return id, nil
 	}
 	return "", nil
 }
@@ -627,9 +625,9 @@ func readTip(ref string) []string {
 }
 
 func tipIn(out, ref string) string {
-	for _, line := range strings.Split(out, "\n") {
-		if id, name, ok := strings.Cut(line, " "); ok && name == ref {
-			return id
+	for _, f := range refLines(out, 2) {
+		if f[1] == ref {
+			return f[0]
 		}
 	}
 	return ""
@@ -675,7 +673,7 @@ func (s *Server) Holds(ctx context.Context, c gitview.Caller, branch, commit str
 			return err
 		}
 		out, err := r.run(ctx, "", "for-each-ref", "--format=%(refname)", "--contains="+commit, "--", full)
-		held = slices.Contains(strings.Fields(string(out)), full)
+		held = slices.ContainsFunc(refLines(string(out), 1), func(f []string) bool { return f[0] == full })
 		return err
 	})
 	return held, err

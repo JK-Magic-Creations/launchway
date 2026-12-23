@@ -2,6 +2,7 @@ package role
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -191,8 +192,17 @@ type gitFailure struct {
 func (e *gitFailure) Error() string { return "git " + e.Args + " failed: " + e.Stderr }
 func (e *gitFailure) Unwrap() error { return e.Cause }
 
-// Is says a failed command is a gitview.ErrCommandFailed, which a reader outside the role tests for.
-func (*gitFailure) Is(target error) bool { return target == gitview.ErrCommandFailed }
+// Is says a failed command is a gitview.ErrCommandFailed, which a reader outside the role tests for. One that did not end by itself says nothing of
+// what was read: it is a Git server that did not answer (gitview.ErrUnreachable) and may at the next try.
+func (e *gitFailure) Is(target error) bool {
+	return target == gitview.ErrCommandFailed || (target == gitview.ErrUnreachable || target == gitview.ErrNotReady) && !e.ended()
+}
+
+// ended says whether Git ended by itself, with whatever status: it was started and was not killed.
+func (e *gitFailure) ended() bool {
+	var status interface{ ExitCode() int }
+	return errors.As(e.Cause, &status) && status.ExitCode() > 0
+}
 
 // commit resolves a branch, a tag or a commit id to the id of a commit. A name is looked up only as a branch or a tag by its full
 // ref name, never as an abbreviated object id; a commit id must be a whole one and a commit that a branch or a tag reaches, so a commit
@@ -217,13 +227,12 @@ func (r reader) commit(ctx context.Context, rev string) (string, error) {
 func (r reader) commitAt(ctx context.Context, full string) (string, error) {
 	at := full
 	if full != "HEAD" {
-		// The name is last and only the newline is taken off it: Git allows no space, newline or control character of ASCII in a name, and any other.
 		out, err := r.run(ctx, "", "for-each-ref", "--count=1", "--format=%(objectname) %(objecttype) %(refname)", "--", full)
-		f := strings.SplitN(strings.TrimSuffix(string(out), "\n"), " ", 3)
-		if err != nil || len(f) != 3 || f[2] != full {
+		f := refLines(string(out), 3)
+		if err != nil || len(f) != 1 || f[0][2] != full {
 			return "", unanswered(err)
 		}
-		if at = f[0]; f[1] == "commit" {
+		if at = f[0][0]; f[0][1] == "commit" {
 			return at, nil
 		}
 	}
@@ -235,19 +244,26 @@ func (r reader) commitAt(ctx context.Context, full string) (string, error) {
 	return id, nil
 }
 
-// unanswered is the error of a Git command that says nothing of what was asked: it took too long, or Git could not be started or was killed, which
-// is a Git server that did not answer (gitview.ErrUnreachable) and may at the next try. It is nil when Git ended by itself, with whatever status:
-// it looked, and what was asked for is not there or cannot be read.
+// unanswered is the error of a Git command that says nothing of what was asked: it took too long, or Git could not be started or was killed. It is
+// nil when Git ended by itself: it looked, and what was asked for is not there or cannot be read.
 func unanswered(err error) error {
 	var failed *gitFailure
-	var status interface{ ExitCode() int }
-	switch {
-	case !errors.As(err, &failed):
-		return err
-	case errors.As(failed.Cause, &status) && status.ExitCode() > 0:
+	if errors.As(err, &failed) && failed.ended() {
 		return nil
 	}
-	return fmt.Errorf("%w: %w: %w", gitview.ErrUnreachable, gitview.ErrNotReady, err)
+	return err
+}
+
+// refLines cuts what for-each-ref wrote into its lines, and each into its fields, the name of the ref last. It is cut at the newline and the ASCII
+// space alone: Git allows neither in a name, nor another control character of ASCII, and allows every other space.
+func refLines(out string, fields int) [][]string {
+	var lines [][]string
+	for line := range strings.SplitSeq(out, "\n") {
+		if f := strings.SplitN(line, " ", fields); line != "" && len(f) == fields {
+			lines = append(lines, f)
+		}
+	}
+	return lines
 }
 
 // refCandidates are the full names a branch or tag name may stand for.
@@ -392,7 +408,7 @@ func (s *Server) Refs(ctx context.Context, c gitview.Caller, q gitview.RefQuery)
 func (s *Server) Names(ctx context.Context, c gitview.Caller) ([]gitview.RefAt, error) {
 	var out []gitview.RefAt
 	err := s.read(ctx, c, func(ctx context.Context, r reader) error {
-		raw, err := r.run(ctx, "", "for-each-ref", "--format=%(refname) %(objectname) %(*objectname)", "--", headBranch, tagRefs)
+		raw, err := r.run(ctx, "", "for-each-ref", "--format=%(objectname) %(*objectname) %(refname)", "--", headBranch, tagRefs)
 		if err != nil {
 			return err
 		}
@@ -404,13 +420,11 @@ func (s *Server) Names(ctx context.Context, c gitview.Caller) ([]gitview.RefAt, 
 
 const tagRefs = "refs/tags/"
 
-// namesIn reads the lines of for-each-ref: the full ref, its object and, for a tag with a message, what that points to.
+// namesIn reads the lines of for-each-ref: the object of a ref, what that points to when it is a tag with a message and else nothing, and the full ref.
 func namesIn(lines string) []gitview.RefAt {
 	var out []gitview.RefAt
-	for line := range strings.Lines(lines) {
-		if f := strings.Fields(line); len(f) >= 2 {
-			out = append(out, gitview.RefAt{Ref: f[0], Commit: f[len(f)-1]})
-		}
+	for _, f := range refLines(lines, 3) {
+		out = append(out, gitview.RefAt{Ref: f[2], Commit: cmp.Or(f[1], f[0])})
 	}
 	return out
 }
@@ -422,7 +436,8 @@ func (r reader) refs(ctx context.Context, q gitview.RefQuery, prefix string) (gi
 	}
 	var names []string
 	lq := strings.ToLower(q.Contains)
-	for _, name := range strings.Fields(string(raw)) {
+	for _, f := range refLines(string(raw), 1) {
+		name := f[0]
 		short, ok := strings.CutPrefix(name, prefix)
 		if !ok || short <= q.After || (lq != "" && !strings.Contains(strings.ToLower(short), lq)) {
 			continue

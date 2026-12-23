@@ -65,6 +65,52 @@ func TestABranchWithASpaceThatIsNotASCIIIsRead(t *testing.T) {
 	}
 }
 
+// spaced are names that begin like main and go on with a space Git allows.
+var spaced = []string{"main\u00a0x", "main\u3000x", "main\u2028x", "main\u0085"}
+
+// Such a branch is another than the one its name begins like: the lists and the counts give each by its own name and commit.
+func TestABranchWithASpaceThatIsNotASCIIIsListedAndCountedByItsOwnName(t *testing.T) {
+	hs := newHistory(t)
+	_, second, third := hs.standard()
+	for _, name := range spaced {
+		hs.bare("update-ref", headBranch+name, second)
+		hs.bare("tag", "-a", "-m", "one", name, second)
+		for _, kind := range []string{"branch", "tag"} {
+			page, err := hs.h.srv.Refs(t.Context(), hs.caller, gitview.RefQuery{Kind: kind, Limit: 50, Contains: "main"})
+			at := map[string]string{}
+			for _, ref := range page.Items {
+				at[ref.Name] = ref.Tip.ID
+			}
+			if err != nil || at[name] != second || kind == "branch" && at["main"] != third {
+				t.Errorf("%q in the list of each %s: %v, %v", name, kind, at, err)
+			}
+		}
+		names, err := hs.h.srv.Names(t.Context(), hs.caller)
+		if err != nil {
+			t.Fatal(err)
+		}
+		got := gitview.Cover(names, func(ref string) bool { return ref == headBranch+name || ref == tagRefs+name }, 5)
+		want := []gitview.RefAt{{Ref: headBranch + name, Commit: second}, {Ref: tagRefs + name, Commit: second}}
+		if got.Branches != 1 || got.Tags != 1 || !slices.Equal(got.First, want) {
+			t.Errorf("what the name %q covers: %+v, want %+v", name, got, want)
+		}
+	}
+}
+
+// It holds the commits of its history as any branch does.
+func TestABranchWithASpaceThatIsNotASCIIHoldsItsHistory(t *testing.T) {
+	hs := newHistory(t)
+	first, second, third := hs.standard()
+	for _, name := range spaced {
+		hs.bare("update-ref", headBranch+name, second)
+		for commit, want := range map[string]bool{first: true, second: true, third: false} {
+			if held, err := hs.h.srv.Holds(t.Context(), hs.caller, name, commit); held != want || err != nil {
+				t.Errorf("%q holds %.10s: %v %v, want %v", name, commit, held, err, want)
+			}
+		}
+	}
+}
+
 // Two histories with nothing in common have no merge base, and Git says so. A Git that was killed did not: a pull request that took it for that
 // would be kept as settled with none.
 func TestAMergeBaseThatWasNotToldIsAnError(t *testing.T) {

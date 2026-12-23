@@ -3,6 +3,7 @@ package git_test
 import (
 	"context"
 	"errors"
+	"os/exec"
 	"slices"
 	"strconv"
 	"strings"
@@ -19,6 +20,7 @@ import (
 	"github.com/jk-magic-creations/launchway-kernel/modules/git"
 	"github.com/jk-magic-creations/launchway-kernel/modules/git/gitdb"
 	"github.com/jk-magic-creations/launchway-kernel/modules/git/gitview"
+	"github.com/jk-magic-creations/launchway-kernel/modules/git/role"
 )
 
 // cmpBrowser answers only the comparison, which is all a pull request reads of the history when a push moves a branch.
@@ -525,6 +527,67 @@ func TestACauseThatIsNotTheRevisionsOwnNeverCostsAnAttemptAndTheWaitGrowsToACap(
 			}
 			if !jittered(waits[0], 30*time.Second) || !jittered(waits[1], time.Minute) || !jittered(waits[len(waits)-1], 5*time.Minute) {
 				t.Errorf("the waits: %v, want them to double from 30 seconds to 5 minutes and stay there", waits)
+			}
+		})
+	}
+}
+
+// killedGit is a Git of which the system kills each process of the commands named, as one that is short of memory does.
+type killedGit struct {
+	gitProcess
+	command atomic.Pointer[string]
+}
+
+func (k *killedGit) Run(ctx context.Context, p role.Process) error {
+	if name := k.command.Load(); name == nil || !slices.Contains(p.Args, *name) {
+		return k.gitProcess.Run(ctx, p)
+	}
+	// It waits for a line that never comes, so it is killed before it ends by itself.
+	cmd := exec.CommandContext(ctx, "/bin/true")
+	cmd.Path, cmd.Args, cmd.Env, cmd.Dir = p.Path, []string{p.Path, "hash-object", "--stdin"}, append([]string{}, p.Env...), p.Dir
+	if _, err := cmd.StdinPipe(); err != nil { // Wait closes it
+		return err
+	}
+	if err := cmd.Start(); err != nil {
+		return err
+	}
+	if err := cmd.Process.Kill(); err != nil {
+		return err
+	}
+	return cmd.Wait()
+}
+
+// A Git that is killed says nothing of the revision, whichever command of the read it was: however often it happens the revision keeps all its
+// attempts, and it is settled with the facts once Git answers.
+func TestAGitThatIsKilledCostsNoAttemptAndTheRevisionIsSettledWhenGitAnswers(t *testing.T) {
+	for _, command := range []string{"rev-parse", "for-each-ref", "merge-base", "log", "diff-tree"} {
+		t.Run(command, func(t *testing.T) {
+			w, runner := newMirrorWorld(t), &killedGit{}
+			srv, r := realGit(t, w.scope.Organization().ID(), w.repo.ID, runner)
+			w.h.SetBrowserForTest(srv)
+			trunk := r.commit(t, "trunk")
+			before := r.commit(t, "before", trunk)
+			after := r.commit(t, "after", before)
+			r.run(t, "update-ref", "refs/heads/main", trunk)
+			r.run(t, "update-ref", "refs/heads/topic", after)
+			id := w.pull(t, 1, "topic", "main", "open")
+			w.moved(t, "refs/heads/main", hex("2"), trunk)
+			w.moved(t, "refs/heads/topic", hex("1"), before)
+			w.moved(t, "refs/heads/topic", before, after)
+			runner.command.Store(&command)
+			for try := range 14 {
+				w.settleLater(t)
+				if rev := w.revisions(t, id)[3]; !rev.IsPending || rev.IsUnread || rev.SettleAttempts != 0 {
+					t.Fatalf("after %d reads that were killed: %+v", try+1, rev)
+				}
+			}
+			runner.command.Store(nil)
+			w.settleLater(t)
+			if rev := w.revisions(t, id)[3]; rev.IsPending || rev.IsUnread || rev.IsUnknown || rev.IsForced || rev.SettleAttempts != 0 || rev.Head != after {
+				t.Errorf("once Git answers: %+v", rev)
+			}
+			if got := w.row(t, 1).MergeBase; got != trunk {
+				t.Errorf("the merge base is %q, want %s", got, trunk)
 			}
 		})
 	}
