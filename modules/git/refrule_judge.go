@@ -33,14 +33,7 @@ type serverMove struct {
 
 // judgeMoves is judgePush for a push, or for the move of a merge. An archived repository takes neither.
 func (h *Hosting) judgeMoves(ctx context.Context, u *work.Unit, repo uuid.UUID, changes []api.RefChange, merge serverMove) (api.RefPlan, error) {
-	err := refuseArchived(ctx, u, repo)
-	if err == nil {
-		err = agentNames(u, repo, changes)
-	}
-	var rules []refrule.Rule
-	if err == nil {
-		rules, err = h.judgedRules(ctx, u, repo)
-	}
+	rules, err := h.rulesFor(ctx, u, repo, changes)
 	if err != nil {
 		return api.RefPlan{}, err
 	}
@@ -79,6 +72,18 @@ func (h *Hosting) judgeMoves(ctx context.Context, u *work.Unit, repo uuid.UUID, 
 			Record: refusalEntry(repo, first, len(lines))}
 	}
 	return plan, nil
+}
+
+// rulesFor are the rules to judge a push with, or the refusal of one that is not judged by them: the repository is archived, or an agent asks
+// for a name that is none of an agent's.
+func (h *Hosting) rulesFor(ctx context.Context, u *work.Unit, repo uuid.UUID, changes []api.RefChange) ([]refrule.Rule, error) {
+	if err := refuseArchived(ctx, u, repo); err != nil {
+		return nil, err
+	}
+	if err := agentNames(u, repo, changes); err != nil {
+		return nil, err
+	}
+	return h.judgedRules(ctx, u, repo)
 }
 
 // archivedPush is what a push to an archived repository is told.

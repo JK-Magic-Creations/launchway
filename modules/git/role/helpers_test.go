@@ -214,7 +214,8 @@ func storageRoot(t *testing.T) string {
 
 func newHarness(t *testing.T, tune ...func(*Config)) *harness {
 	t.Helper()
-	return newHarnessOn(t, nil, tune...)
+	h := newHarnessOn(t, nil, tune...)
+	return h
 }
 
 // newHarnessOn is newHarness with a storage that is opened with the options.
