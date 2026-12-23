@@ -13,6 +13,7 @@ const (
 )
 
 func TestFormatGateRefusesUnformattedCode(t *testing.T) {
+	t.Parallel()
 	needTools(t, "goimports")
 	good := testlib.WriteTree(t, map[string]string{"go.mod": goMod, "a.go": goodSrc})
 	accepts(t, runScript(t, good, nil, hygiene, "fmt", good))
@@ -21,12 +22,14 @@ func TestFormatGateRefusesUnformattedCode(t *testing.T) {
 }
 
 func TestFormatGateRefusesMissingImports(t *testing.T) {
+	t.Parallel()
 	needTools(t, "goimports")
 	bad := testlib.WriteTree(t, map[string]string{"go.mod": goMod, "a.go": "package fx\n\nfunc F() { fmt.Println(1) }\n"})
 	refuses(t, runScript(t, bad, nil, hygiene, "fmt", bad), "a.go")
 }
 
 func TestFormatGateRefusesAnEmptyTree(t *testing.T) {
+	t.Parallel()
 	needTools(t, "goimports")
 	empty := testlib.WriteTree(t, map[string]string{"go.mod": goMod})
 	refuses(t, runScript(t, empty, nil, hygiene, "fmt", empty), "no Go files")
@@ -40,6 +43,7 @@ const (
 )
 
 func TestVetGateRefusesVetFindings(t *testing.T) {
+	t.Parallel()
 	good := testlib.WriteTree(t, map[string]string{"go.mod": goMod, "a.go": goodSrc, graphDir + "g.go": graphSrc})
 	accepts(t, runScript(t, good, nil, hygiene, "vet", good))
 	bad := testlib.WriteTree(t, map[string]string{"go.mod": goMod, graphDir + "g.go": graphSrc,
@@ -48,12 +52,14 @@ func TestVetGateRefusesVetFindings(t *testing.T) {
 }
 
 func TestVetGateRefusesVetFindingsOfTheGraphBuiltWithTheScaleTag(t *testing.T) {
+	t.Parallel()
 	bad := testlib.WriteTree(t, map[string]string{"go.mod": goMod, "a.go": goodSrc, graphDir + "g.go": graphSrc,
 		graphDir + "scale.go": "//go:build scale\n\npackage graph\n\nimport \"fmt\"\n\n// S is a fixture.\nfunc S() string { return fmt.Sprintf(\"%d\", \"x\") }\n"})
 	refuses(t, runScript(t, bad, nil, hygiene, "vet", bad), "Sprintf")
 }
 
 func TestTidyGateRefusesAnUntidyModule(t *testing.T) {
+	t.Parallel()
 	good := testlib.WriteTree(t, map[string]string{"go.mod": goMod, "a.go": goodSrc})
 	accepts(t, runScript(t, good, nil, hygiene, "tidy", good))
 	untidy := goMod + "\nrequire example.test/dep v0.0.0\n\nreplace example.test/dep => ./dep\n"
@@ -63,5 +69,6 @@ func TestTidyGateRefusesAnUntidyModule(t *testing.T) {
 }
 
 func TestHygieneRefusesAnUnknownMode(t *testing.T) {
+	t.Parallel()
 	refuses(t, runScript(t, t.TempDir(), nil, hygiene, "nothing", t.TempDir()), "unknown mode")
 }

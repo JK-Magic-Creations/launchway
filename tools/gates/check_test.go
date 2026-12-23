@@ -10,6 +10,7 @@ import (
 const fakeMakefile = "good:\n\t@true\nbad:\n\t@false\n.PHONY: good bad\n"
 
 func TestCheckRunsEveryGateAndFailsIfOneFails(t *testing.T) {
+	t.Parallel()
 	dir := testlib.WriteTree(t, map[string]string{"Makefile": fakeMakefile})
 	good := runScript(t, dir, nil, "scripts/check.sh", "good", "good")
 	accepts(t, good)
@@ -26,6 +27,7 @@ func TestCheckRunsEveryGateAndFailsIfOneFails(t *testing.T) {
 
 // A gate that says it was skipped shows as skipped in the table, and a gate that fails never does.
 func TestCheckShowsASkippedGate(t *testing.T) {
+	t.Parallel()
 	dir := testlib.WriteTree(t, map[string]string{"Makefile": "skip:\n\t@echo skipped > $$GATE_RESULT_FILE\nfail:\n\t@echo skipped > $$GATE_RESULT_FILE; false\nplain:\n\t@true\n.PHONY: skip fail plain\n"})
 	r := runScript(t, dir, nil, "scripts/check.sh", "skip", "plain")
 	accepts(t, r)

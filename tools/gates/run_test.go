@@ -9,6 +9,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -23,12 +24,18 @@ type result struct {
 	code   int
 }
 
+// programs holds one place for each program a test may have running.
+var programs = make(chan struct{}, min(max(runtime.NumCPU()/4, 4), 8))
+
 // command runs a program in a directory and returns what it printed and whether it succeeded. The program and
 // its arguments travel in the environment of a fixed shell command, so the program that starts is always the
 // same one; arguments must not contain spaces.
 func command(t *testing.T, dir string, extraEnv []string, name string, args ...string) result {
 	t.Helper()
 	root := testlib.Root(t)
+	// The tests run side by side; the programs they start are bounded, for the memory of the machine.
+	programs <- struct{}{}
+	defer func() { <-programs }()
 	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Minute)
 	defer cancel()
 	cmd := exec.CommandContext(ctx, "sh", "-c", `exec "$GATE_COMMAND" $GATE_ARGUMENTS`)
@@ -49,7 +56,8 @@ func command(t *testing.T, dir string, extraEnv []string, name string, args ...s
 func runScript(t *testing.T, dir string, extraEnv []string, script string, args ...string) result {
 	t.Helper()
 	path := filepath.Join(testlib.Root(t), filepath.FromSlash(script))
-	return command(t, dir, extraEnv, "sh", append([]string{path}, args...)...)
+	// A temporary directory of its own: golangci-lint takes a lock there and refuses to run beside another that shares it.
+	return command(t, dir, append([]string{"TMPDIR=" + t.TempDir()}, extraEnv...), "sh", append([]string{path}, args...)...)
 }
 
 // runIn runs a command in a directory (to prepare a fixture) and fails the test if it fails.

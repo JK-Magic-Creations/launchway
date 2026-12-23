@@ -382,10 +382,12 @@ isolate() {
 	return "$status"
 }
 
-# holders: the processes that carry a token of this judge.
+# holders: the processes that carry a token of this judge. One grep reads every environment, a variable at a time (-z): a
+# loop that started programs for each process of the machine took seconds, at every gate.
 holders() {
-	for hd_env in /proc/[0-9]*/environ; do
-		if tr '\0' '\n' 2>/dev/null <"$hd_env" | grep -q "^JUDGE_RUN_TOKEN=$judgetoken\\."; then echo "${hd_env#/proc/}"; fi
+	{ grep -lsz "^JUDGE_RUN_TOKEN=$judgetoken\\." /proc/[0-9]*/environ || :; } | while IFS= read -r hd_env; do
+		hd_env="${hd_env#/proc/}"
+		echo "${hd_env%/environ}"
 	done
 }
 
@@ -396,11 +398,8 @@ reap() {
 	rp_try=0
 	while [ "$rp_try" -lt 5 ]; do
 		rp_found=""
-		for rp_env in /proc/[0-9]*/environ; do
-			if tr '\0' '\n' 2>/dev/null <"$rp_env" | grep -q "^JUDGE_RUN_TOKEN=$judgetoken\\."; then
-				rp_pid="${rp_env#/proc/}"
-				rp_found="$rp_found ${rp_pid%/environ}"
-			fi
+		for rp_pid in $(holders); do
+			rp_found="$rp_found $rp_pid"
 		done
 		[ -n "$rp_found" ] || return 0
 		# A write that fails (a full disk) must never read as "no survivors": the run it belongs to fails instead.
