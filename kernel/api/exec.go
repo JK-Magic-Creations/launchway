@@ -84,10 +84,30 @@ func (p *pipe) execute(ctx context.Context) *response {
 	if err != nil {
 		// A claim that waited for a concurrent request with the same key and ran out of lock time is a busy server like any other
 		// lock timeout (unavailable, retry); it is never reported as an answer about the key, which cannot be known.
+		err = p.refusedPush(ctx, err)
 		p.refusedTool(err)
 		return p.s.problem(p.rq, asProblem(err, true))
 	}
 	return out
+}
+
+// refusedPush answers a push that an operation made and the rules of the refs refused: with the words of the refusal, and with its entry in the
+// ledger, written outside the unit that was undone. The entries of a caller are bounded as the denials are: the first of a minute one by one,
+// and the rest counted. An entry that cannot be written fails the request, as it does in the unit.
+func (p *pipe) refusedPush(ctx context.Context, err error) error {
+	var refused *RefusedPush
+	if !errors.As(err, &refused) {
+		return err
+	}
+	if refused.Record != nil {
+		if rerr := p.s.denials.refused(ctx, p.scope, *p.caller(), *refused.Record); rerr != nil {
+			return rerr
+		}
+	}
+	if refused.Answer != nil {
+		return refused.Answer
+	}
+	return NewError("unprocessable", refused.Message)
 }
 
 // refusedTool records the refusal of a call through the tools endpoint that the operation itself made, as the door records its own: what an
@@ -192,6 +212,18 @@ func laterUnits(life context.Context) func(run func(ctx context.Context) error) 
 	}
 }
 
+// lastLook runs what LastLook left, in a read-only unit of its own.
+func (p *pipe) lastLook(ctx context.Context, call *Call) error {
+	look := call.look
+	call.look = nil
+	if look == nil {
+		return nil
+	}
+	return door.Org(ctx, p.scope, true, p.s.cfg.Recorder, p.unit(), p.caller(), func(ctx context.Context, _ tenancy.Tx, u *work.Unit) (bool, error) {
+		return false, look(ctx, u)
+	})
+}
+
 // secondUnit runs the two steps of LaterUnit: away with no transaction open, and record in a unit of its own that has the life of the
 // server and not of the request, so the caller's leaving does not end it.
 func (p *pipe) secondUnit(ctx context.Context, call *Call) (*response, error) {
@@ -202,6 +234,9 @@ func (p *pipe) secondUnit(ctx context.Context, call *Call) (*response, error) {
 	if e := p.credentialStands(ctx); e != nil {
 		return nil, e
 	}
+	if err := p.lastLook(ctx, call); err != nil {
+		return nil, err
+	}
 	if err := away(ctx); err != nil {
 		return nil, err
 	}
@@ -209,7 +244,7 @@ func (p *pipe) secondUnit(ctx context.Context, call *Call) (*response, error) {
 	err := p.s.laterUnit(func(ctx context.Context) error {
 		return door.Org(ctx, p.scope, false, p.s.cfg.Recorder, p.unit(), p.caller(), func(ctx context.Context, _ tenancy.Tx, u *work.Unit) (bool, error) {
 			// A run of record starts with nothing of what was left before it. Nothing runs record twice today: this door asks for no rerun.
-			call.later, call.away, call.record, call.refusal = nil, nil, nil, nil
+			call.later, call.away, call.record, call.look, call.refusal = nil, nil, nil, nil, nil
 			value, err := record(ctx, &OrgCall{Call: call, Unit: u, scope: p.scope})
 			if err == nil && (call.away != nil || call.later != nil) {
 				err = internal().WithCause(fmt.Errorf("the second unit of %s left work for later", p.rt.op.ID))

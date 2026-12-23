@@ -41,12 +41,15 @@ const (
 type reconcileTask struct {
 	// After is the id of the last record of the page before, empty for the first page.
 	After string `json:"after,omitempty"`
+	// Waiting asks only about the repositories that are waited for (git.repository_storage), which are few: the wait of each that is on
+	// disk ends. A creation queues it, for a repository made by a server that does not end the wait itself.
+	Waiting bool `json:"waiting,omitempty"`
 }
 
 // reconcileDisk starts the reconciler for the Organization of the call, and answers that it is queued. A disk the server does not
 // keep refuses it.
 func (h *Hosting) reconcileDisk(ctx context.Context, call *api.OrgCall, _ ReconcileBody) (ReconcileQueued, error) {
-	if h.disk == nil {
+	if h.disk == nil && !h.heldByPeer {
 		return ReconcileQueued{}, problem(refuse(ErrInvalid, "this server keeps no repositories on disk"))
 	}
 	if _, err := h.jobs.EnqueueFor(ctx, call.Unit, KindReconcile, reconcileTask{}); err != nil {
@@ -81,7 +84,46 @@ func (h *Hosting) reconcile(_ context.Context, _ work.Ref, payload []byte) (jobs
 	if h.disk == nil {
 		return nil, ErrDiskNotReady
 	}
+	if t.Waiting {
+		return func(ctx context.Context, u *work.Unit) error { return h.endWaits(ctx, u, after) }, nil
+	}
 	return func(ctx context.Context, u *work.Unit) error { return h.reconcilePage(ctx, u, after) }, nil
+}
+
+// queueHead queues the change of HEAD of a repository whose HEAD is not the default branch the record names. One that cannot be read is left
+// to the next pass: the repository is there and serves.
+func (h *Hosting) queueHead(ctx context.Context, u *work.Unit, repository uuid.UUID, branch string) error {
+	if head, err := h.disk.Head(u.Organization(), repository); err == nil && head != branch {
+		return h.enqueueDisk(ctx, u, diskTask{Repository: repository.String(), Wanted: wantHead})
+	}
+	return nil
+}
+
+// endWaits ends the wait of each repository of a page of those waited for that is on disk. It makes nothing: the job that makes one, or
+// its giving up, does that.
+func (h *Hosting) endWaits(ctx context.Context, u *work.Unit, after uuid.UUID) error {
+	q := gitdb.New(u.Tx())
+	org := u.Organization()
+	ids, err := q.StorageWaiting(ctx, gitdb.StorageWaitingParams{OrgID: org, After: after, PageSize: h.cfg.ReconcilePage})
+	if err != nil {
+		return err
+	}
+	var made []uuid.UUID
+	for _, id := range ids {
+		ok, eerr := h.disk.Exists(org, id)
+		if errors.Is(eerr, ErrDiskNotReady) {
+			return eerr
+		}
+		if eerr == nil && ok {
+			made = append(made, id)
+		}
+	}
+	if len(ids) == int(h.cfg.ReconcilePage) {
+		if _, err = h.jobs.EnqueueFor(ctx, u, KindReconcile, reconcileTask{Waiting: true, After: ids[len(ids)-1].String()}); err != nil {
+			return err
+		}
+	}
+	return q.StorageMadeOf(ctx, gitdb.StorageMadeOfParams{OrgID: org, Ids: made})
 }
 
 func (h *Hosting) reconcilePage(ctx context.Context, u *work.Unit, after uuid.UUID) error {
@@ -92,6 +134,7 @@ func (h *Hosting) reconcilePage(ctx context.Context, u *work.Unit, after uuid.UU
 		return err
 	}
 	missing, unreadable := 0, 0
+	var made []uuid.UUID
 	for _, r := range rows {
 		ok, eerr := h.disk.Exists(org, r.ID)
 		switch {
@@ -104,7 +147,15 @@ func (h *Hosting) reconcilePage(ctx context.Context, u *work.Unit, after uuid.UU
 				return err
 			}
 			missing++
+		default:
+			if err = h.queueHead(ctx, u, r.ID, r.DefaultBranch); err != nil {
+				return err
+			}
+			made = append(made, r.ID)
 		}
+	}
+	if err = q.StorageMadeOf(ctx, gitdb.StorageMadeOfParams{OrgID: org, Ids: made}); err != nil {
+		return err
 	}
 	if len(rows) == int(h.cfg.ReconcilePage) {
 		next := reconcileTask{After: rows[len(rows)-1].ID.String()}
@@ -112,11 +163,9 @@ func (h *Hosting) reconcilePage(ctx context.Context, u *work.Unit, after uuid.UU
 			return err
 		}
 	}
-	orphans, ids := 0, ""
-	if after == uuid.Nil {
-		if orphans, ids, err = h.orphans(ctx, u); err != nil {
-			return err
-		}
+	orphans, ids, err := h.orphans(ctx, u, after)
+	if err != nil {
+		return err
 	}
 	if missing == 0 && unreadable == 0 && orphans == 0 {
 		return nil
@@ -126,8 +175,12 @@ func (h *Hosting) reconcilePage(ctx context.Context, u *work.Unit, after uuid.UU
 	}})
 }
 
-// orphans counts the directories of the Organization (the first orphanScan of them) whose record is gone, and names the first few.
-func (h *Hosting) orphans(ctx context.Context, u *work.Unit) (int, string, error) {
+// orphans counts the directories of the Organization (the first orphanScan of them) whose record is gone, and names the first few. They are looked
+// for with the first page of the records alone.
+func (h *Hosting) orphans(ctx context.Context, u *work.Unit, after uuid.UUID) (int, string, error) {
+	if after != uuid.Nil {
+		return 0, "", nil
+	}
 	listed, err := h.disk.List(u.Organization(), orphanScan)
 	if err != nil {
 		if errors.Is(err, ErrDiskNotReady) {

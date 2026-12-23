@@ -1,6 +1,7 @@
 import { lazy, Suspense, useCallback, useMemo, useState } from "react";
 import { useMemberId, useOrganizationSlug } from "../access/memberSession.ts";
 import { ApiError } from "../api/http.ts";
+import { part } from "../app/lazyPart.tsx";
 import { useParam, useQuery } from "../app/router.ts";
 import { useAction } from "../app/useAction.ts";
 import { useKeyset } from "../app/useKeyset.ts";
@@ -144,7 +145,7 @@ function defaultStep(rows: readonly (readonly FlightStep[])[]): string | null {
 }
 
 /** The codes of a problem that is the repository's, not the file's: a Station could not read it at all. */
-const unread: readonly string[] = ["credential_refused", "unreachable", "git_failed"];
+const unread: readonly string[] = ["credential_refused", "unreachable", "git_failed", "no_repository"];
 
 /** The file the run was planned from, as it was at the run's commit. */
 function FileAtCommit({ file, commit }: { readonly file: PipelineFile; readonly commit: string }) {
@@ -237,7 +238,7 @@ function About({
   );
 }
 
-const Notices = lazy(() => import("./RunNotices.tsx").then((m) => ({ default: m.RunNotices })));
+const Notices = lazy(() => part(import("./RunNotices.tsx")).then((m) => ({ default: m.RunNotices })));
 
 /** Whether a Station of a step has stopped answering, or may still run one that was ended without it. */
 const unheard = (steps: readonly FlightStep[]) =>
@@ -416,6 +417,29 @@ function refOf(rows: readonly (readonly Row[])[], name: string): StepRef | null 
   return null;
 }
 
+/** Where a step runs or ran: the pool of Stations, the labels it asks for and the Station, and what a queued one waits for. */
+function Where({ step }: { readonly step: FlightStep }) {
+  if (step.pool === undefined) {
+    return null;
+  }
+  return (
+    <>
+      <p className="muted">
+        Pool <Name>{step.pool}</Name>
+        {step.labels === undefined || step.labels.length === 0 ? "" : `, labels ${step.labels.join(", ")}`}
+        {step.station_id === undefined ? (
+          ""
+        ) : (
+          <>
+            , Station <Name>{step.station_id}</Name>
+          </>
+        )}
+      </p>
+      {step.wait === undefined ? null : <p role="status">{step.wait}</p>}
+    </>
+  );
+}
+
 /** The log of a step: of its latest try, unless the person chooses an earlier one. */
 function LogCard({
   source,
@@ -459,6 +483,7 @@ function LogCard({
         </p>
       )}
       {step.explanation === undefined ? null : <p>{step.explanation}</p>}
+      <Where step={step} />
       <ServerLog
         key={`${flight}/${step.step}/${step.attempt}/${stepBegun(step.status)}`}
         source={source}
@@ -544,7 +569,7 @@ function Body({
         )}
       </Verdict>
       {hasHidden(...latest.map((s) => s.step)) ? <HiddenNote what="name" /> : null}
-      {unheard(latest) ? (
+      {unheard(latest) || flight.clean_up !== undefined ? (
         <Suspense>
           <Notices source={source} flight={flight} steps={latest} mayStop={mayStop} onForced={run.refresh} />
         </Suspense>
@@ -687,8 +712,8 @@ function leadOf(flight: Flight): string {
 type Asked = { readonly what: "cancel" } | { readonly what: "repeat"; readonly from: string | null } | null;
 
 // What can be done to a run is loaded when it is asked for.
-const Cancel = lazy(() => import("./RunControls.tsx").then((m) => ({ default: m.CancelDialog })));
-const Repeating = lazy(() => import("./RunControls.tsx").then((m) => ({ default: m.RepeatDialog })));
+const Cancel = lazy(() => part(import("./RunControls.tsx")).then((m) => ({ default: m.CancelDialog })));
+const Repeating = lazy(() => part(import("./RunControls.tsx")).then((m) => ({ default: m.RepeatDialog })));
 
 function Controls({
   asked,

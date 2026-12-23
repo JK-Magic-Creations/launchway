@@ -37,6 +37,9 @@ func TestAFetchThatFailsSaysWhetherTheServerRefusedOrCouldNotBeReached(t *testin
 	var status atomic.Int64                   // read by the server's goroutines
 	srv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		code := int(status.Load())
+		if code == 1 {
+			panic(http.ErrAbortHandler) // it ends in the middle of the answer
+		}
 		if code == http.StatusUnauthorized {
 			w.Header().Set("WWW-Authenticate", `Basic realm="git"`)
 		}
@@ -65,6 +68,7 @@ func TestAFetchThatFailsSaysWhetherTheServerRefusedOrCouldNotBeReached(t *testin
 		"403 to a token":       {srv.URL + "/acme/p.git", 403, token, true, false},
 		"a server that is off": {closed, 0, token, false, true},
 		"a gateway that fails": {srv.URL + "/acme/p.git", 503, token, false, true},
+		"a server that stops":  {srv.URL + "/acme/p.git", 1, token, false, true},
 		"no repository there":  {srv.URL + "/acme/p.git", 404, token, false, false},
 	} {
 		status.Store(int64(tc.status))

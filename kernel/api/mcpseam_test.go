@@ -173,6 +173,26 @@ func TestWhatAnOperationRefusesAToolIsRecorded(t *testing.T) {
 	}
 }
 
+// A push that an operation made and the rules of the refs refused is answered in the words of the refusal and keeps its own entry; those of one
+// caller are bounded as the denials are, however the caller came in.
+func TestTheRefusedPushesOfAMinuteAreRecordedAndTheRestCounted(t *testing.T) {
+	const do = "/v1/organizations/acme/agentry/change"
+	record := entry.Entry{Kind: api.KindRead, Target: entry.TargetOfCall(uuid.New()), Outcome: entry.Denied, Facts: map[string]any{"limit": int64(7)}}
+	w, _ := seamWorldOf(t, agentModule{refuse: &api.RefusedPush{Message: "The push was refused.", Record: &record}}, func(*api.Inner) []api.InnerRequest { return nil }, nil)
+	const extra = 3
+	for range api.DeniedIndividually + extra {
+		if r := w.do(http.MethodDelete, do, "alice", ""); r.status != http.StatusUnprocessableEntity || !strings.Contains(string(r.body), "The push was refused.") {
+			t.Fatalf("the answer: %d %s", r.status, r.body)
+		}
+	}
+	if got := w.awaitDenials(api.DeniedIndividually + extra); got[api.DenialRecorded] != api.DeniedIndividually || got[api.DenialCounted] != extra {
+		t.Errorf("what became of them: %v", got)
+	}
+	if rows := w.entriesOfKind(api.KindRead); len(rows) != api.DeniedIndividually {
+		t.Errorf("%d entries", len(rows))
+	}
+}
+
 // What a call through the tools endpoint changes is recorded as made through MCP, in the caller's name; the same change over the
 // plain API is recorded as made with a token.
 func TestACallThroughMCPIsRecordedAsMadeThroughMCP(t *testing.T) {

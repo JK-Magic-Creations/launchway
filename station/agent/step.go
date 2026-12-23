@@ -36,6 +36,9 @@ type StepHandler struct {
 	Waiting func(w Work, why error)
 	// Left, when set, is told that something of a step that ended was not removed, and why. It does not change the step's result.
 	Left func(w Work, why error)
+	// Lost, when set, is told that some of a step's output is missing from its log, and why. The log says so too, unless it is the log that
+	// could not be written.
+	Lost func(w Work, why error)
 
 	mu      sync.Mutex
 	running map[uuid.UUID]Step
@@ -121,13 +124,23 @@ func (h *StepHandler) Handle(ctx context.Context, w Work) (res Result, err error
 	return res, err
 }
 
-// runLogged resolves the step's image, runs it with its output in the log, and cleans up after it.
-func (h *StepHandler) runLogged(ctx context.Context, w Work, s Step, masker *mask.Masker, logf io.Writer, said *slog.Logger) (Result, error) {
+// pull resolves the images of the step and of its services and pins them in the step, until the step is stopped.
+func (h *StepHandler) pull(ctx context.Context, w Work, s *Step, said *slog.Logger) (digest string, err error) {
 	stopping, end := UntilStopped(ctx, w)
 	defer end()
 	// Said before, not after: a pull can take minutes, and a runtime that holds the image answers at once.
 	said.Info("pulling the image", "image", s.Image)
-	digest, err := h.Exec.Pull(stopping, s.Image)
+	if digest, err = h.Exec.Pull(stopping, s.Image); err != nil {
+		return "", err
+	}
+	s.Image = imageAt(s.Image, digest)
+	s.Services, err = h.pinServices(stopping, s.Services)
+	return digest, err
+}
+
+// runLogged resolves the step's image, runs it with its output in the log, and cleans up after it.
+func (h *StepHandler) runLogged(ctx context.Context, w Work, s Step, masker *mask.Masker, logf io.Writer, said *slog.Logger) (Result, error) {
+	digest, err := h.pull(ctx, w, &s, said)
 	if w.IsStopped() {
 		said.Info("the step was stopped before it started")
 		return Result{Outcome: "failed", Code: CodeCanceled}, nil
@@ -136,7 +149,6 @@ func (h *StepHandler) runLogged(ctx context.Context, w Work, s Step, masker *mas
 		return Result{}, err
 	}
 	s.Stop = w.Stopped
-	s.Image = imageAt(s.Image, digest)
 	h.setRunning(w.Item, &s)
 	defer h.setRunning(w.Item, nil)
 	if err = writeHead(logf, s); err != nil {
@@ -162,13 +174,20 @@ func (h *StepHandler) runLogged(ctx context.Context, w Work, s Step, masker *mas
 	if cleanErr := h.Exec.Cleanup(ctx, s); cleanErr != nil && ctx.Err() == nil && h.Left != nil {
 		h.Left(w, masker.Hide(cleanErr))
 	}
-	res, err := resultFrom(ctx, w, masker, said, run, runErr, flushErr, stdout.Dropped()+stderr.Dropped() > 0)
+	res, missing, err := resultFrom(ctx, w, masker, said, run, runErr, flushErr, stdout.Dropped()+stderr.Dropped() > 0)
+	if missing != nil && h.Lost != nil {
+		h.Lost(w, masker.Hide(missing))
+	}
 	res.Digest = digest
 	return res, err
 }
 
+// errLate is output that came after the log of its step was closed.
+var errLate = errors.New("agent: some output came after the log was closed")
+
 // resultFrom is the result of a step whose executor returned, from how it ended, what went wrong and whether output came too late for the log.
-func resultFrom(ctx context.Context, w Work, masker *mask.Masker, said *slog.Logger, run Outcome, runErr, flushErr error, dropped bool) (Result, error) {
+// missing is why some of the output is not in the log, when that is so.
+func resultFrom(ctx context.Context, w Work, masker *mask.Masker, said *slog.Logger, run Outcome, runErr, flushErr error, dropped bool) (res Result, missing, err error) {
 	if runErr != nil && w.IsStopped() && ctx.Err() == nil {
 		// It was stopped before it ran: while it waited for room, or while its container was made.
 		said.Info("the step was stopped before it ran", "reason", masker.Hide(runErr))
@@ -177,22 +196,38 @@ func resultFrom(ctx context.Context, w Work, masker *mask.Masker, said *slog.Log
 	// A value found after part of it was written may have left a piece of a secret in the log: the step fails with a reason of its own, whatever
 	// else happened, so that somebody looks.
 	if errors.Is(flushErr, mask.ErrLateMatch) {
-		return Result{Outcome: "failed", Code: CodeOutputLost}, nil
+		return Result{Outcome: "failed", Code: CodeOutputLost}, flushErr, nil
 	}
 	if runErr != nil && !errors.Is(runErr, ErrOutput) {
-		return Result{}, runErr
+		return Result{}, nil, runErr
 	}
 	// The commands ended, and how they did is the step's result: output that was lost is said in the log and changes nothing, as repeating the
 	// commands would repeat what they did.
-	if runErr != nil || flushErr != nil || dropped {
-		said.Warn("some of the step's output is missing from this log", "reason", masker.Hide(errors.Join(runErr, flushErr)))
+	if missing = errors.Join(runErr, flushErr); missing == nil && dropped {
+		missing = errLate
+	}
+	if missing != nil {
+		said.Warn("some of the step's output is missing from this log", "reason", masker.Hide(missing))
 	}
 	outcome, code := resultOf(run)
-	res := Result{Outcome: outcome, Code: code}
+	res = Result{Outcome: outcome, Code: code}
 	if run.Exit >= 0 && run.Exit <= maxExit {
 		res.Exit = &run.Exit
 	}
-	return res, nil
+	return res, missing, nil
+}
+
+// pinServices resolves the image of each service to a digest, as the step's own is.
+func (h *StepHandler) pinServices(ctx context.Context, services []Service) ([]Service, error) {
+	out := slices.Clone(services)
+	for i := range out {
+		digest, err := h.Exec.Pull(ctx, out[i].Image)
+		if err != nil {
+			return nil, fmt.Errorf("agent: the image of the service %s: %w", out[i].Name, err)
+		}
+		out[i].Image = imageAt(out[i].Image, digest)
+	}
+	return out, nil
 }
 
 // maxExit is the highest exit status of a process.
@@ -234,6 +269,11 @@ func imageAt(image, digest string) string {
 func writeHead(w io.Writer, s Step) error {
 	if _, err := fmt.Fprintf(w, "image %s\n", s.Image); err != nil {
 		return err
+	}
+	for _, v := range s.Services {
+		if _, err := fmt.Fprintf(w, "service %s image %s\n", v.Name, v.Image); err != nil {
+			return err
+		}
 	}
 	for _, note := range s.Notes {
 		if _, err := fmt.Fprintf(w, "note %s\n", note); err != nil {

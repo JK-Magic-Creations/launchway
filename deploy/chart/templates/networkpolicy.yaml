@@ -7,6 +7,9 @@
 {{- if eq $v.blobs.type "s3" -}}
 {{- $port := (regexFind ":[0-9]+$" $v.blobs.s3.endpoint | trimPrefix ":") | default "443" -}}
 {{- $egress = append $egress (dict "peers" $np.egress.objectStore "ports" (list (dict "port" $port))) -}}
+{{- /* The role's credentials: the pod identity agent, and only when asked for the instance metadata of the node. */}}
+{{- if $v.blobs.s3.useRole }}{{ $egress = append $egress (dict "peers" (list (dict "cidr" "169.254.170.23/32") (dict "cidr" "fd00:ec2::23/128")) "ports" (list (dict "port" 80))) }}{{ end -}}
+{{- if and $v.blobs.s3.useRole $v.blobs.s3.instanceProfile }}{{ $egress = append $egress (dict "peers" (list (dict "cidr" "169.254.169.254/32")) "ports" (list (dict "port" 80))) }}{{ end -}}
 {{- end -}}
 {{- if $np.defaultDeny }}
 {{ include "launchway.defaultDeny" . }}
@@ -20,6 +23,8 @@
 {{- $out := $egress -}}
 {{- if $np.egress.identityProviders }}{{ $out = append $out (dict "peers" $np.egress.identityProviders "ports" (list (dict "port" 443))) }}{{ end -}}
 {{- range $v.server.identityProviders }}{{ $out = append $out (dict "peers" (list (dict "cidr" .cidr)) "ports" (list (dict "port" (default 443 .port)))) }}{{ end }}
+{{- /* The server asks the Git role for the repositories, and the Git role admits the server pods to that port. */}}
+{{- if $v.git.enabled }}{{ $out = append $out (dict "peers" (list (dict "namespace" .Release.Namespace "podLabels" (include "launchway.selectorLabels" (dict "root" . "component" "git") | fromYaml))) "ports" (list (dict "port" $v.git.peerPort))) }}{{ end }}
 {{ include "launchway.policy" (dict "root" . "name" (printf "%s-server" $name) "component" "server" "ingress" $in "egress" $out) }}
 ---
 {{- if $v.git.enabled }}
@@ -28,6 +33,7 @@
 {{- /* The SSH port is its own rule: its clients are the networks of sshFrom, or those of ingressFrom when sshFrom is empty. */}}
 {{- if $v.git.ssh.enabled }}{{ $gin = append $gin (dict "peers" (default $np.ingressFrom $np.sshFrom) "ports" (list (dict "port" $v.git.ssh.containerPort))) }}{{ end -}}
 {{- if $np.probeFrom }}{{ $gin = append $gin (dict "peers" $np.probeFrom "ports" (list (dict "port" $v.ports.probe))) }}{{ end }}
+{{- $gin = append $gin (dict "peers" (list (dict "namespace" .Release.Namespace "podLabels" (include "launchway.selectorLabels" (dict "root" . "component" "server") | fromYaml))) "ports" (list (dict "port" $v.git.peerPort))) }}
 {{ include "launchway.policy" (dict "root" . "name" (printf "%s-git" $name) "component" "git" "ingress" $gin "egress" $egress) }}
 ---
 {{- end }}

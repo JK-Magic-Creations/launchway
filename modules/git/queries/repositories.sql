@@ -47,9 +47,12 @@ SELECT * FROM git.repositories WHERE org_id = @org_id AND id = @id AND state = '
 SELECT * FROM git.repositories WHERE org_id = @org_id AND id = @id AND state = 'trashed' AND purging_at IS NULL FOR UPDATE;
 
 -- name: UpdateRepository :one
--- The new values of a live repository, at the version that was read; no row when the version moved.
+-- The new values of a live repository, at the version that was read; no row when the version moved. An opened default branch is restricted
+-- again when another branch becomes the default one: it was opened for the branch it was then.
 UPDATE git.repositories
 SET name = @name, name_key = @name_key, visibility = @visibility, default_branch = @default_branch, is_archived = @is_archived,
+    default_push_opened_at = CASE WHEN default_branch = @default_branch THEN default_push_opened_at END,
+    default_branch_set_at = CASE WHEN default_branch = @default_branch THEN default_branch_set_at ELSE now() END,
     version = version + 1, updated_at = now()
 WHERE org_id = @org_id AND id = @id AND state = 'live' AND version = @version
 RETURNING *;
@@ -141,10 +144,11 @@ SELECT id, state FROM git.repositories WHERE org_id = @org_id AND id = ANY(@ids:
 DELETE FROM git.push_counters WHERE org_id = @org_id::uuid;
 
 -- name: NextPushOrder :one
--- The number of the next push of the Organization, taken on its one row, which the push's transaction holds until it ends.
+-- The number of the next push of the Organization, taken on its one row, which the push's transaction holds until it ends, and when that
+-- transaction began, by the clock of the database.
 INSERT INTO git.push_counters (org_id, id, last_order) VALUES (@org_id, @id, 1)
 ON CONFLICT (org_id) DO UPDATE SET last_order = git.push_counters.last_order + 1
-RETURNING last_order;
+RETURNING last_order, now()::timestamptz AS recorded_at;
 
 -- name: PlatformRepositoriesBefore :many
 -- A page of the repositories of the Organization, live or in the trash, that live on the platform's Git server and were made before
@@ -158,8 +162,9 @@ LIMIT @page_size;
 
 -- name: InsertCommitIntent :exec
 -- A commit that was decided, before Git is asked for it.
-INSERT INTO git.commit_intents (org_id, id, repository_id, branch, old_commit, new_commit, way, actor_kind, actor, bypassed, is_pull_asked, created_at)
-VALUES (@org_id, @id, @repository_id, @branch, @old_commit, @new_commit, @way, @actor_kind, @actor, @bypassed, @is_pull_asked, @created_at);
+INSERT INTO git.commit_intents (org_id, id, repository_id, branch, old_commit, new_commit, way, actor_kind, actor, bypassed, is_pull_asked, created_at, pull_request_id, merge_method, merge_head, drop_branch)
+VALUES (@org_id, @id, @repository_id, @branch, @old_commit, @new_commit, @way, @actor_kind, @actor, @bypassed, @is_pull_asked, @created_at,
+    sqlc.narg('pull_request_id')::uuid, sqlc.narg('merge_method')::text, sqlc.narg('merge_head')::text, sqlc.narg('drop_branch')::text);
 
 -- name: GetCommitIntent :one
 -- An intent by its id, read and not locked.
@@ -191,3 +196,40 @@ ORDER BY id LIMIT 1;
 -- name: EraseCommitIntents :execrows
 -- The commits of an Organization that are not recorded, for its deletion: there are few, as each lives for minutes.
 DELETE FROM git.commit_intents WHERE org_id = @org_id::uuid;
+
+-- name: SetDefaultPush :one
+-- Who may push to the default branch of a live repository, at the version that was read; no row when the version moved.
+UPDATE git.repositories SET default_push_opened_at = @default_push_opened_at, version = version + 1, updated_at = now()
+WHERE org_id = @org_id AND id = @id AND state = 'live' AND version = @version
+RETURNING *;
+
+-- name: StorageWanted :exec
+-- The repository is asked to be made: preparing from now, whatever it was.
+INSERT INTO git.repository_storage (org_id, id, state, reason, changed_at)
+VALUES (@org_id, @repository_id::uuid, 'preparing', '', @at)
+ON CONFLICT (org_id, id) DO UPDATE SET state = 'preparing', reason = '', changed_at = EXCLUDED.changed_at;
+
+-- name: StorageFailed :exec
+UPDATE git.repository_storage SET state = 'failed', reason = @reason, changed_at = @at
+WHERE org_id = @org_id AND id = @repository_id::uuid;
+
+-- name: StorageMade :exec
+DELETE FROM git.repository_storage WHERE org_id = @org_id AND id = @repository_id::uuid;
+
+-- name: StorageOf :many
+-- The rows of the repositories named: one with no row is made.
+SELECT id AS repository_id, state, reason, changed_at FROM git.repository_storage WHERE org_id = @org_id AND id = ANY(@ids::uuid[]);
+
+-- name: StorageMadeOf :exec
+-- The rows of the repositories named that are on disk after all.
+DELETE FROM git.repository_storage WHERE org_id = @org_id AND id = ANY(@ids::uuid[]);
+
+-- name: StorageWaiting :many
+-- A page of the repositories that are waited for, by id.
+SELECT id FROM git.repository_storage WHERE org_id = @org_id AND id > @after::uuid ORDER BY id LIMIT @page_size;
+
+-- name: CountRepositoriesMade :one
+-- How many live repositories the Organization holds, and how many it made in the last minute, whatever became of them.
+SELECT count(*) FILTER (WHERE state = 'live') AS live,
+       count(*) FILTER (WHERE created_at > now() - interval '1 minute') AS last_minute
+FROM git.repositories WHERE org_id = @org_id;

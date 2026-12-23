@@ -51,7 +51,9 @@ type FlightBody struct {
 	Reruns          []FlightRefBody `json:"reruns,omitempty"`
 	SecretsWithheld string          `json:"secrets_withheld,omitempty"`
 	// Stopping says the Flight was canceled and a step of it is still being stopped. Who canceled it, when and for what follows.
-	Stopping          bool           `json:"stopping,omitempty"`
+	Stopping bool `json:"stopping,omitempty"`
+	// CleanUp says that the clean-up of a canceled Flight has time left; a read of one Flight and a cancel give it.
+	CleanUp           *CleanUpBody   `json:"clean_up,omitempty"`
 	CancelRequested   bool           `json:"cancel_requested"`
 	CancelRequestedAt *time.Time     `json:"cancel_requested_at,omitempty"`
 	CanceledBy        *PrincipalBody `json:"canceled_by,omitempty"`
@@ -71,6 +73,23 @@ const (
 	TriggerManual = "manual"
 	TriggerRerun  = "rerun"
 )
+
+// CleanUpBody is until when a canceled Flight cleans up, and in words what that is and how to stop it.
+type CleanUpBody struct {
+	EndsAt time.Time `json:"ends_at"`
+	Note   string    `json:"note"`
+}
+
+// cleanUpNote is what a person who canceled a Flight is told of its clean-up.
+const cleanUpNote = "The steps that run always clean up once the rest has stopped, until this time at the latest. Cancel the Flight once more to stop them too."
+
+// cleanUpBodyOf is the clean-up of a canceled Flight that still has time at now, else nil.
+func cleanUpBodyOf(f Flight, now time.Time) *CleanUpBody {
+	if !f.Stopping() || f.Cancel.CleanUpEndsAt == nil || !now.Before(*f.Cancel.CleanUpEndsAt) {
+		return nil
+	}
+	return &CleanUpBody{EndsAt: f.Cancel.CleanUpEndsAt.UTC(), Note: cleanUpNote}
+}
 
 // FlightRefBody names another Flight of the same pipeline.
 type FlightRefBody struct {
@@ -125,6 +144,10 @@ type StepBody struct {
 	MayRunUntil *time.Time `json:"may_run_until,omitempty"`
 	SkipKind    string     `json:"skip_kind,omitempty"`
 	StationID   string     `json:"station_id,omitempty"`
+	// Pool is the pool of Stations the attempt runs or ran on, Labels what a Station must have, and Wait what a queued attempt waits for.
+	Pool   string   `json:"pool,omitempty"`
+	Labels []string `json:"labels,omitempty"`
+	Wait   string   `json:"wait,omitempty"`
 	// TakenFrom is the Flight the step ran in, when this one took it over and did not run it.
 	TakenFrom *FlightRefBody `json:"taken_from,omitempty"`
 	// LogBytes is how long the attempt's log is, set once its result was accepted; HasLog says it has one and LogComplete that the Station ended it.
@@ -200,7 +223,7 @@ func stepBodyOf(s Step) StepBody {
 		ID: s.ID.String(), Step: s.Name, Attempt: s.Attempt, Status: string(s.Status), Stopping: s.Stopping, Needs: s.Needs, ImageDigest: s.ImageDigest,
 		ExitCode: s.ExitCode, Cause: s.Cause, SkipKind: s.SkipKind, StartedAt: utc(s.StartedAt), FinishedAt: utc(s.FinishedAt),
 		TakenFrom: flightRefOf(s.TakenFrom), LogBytes: s.LogBytes, HasLog: s.HasLog, LogComplete: s.LogComplete, Artifacts: s.Artifacts,
-		Explanation: strings.TrimSpace(s.explain()), FailureAllowed: s.FailureAllowed,
+		Explanation: strings.TrimSpace(s.explain()), FailureAllowed: s.FailureAllowed, Pool: s.Pool, Labels: s.Labels, Wait: s.Wait,
 	}
 	if s.Status == flight.StepPending {
 		out.NotBefore = utc(s.NotBefore)
@@ -229,8 +252,14 @@ func flightProblem(err error) error {
 		return api.NewError("conflict", sentence(err))
 	case errors.Is(err, ErrNoLog):
 		return api.NewError("not_found", "The step has no log.")
+	case errors.Is(err, ErrNoOutput):
+		return api.NewError("not_found", "There is no such output for this step: it is not one of its inputs, or it is no longer kept.")
 	case errors.Is(err, ErrNoArtifact):
 		return api.NewError("not_found", "There is no such artifact.")
+	case errors.Is(err, ErrNoFile):
+		return api.NewError("not_found", sentence(err))
+	case errors.Is(err, ErrNoTests):
+		return api.NewError("not_found", "There is no such list of tests.")
 	case errors.Is(err, ErrNotHeld), errors.Is(err, stations.ErrFence), errors.Is(err, stations.ErrConflict):
 		return api.NewError("conflict", "The Station does not hold this item under that fence.")
 	case errors.Is(err, stations.ErrNotFound):
@@ -277,7 +306,9 @@ func (h *handlers) cancelFlight(ctx context.Context, call *api.OrgCall, in Cance
 	if err != nil {
 		return FlightBody{}, flightProblem(err)
 	}
-	return flightBodyOf(f), nil
+	out := flightBodyOf(f)
+	out.CleanUp = cleanUpBodyOf(f, call.Unit.Now())
+	return out, nil
 }
 
 // RerunFlightBody is the body of pipelinesRerunFlight: what runs again, every step when it is empty.
@@ -430,6 +461,7 @@ func (h *handlers) listFlightSteps(ctx context.Context, call *api.OrgCall, _ api
 // withReruns is a Flight as a read of it alone answers it: with the Flights that repeat it.
 func (h *handlers) withReruns(ctx context.Context, call *api.OrgCall, f Flight) (FlightBody, error) {
 	out := flightBodyOf(f)
+	out.CleanUp = cleanUpBodyOf(f, call.Unit.Now())
 	reruns, err := h.RerunsOf(ctx, call.Unit, f.ID)
 	for _, r := range reruns {
 		out.Reruns = append(out.Reruns, *flightRefOf(&r))

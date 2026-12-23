@@ -16,8 +16,8 @@ import (
 )
 
 // An import puts a whole repository on this server from outside: a pack of its objects and the list of its refs, written by the
-// server itself and not by a push, so that refs a push may not carry (refs/pull/*, refs/imported/*, notes) arrive with the rest, and
-// so that each repository ends with proof: the refs on disk are exactly the refs that were given, and Git's own check of the
+// server itself and not by a push, so that the branches, tags, pull request heads and notes of a move arrive in one step with their
+// checks, and so that each repository ends with proof: the refs on disk are exactly the refs that were given, and Git's own check of the
 // objects passes. A repository is imported once, into a repository that has no ref; a second call with the same refs is the same
 // import seen again (a retry after a crash) and only checks.
 
@@ -54,7 +54,7 @@ const (
 	importOutput = 128 << 20
 )
 
-// importNamespaces are the namespaces an import may write: what a push may carry and what only the server writes.
+// importNamespaces are the namespaces a repository is moved with. None of them is the server's own (ServerRefs).
 func importNamespaces() []string {
 	return []string{"refs/heads/", "refs/tags/", "refs/pull/", "refs/imported/", "refs/notes/"}
 }

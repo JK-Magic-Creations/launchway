@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"net/netip"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"time"
 
@@ -177,9 +178,15 @@ type call struct {
 	judge   Judge
 	// denyForce is the judge's plan for the push of this request: Git runs with the refusal of non-fast-forward updates.
 	denyForce bool
-	startBy   time.Time
-	still     func(context.Context) error
-	version   int64
+	// room is the most the pack of a push may hold for the repository to stay within its size limit; 0 is no limit of its own.
+	room int64
+	// judged is the push once it was judged and allowed: from then on it is judged again while its pack comes in (standing).
+	judged atomic.Pointer[Push]
+	// mayForce is the directory of the repository once Git runs on it for the push without the refusal of non-fast-forward updates.
+	mayForce atomic.Pointer[string]
+	startBy  time.Time
+	still    func(context.Context) error
+	version  int64
 	// access is the request as it was first put to the Authorizer, before a decision replaced its provisional ids. A stale
 	// decision is put again with it before Git starts.
 	access Access
@@ -203,8 +210,10 @@ type call struct {
 	cancel context.CancelFunc
 	// stop ends the guard of the stage that is running, which holds the connection's deadlines; abort says the answer is to be
 	// cut short, so that the client sees a transfer that failed. closeBody bounds net/http's last drain of an unread body.
-	stop      func()
-	abort     bool
+	stop  func()
+	abort bool
+	// said is done once the person at a secure shell was told why the command ended.
+	said      sync.Once
 	closeBody bool
 	http1     bool
 }
@@ -373,7 +382,9 @@ func (s *Server) refuseTransfer(w http.ResponseWriter, c *call, outcome Outcome,
 // The answers that must not differ. An anonymous caller is given the first for a private repository and for one that does not
 // exist, and for a write to a public one; a signed-in caller is given the second for a repository that is not theirs to see.
 const (
-	msgSignIn      = "Authentication is required to use this repository. Sign in, and check the repository address."
+	msgSignIn = "Authentication is required to use this repository. Sign in, and check the repository address."
+	// msgNotMade is told only to a caller who may read the repository: it is not on this server.
+	msgNotMade     = "This repository is not on the Git server: it is being made, or its making failed. Try again in a moment."
 	msgNotFound    = "Repository not found. Check the address, and that your account may read the repository."
 	msgAccessEnded = "Your access to this repository has ended, so the transfer was stopped."
 )
@@ -601,7 +612,10 @@ func (s *Server) startEnded(ctx context.Context, w http.ResponseWriter, c *call)
 // none in the answer.
 func (s *Server) unservable(w http.ResponseWriter, c *call, err error) {
 	if errors.Is(err, ErrNotFound) {
-		s.refuse(w, c, OutcomeNotFound, http.StatusNotFound, msgNotFound)
+		// The request was authorized against the repository's record, so it is one the platform keeps: the disk does not have it
+		// (yet). A 404 would send the caller to check the name and the permission.
+		w.Header().Set("Retry-After", "5")
+		s.refuse(w, c, OutcomeBusy, http.StatusServiceUnavailable, msgNotMade)
 		return
 	}
 	if errors.Is(err, ErrImportBusy) {

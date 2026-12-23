@@ -352,3 +352,15 @@ func TestOutcomeAndActorWordsAreClosed(t *testing.T) {
 		t.Errorf("%d actor kinds and %d ways in", len(entry.Actors()), len(entry.Vias()))
 	}
 }
+
+// Only a person who is signed in does a thing in person; every other way in, and every other kind of actor in a session, is not one.
+func TestOnlyASignedInPersonActsInPerson(t *testing.T) {
+	for _, kind := range entry.Actors() {
+		for _, via := range entry.Vias() {
+			want := kind == entry.ActorPerson && via == entry.ViaSession
+			if got := (entry.Actor{Kind: kind, Ref: person, Via: via}).InPerson(); got != want {
+				t.Errorf("%s by %s acts in person: %v, want %v", kind, via, got, want)
+			}
+		}
+	}
+}

@@ -55,7 +55,7 @@ cleanup() {
 		return
 	fi
 	# shellcheck disable=SC2086
-	podman rm -f $names >/dev/null 2>&1
+	podman rm -f -v $names >/dev/null 2>&1
 	chmod -R u+rwX "$work" 2>/dev/null
 	rm -rf "$work"
 }

@@ -10,6 +10,7 @@ import (
 	"strings"
 
 	"github.com/jk-magic-creations/launchway-kernel/kernel/keys"
+	"github.com/jk-magic-creations/launchway-kernel/modules/pipelines/flight"
 )
 
 // SchemaVersion is the highest version of the normalized definition this package reads and writes. The version
@@ -18,12 +19,15 @@ import (
 // grows. A reader that meets a higher version refuses the definition and leaves it alone (PIPE-14).
 //
 // Version 2 added retry, on_failure and if_disconnected: a reader of version 1 would run such a step once, fail the Flight, and let a step
-// that has to end with its connection run on.
-const SchemaVersion = 2
+// that has to end with its connection run on. Version 3 added when: failed and always, services, resources, the test results of reports and
+// station: a reader of version 2 would run such a step at the wrong time, without the database or the memory it needs, or on the pipeline's
+// own pool where the file chose other Stations, and read no tests. A key that a released reader does not run is of a new version, also when
+// that reader has a field for it, which it would leave out.
+const SchemaVersion = 3
 
 // heldSchema is the version of a definition that holds a setting written ahead of what runs it. Parse gives no
 // such definition, and Decode refuses one, so that nothing runs a definition while leaving a setting of it out.
-const heldSchema = 3
+const heldSchema = 4
 
 // ErrNewerSchema is returned by Decode for a definition that needs a newer reader than this package.
 var ErrNewerSchema = errors.New("the definition needs a newer version of the format than this reader knows")
@@ -52,7 +56,7 @@ type Definition struct {
 	Workspace *Workspace `json:"workspace,omitempty"`
 	// Services are the service containers by name.
 	Services map[string]Service `json:"services,omitempty"`
-	// Station says which Stations may run the pipeline; nil means any Station of the Project's pools.
+	// Station is where the steps run that say nothing else (see StationOf); nil means the pipeline's own pool.
 	Station *Station `json:"station,omitempty"`
 	// Steps are the steps in the order the file wrote them.
 	Steps []Step `json:"steps"`
@@ -120,11 +124,15 @@ type Step struct {
 	Env            map[string]string         `json:"env"`
 	Secrets        map[string]keys.SecretRef `json:"secrets"`
 	Artifacts      []Artifact                `json:"artifacts"`
+	// Outputs are the files and directories the step hands to the steps that need it, sorted by name.
+	Outputs []Output `json:"outputs,omitempty"`
 	// Services are the names of the services the step starts, sorted. Empty when the pipeline has none or the
 	// step wrote services: []; a step that wrote no services starts every service, and lists them all here.
 	Services []string `json:"services,omitempty"`
 	// Resources is nil when the step says nothing about CPU and memory.
 	Resources *Resources `json:"resources,omitempty"`
+	// After is AfterFailed or AfterAlways for a step that does not ask for the success of what is before it, else empty.
+	After string `json:"after,omitempty"`
 	// Retry is nil when neither the step nor defaults say anything.
 	Retry *Retry `json:"retry,omitempty"`
 	// OnFailure is OnFailureContinue or empty, which is stop.
@@ -153,6 +161,26 @@ type Workspace struct {
 type Station struct {
 	Pool   string   `json:"pool,omitempty"`
 	Labels []string `json:"labels"`
+}
+
+// StationOf is where a step runs as the file says it, the one place the two station keys are combined. pool is the step's, else the
+// file's, else "" for the pipeline's own pool. labels are those of the step's station when the step writes one, else those of the
+// file's: the two are never added together, so a step that names another pool does not carry labels meant for the first.
+func (d *Definition) StationOf(s Step) (pool string, labels []string) {
+	own := s.Station
+	if own == nil {
+		own = d.Station
+	}
+	if own != nil {
+		pool = own.Pool
+		if len(own.Labels) > 0 {
+			labels = own.Labels
+		}
+	}
+	if pool == "" && d.Station != nil {
+		pool = d.Station.Pool
+	}
+	return pool, labels
 }
 
 // Service is a container that runs beside the steps that name it.
@@ -193,6 +221,12 @@ type Resources struct {
 	MemoryBytes      int64 `json:"memory_bytes,omitempty"`
 	MemoryLimitBytes int64 `json:"memory_limit_bytes,omitempty"`
 }
+
+// The values of After: the step runs when a step before it failed, or however those ended, also when the Flight was canceled.
+const (
+	AfterFailed = flight.AfterFailed
+	AfterAlways = flight.AfterAlways
+)
 
 // OnFailureContinue is the OnFailure of a step whose failure does not stop the pipeline.
 const OnFailureContinue = "continue"
@@ -325,25 +359,33 @@ func schemaMember(data []byte) (int, error) {
 }
 
 // schemaRequired is the lowest version of the format that can read the definition. A setting that is not run yet
-// (services, resources, station, workspace, cache, reports, a kind of step) raises it past what any reader knows, for the
+// (workspace, cache, reports other than the paths of tests, a kind of step) raises it past what any reader knows, for the
 // definitions that hold it and no others.
 func schemaRequired(d *Definition) int {
-	if d.Workspace != nil || d.Station != nil {
-		return heldSchema
-	}
 	version := 1
+	if d.Workspace != nil {
+		version = heldSchema
+	}
+	if len(d.Services) > 0 || d.Station != nil {
+		version = max(version, 3)
+	}
 	for _, s := range d.Steps {
-		if s.Resources != nil || s.Station != nil || len(s.Services) > 0 || len(s.Cache) > 0 || s.Reports != nil {
-			return heldSchema
-		}
-		if s.Kind != "" {
-			return heldSchema
-		}
-		if s.Retry != nil || s.OnFailure != "" || s.IfDisconnected != "" {
-			version = 2
-		}
+		version = max(version, s.schemaRequired())
 	}
 	return version
+}
+
+// schemaRequired is the lowest version of the format that can read the step.
+func (s Step) schemaRequired() int {
+	switch {
+	case len(s.Cache) > 0 || s.Reports.held() || s.Kind != "":
+		return heldSchema
+	case s.After != "" || s.Resources != nil || s.Reports != nil || s.Station != nil:
+		return 3
+	case s.Retry != nil || s.OnFailure != "" || s.IfDisconnected != "":
+		return 2
+	}
+	return 1
 }
 
 // size estimates the bytes of text the definition holds, for the limit on its growth.
@@ -419,6 +461,9 @@ func (n *textSize) step(s Step) {
 	for _, a := range s.Artifacts {
 		n.add(a.Name)
 		n.add(a.Paths...)
+	}
+	for _, o := range s.Outputs {
+		n.add(o.Name, o.Type, o.Path)
 	}
 	n.add(s.Services...)
 	for _, c := range s.Cache {

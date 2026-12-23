@@ -1,5 +1,6 @@
 import { lazy, Suspense, useCallback } from "react";
 import { ApiError } from "../api/http.ts";
+import { part } from "../app/lazyPart.tsx";
 import { useKeyset } from "../app/useKeyset.ts";
 import { useRead } from "../app/useRead.ts";
 import { Card } from "../kit/Card.tsx";
@@ -13,12 +14,11 @@ import { ShowMore } from "../kit/ShowMore.tsx";
 import { Time } from "../kit/Time.tsx";
 import { type RepositoryView, viewAddress } from "./addresses.ts";
 import { commitIdPattern, hasHidden } from "./code.ts";
-import { Failed } from "./Failed.tsx";
 import { HiddenNote, Name } from "./Name.tsx";
-import { RefPicker } from "./RefPicker.tsx";
+import { Failed, RefPicker } from "./shared.tsx";
 import type { CodeSource } from "./source.ts";
 
-const Changes = lazy(() => import("./Changes.tsx").then((m) => ({ default: m.Changes })));
+const Changes = lazy(() => part(import("./Changes.tsx")).then((m) => ({ default: m.Changes })));
 
 function Read({
   source,
@@ -151,7 +151,7 @@ function List({
     return <Loading what="the commits" />;
   }
   if (read.state === "failed") {
-    return <Failed error={read.error} what="The history" />;
+    return <Failed error={read.error} repository={name} what="The history" />;
   }
   const rows: ListRow[] = read.items.map((c) => ({
     id: c.id,

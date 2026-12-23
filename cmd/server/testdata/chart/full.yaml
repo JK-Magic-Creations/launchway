@@ -93,16 +93,21 @@ spec:
             except:
               - "2001:db8::/32"
               - "fd00:ec2::254/128"
+              - "fd00:ec2::23/128"
+              - "fd20:ce::254/128"
               - "fe80::/10"
         - ipBlock:
             cidr: "fd00::/16"
             except:
               - "fd00:ec2::254/128"
+              - "fd00:ec2::23/128"
         - ipBlock:
             cidr: "fd00::/8"
             except:
               - "fd01::/16"
               - "fd00:ec2::254/128"
+              - "fd00:ec2::23/128"
+              - "fd20:ce::254/128"
         - ipBlock:
             cidr: "168.0.0.0/8"
             except:
@@ -210,6 +215,18 @@ spec:
       ports:
         - protocol: TCP
           port: 8443
+    - to:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: "launchway"
+          podSelector:
+            matchLabels:
+              app.kubernetes.io/component: git
+              app.kubernetes.io/instance: lw
+              app.kubernetes.io/name: launchway
+      ports:
+        - protocol: TCP
+          port: 8443
 
 ---
 # Source: launchway/templates/networkpolicy.yaml
@@ -256,6 +273,18 @@ spec:
       ports:
         - protocol: TCP
           port: 8081
+    - from:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: "launchway"
+          podSelector:
+            matchLabels:
+              app.kubernetes.io/component: server
+              app.kubernetes.io/instance: lw
+              app.kubernetes.io/name: launchway
+      ports:
+        - protocol: TCP
+          port: 8443
   egress:
     - to:
         - namespaceSelector:
@@ -474,8 +503,8 @@ spec:
 # Source: launchway/charts/station/templates/rbac.yaml
 # What the Kubernetes executor does, and no more: it makes a pod for each step in one namespace, looks at it, runs the step and the copy
 # of the workspace through the exec stream of the pod (a WebSocket opens with GET, the older stream with POST: get and create), lists
-# its own pods to clean up, deletes them, and reads the namespace's limit ranges and resource quotas to say why a pod was refused.
-# Nothing cluster-wide, no secret, no config map, no log. The namespace is the step namespace, never the release's own.
+# its own pods to clean up, deletes them, reads the last lines of a service that runs beside a step, and reads the namespace's limit ranges and resource quotas to say why a pod was refused.
+# Nothing cluster-wide, no secret, no config map. The namespace is the step namespace, never the release's own.
 apiVersion: rbac.authorization.k8s.io/v1
 kind: Role
 metadata:
@@ -495,6 +524,9 @@ rules:
   - apiGroups: [""]
     resources: ["pods/exec"]
     verbs: ["create", "get"]
+  - apiGroups: [""]
+    resources: ["pods/log"]
+    verbs: ["get"]
   - apiGroups: [""]
     resources: ["limitranges", "resourcequotas"]
     verbs: ["list"]
@@ -565,6 +597,33 @@ spec:
     - name: git
       port: 80
       targetPort: git
+      protocol: TCP
+
+---
+# Source: launchway/templates/git.yaml
+# The server's other pods ask the Git role for what only it has, the repositories: this Service is for them alone. No Ingress or
+# route names it, the network policy admits only the server pods, and the port answers no caller without the cell's key.
+apiVersion: v1
+kind: Service
+metadata:
+  name: lw-launchway-git-peer
+  labels:
+    app.kubernetes.io/name: launchway
+    app.kubernetes.io/instance: lw
+    app.kubernetes.io/component: git
+    app.kubernetes.io/managed-by: Helm
+    app.kubernetes.io/part-of: launchway
+    helm.sh/chart: launchway-0.1.0
+spec:
+  type: ClusterIP
+  selector:
+    app.kubernetes.io/name: launchway
+    app.kubernetes.io/instance: lw
+    app.kubernetes.io/component: git
+  ports:
+    - name: peer
+      port: 8443
+      targetPort: peer
       protocol: TCP
 
 ---
@@ -762,6 +821,7 @@ spec:
             - "-mcp-closed"
             - "-project-depth=6"
             - "-project-limit=5000"
+            - "-git-role-address=lw-launchway-git-peer:8443"
           lifecycle:
             # Before the signal, the pod keeps serving while the endpoints that still name it are updated.
             preStop:
@@ -1242,6 +1302,7 @@ spec:
             - "-mcp-closed"
             - "-project-depth=6"
             - "-project-limit=5000"
+            - "-git-peer-listen=0.0.0.0:8443"
             - "-git-listen=0.0.0.0:8082"
             - "-git-root=/var/lib/launchway/git/root"
             - "-git-bundle-dir=/var/lib/launchway/git-bundles"
@@ -1264,6 +1325,9 @@ spec:
               protocol: TCP
             - name: git
               containerPort: 8082
+              protocol: TCP
+            - name: peer
+              containerPort: 8443
               protocol: TCP
             - name: ssh
               containerPort: 2222

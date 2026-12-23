@@ -8,6 +8,7 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/jk-magic-creations/launchway-kernel/kernel/api"
+	"github.com/jk-magic-creations/launchway-kernel/kernel/blob"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/jobs"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/module"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/records/entry"
@@ -50,6 +51,7 @@ const (
 	KindServerRegistered     entry.Kind = "git.server_registered"
 	KindPushRefUpdated       entry.Kind = "git.push_ref_updated"
 	KindDiskRefused          entry.Kind = "git.disk_removal_refused"
+	KindStorageAsked         entry.Kind = "git.repository_storage_asked"
 	KindDiskGaveUp           entry.Kind = "git.disk_job_gave_up"
 	KindDiskReconciled       entry.Kind = "git.disk_reconciled"
 	KindImported             entry.Kind = "git.repository_imported"
@@ -66,6 +68,7 @@ func kinds() []entry.Spec {
 		}},
 		{Kind: KindRenamed, Explain: "A repository was renamed; its old name leads to it until another repository takes it.",
 			Fields: []entry.Field{from(nameBound), to(nameBound)}},
+		{Kind: KindDefaultPushChanged, Explain: "An Owner changed who may push to the default branch of a repository: restricted to maintainers and Owners, or open to everyone who may push. An opened one is restricted again when another branch becomes the default one.", Fields: []entry.Field{from(0), to(0)}},
 		{Kind: KindVisibilityChanged, Explain: "The visibility of a repository was changed.", Fields: []entry.Field{from(0), to(0)}},
 		{Kind: KindDefaultBranchChanged, Explain: "The default branch of a repository was changed.",
 			Fields: []entry.Field{from(branchBound), to(branchBound)}},
@@ -118,6 +121,7 @@ func kinds() []entry.Spec {
 		{Kind: KindMirrorFailed, Explain: "The push of a mirror failed, or was lost; it is tried again after the backoff.",
 			Fields: []entry.Field{{Name: "item", Type: entry.FieldUUID}, {Name: "result_code", Type: entry.FieldString, Max: 64}, {Name: "attempts", Type: entry.FieldInt}, {Name: "next_due_at", Type: entry.FieldTime}}},
 		{Kind: KindDiskRefused, Explain: "A job asked to remove a repository from disk and its record exists, so nothing was removed."},
+		{Kind: KindStorageAsked, Explain: "A person asked the Git server again for a repository it had not made."},
 		{Kind: KindDiskGaveUp, Explain: "A disk job failed its last attempt and gave up; the repository on disk is as it was, and the reconciler or an operator makes it right.",
 			Fields: []entry.Field{{Name: "wanted", Type: entry.FieldString, Max: 16}, {Name: "attempts", Type: entry.FieldInt}}},
 		{Kind: KindDiskReconciled, Explain: "A pass of the disk reconciler found repositories missing on disk (it queued their making) or directories with no record (it removed nothing); orphan_ids holds the first of them.",
@@ -137,7 +141,11 @@ type Module struct {
 	// Elsewhere says, on a server with no Disk, whether repositories of the platform's Git server are kept on the disk of another server: the
 	// deletion of an Organization then waits for that server, which alone can remove them. Nil says there is no such server.
 	Elsewhere func(ctx context.Context) (bool, error)
-	// SecretsReach says which refs have runs that a granted secret can reach, which the server gives from the part that keeps the pipelines.
+	// Peer is given to a server with no Disk that can ask the server that has it (peer.Client): the module then reads and commits
+	// through it, and makes a repository by the same job, which the server with the disk runs.
+	Peer Browser
+	// SecretsReach says which refs the secrets of a pipeline may be used on and are given on (SecretsReach), which the server gives from the
+	// part that keeps the pipelines.
 	// With none, an agent writes only to refs that a rule covers.
 	SecretsReach SecretsReach
 }
@@ -146,13 +154,16 @@ type Module struct {
 // of an Organization.
 func (m Module) Manifest() module.Manifest {
 	return module.Manifest{
-		Name:          Name,
-		Explain:       "Hosts the Git repositories of an Organization: their names, settings, trash and the Git servers that hold them.",
-		Migrations:    &module.Migrations{FS: migrations},
-		Contract:      contractYAML,
-		Asks:          []string{PermissionPulls, permissionPush, permissionOpenPull, permissionRunPipelines},
-		Records:       append(kinds(), pullKinds()...),
-		Sealed:        []module.SealedColumn{{Table: "git.pull_requests", Column: "body_sealed"}},
+		Name:       Name,
+		Explain:    "Hosts the Git repositories of an Organization: their names, settings, trash and the Git servers that hold them.",
+		Migrations: &module.Migrations{FS: migrations},
+		Contract:   contractYAML,
+		// A merge is a decision. Whether the caller could make it is said beside the answer to whether it can be made (gitGetPullMergeability).
+		Decisions: []string{PermissionMerge},
+		Asks:      []string{PermissionPulls, permissionPush, permissionOpenPull, permissionPushDefault, permissionRunPipelines, permissionReadPipelines, PermissionMerge},
+		Records:   append(append(kinds(), pullKinds()...), append(append(pullReviewKinds(), pullMergeKinds()...), pullThreadKinds()...)...),
+		Sealed: []module.SealedColumn{{Table: "git.pull_requests", Column: "body_sealed"}, {Table: "git.pull_reviews", Column: "body_sealed"}, {Table: "git.pull_reviews", Column: "dismissed_reason_sealed"},
+			{Table: "git.pull_threads", Column: "lines_sealed"}, {Table: "git.pull_comments", Column: "body_sealed"}},
 		Lookups:       []module.LookupKind{{Kind: LookupRepository, Explain: "Whether an id names a live repository of the Organization, and its name."}, {Kind: LookupCommitOnRef, Explain: "Whether a commit is in the history of a branch or a tag of a repository now, by the key of the three."}},
 		Subscriptions: []module.Subscription{{Signal: SignalRefUpdated, Job: KindPullFollow}},
 		Signals:       []module.SignalKind{{Kind: SignalRemoved, Explain: "A repository was removed for good: its id, so that what is linked to it can let go."}, {Kind: SignalRefUpdated, Explain: "A push moved a ref of a repository: the repository, the full ref, the commits it moved from and to and the paths the move changed (or that they are unknown)."}},
@@ -161,6 +172,8 @@ func (m Module) Manifest() module.Manifest {
 				Explain: "Brings one repository on disk to what its record says: makes it for a new repository, removes it for a purged one."},
 			{Kind: KindReconcile, Long: true,
 				Explain: "Compares one Organization's repository records with its disk, a page at a time: queues the making of a repository that is missing, reports directories with no record, removes nothing."},
+			{Kind: KindMaintain, Long: true,
+				Explain: "Packs one repository on disk after pushes to it, when it has gathered enough loose objects or packs; one waits for a repository at a time."},
 			{Kind: KindPullFollow, Explain: "Gives the live pull requests that name the branch a push moved their next revision, in a unit of its own after the push was recorded: the push record touches no pull request. It heeds the push's number, so pushes that arrive late or twice change nothing."},
 			{Kind: KindPullSettle, Explain: "Takes a page of the revisions that pushes gave the pull requests of a repository and queues the read of their history; it reads no Git."},
 			{Kind: KindPullRead, Long: true,
@@ -170,6 +183,8 @@ func (m Module) Manifest() module.Manifest {
 				Explain: "Reads the two branches of a pull request that was just opened or reopened, with no transaction open, and gives it the revision of a push that landed between the read that made it and its commit; it writes nothing when the pull request is closed or has since been moved by a push."},
 			{Kind: KindPullBranch, Long: true,
 				Explain: "Reads where a branch is after a push to it was followed, with no transaction open, and brings every live pull request that names it there in one statement: pushes can be numbered in another order than Git made them in. One job for a branch and a push, whatever the number of pull requests."},
+			{Kind: KindPullPlace, Long: true,
+				Explain: "Looks, after a push was read, for the lines that the comments on a pull request are about: with no transaction open it reads what changed in each file, and one short unit writes where the lines are now, or that they were changed or are gone. A storage that does not answer is tried again; until then the comments say that their place is pending."},
 			{Kind: KindCommitSettle, Long: true,
 				Explain: "Records a commit of files made through the API whose request ended before it did: it asks Git, with no transaction open, whether the branch holds the commit, and records the push for the one who made it. It does nothing for a commit that is recorded, which is nearly every one."},
 			{Kind: KindMirrorRetry, Explain: "Queues the push of a mirror whose backoff after a failed push is over."},
@@ -178,7 +193,17 @@ func (m Module) Manifest() module.Manifest {
 		},
 		Items: []module.ItemKind{{Kind: KindMirrorPush, OnLost: KindMirrorLost,
 			Explain: "A push of one repository to a mirror: the Station reads the repository from this server with a credential for that repository and that item, resolves the mirror's credential in its own stores, pushes, and reports a result code."}},
-		Bookkeeping: []work.Bookkeeping{{Table: "git.commit_intents", Reason: "a note, kept for minutes, of a commit that is about to be recorded: the record of the push is its entry"}},
+		Settings: []module.Setting{
+			{Name: SettingMaxRepositories, Explain: "How many repositories an Organization may hold, those in the trash not counted.", Class: blob.ClassOperational,
+				Type: module.SettingInt, Default: "10000", Min: 1, Max: 1000000, Organization: true},
+			{Name: SettingCreatesPerMinute, Explain: "How many repositories an Organization may make in a minute.", Class: blob.ClassOperational,
+				Type: module.SettingInt, Default: "60", Min: 1, Max: 10000, Organization: true},
+		},
+		Bookkeeping: []work.Bookkeeping{
+			{Table: "git.commit_intents", Reason: "a note, kept for minutes, of a commit that is about to be recorded: the record of the push is its entry"},
+			{Table: "git.pull_viewed", Reason: "what a person has read of a pull request, for their own eyes: it changes nothing of the pull request, and a ledger of who read what is not wanted"},
+			{Table: "git.repository_storage", Reason: "where the disk job stands with a repository, kept while it is not made: the making of the repository is its entry"},
+		},
 		Participant: m.participant(),
 	}
 }
@@ -198,6 +223,7 @@ func (h *Hosting) pullJobs(kit *module.Kit) error {
 		kit.JobLong(KindPullBranch, h.settleBranch, jobs.KindOptions{Timeout: settleReadTime, Needs: NeedsRepositories}),
 		kit.Job(KindRepositoryPurge, h.purgeJob, jobs.KindOptions{}),
 		kit.JobLong(KindCommitSettle, h.settleCommit, jobs.KindOptions{Timeout: settleReadTime, Needs: NeedsRepositories}),
+		kit.JobLong(KindPullPlace, h.placeThreads, jobs.KindOptions{Timeout: settleReadTime, Needs: NeedsRepositories}),
 	)
 }
 
@@ -208,6 +234,12 @@ func (h *Hosting) askThrough(kit *module.Kit) {
 	}
 	if h.holds == nil {
 		h.holds = kit.AuthorizeFor
+	}
+	if h.may == nil {
+		h.may = kit.Authorize
+	}
+	if h.memberHolds == nil {
+		h.memberHolds = kit.MemberHolds
 	}
 }
 
@@ -222,11 +254,8 @@ func (m Module) start(kit *module.Kit, recordsOnly bool, tune func(*Hosting)) er
 	if tune != nil {
 		tune(h)
 	}
-	if m.Disk != nil {
-		if kit.Jobs() == nil {
-			return errors.New("git: the module keeps repositories on disk and the server gave it no job queue")
-		}
-		h.disk, h.jobs, h.log = m.Disk, kit.Jobs(), kit.Logger()
+	if err = h.takeRepositories(m, kit); err != nil {
+		return err
 	}
 	h.takeFromKit(kit)
 	h.askThrough(kit)
@@ -253,7 +282,9 @@ func (m Module) start(kit *module.Kit, recordsOnly bool, tune func(*Hosting)) er
 		api.HandleOrg(r, "gitFinishMirrorPush", h.finishMirrorPush),
 		kit.JobLong(KindDiskSync, h.diskSync, jobs.KindOptions{Needs: NeedsRepositories}),
 		kit.JobLong(KindReconcile, h.reconcile, jobs.KindOptions{Needs: NeedsRepositories}),
+		kit.JobLong(KindMaintain, h.maintain, jobs.KindOptions{Timeout: maintainJobTime, Needs: NeedsRepositories}),
 		api.HandleOrg(r, "gitReconcileDisk", h.reconcileDisk),
+		api.HandleOrg(r, "gitPrepareRepository", h.prepareRepository),
 		api.HandleOrg(r, "gitListRefs", h.listRefs),
 		api.HandleOrg(r, "gitListCommits", h.listCommits),
 		api.HandleOrg(r, "gitGetCommit", h.getCommit),
@@ -270,6 +301,7 @@ func (m Module) start(kit *module.Kit, recordsOnly bool, tune func(*Hosting)) er
 		api.HandleOrg(r, "gitGetRepository", h.getRepository),
 		api.HandleOrg(r, "gitUpdateRepository", h.updateRepository),
 		api.HandleOrg(r, "gitSetRepositoryVisibility", h.setVisibility),
+		api.HandleOrg(r, "gitSetDefaultBranchPush", h.setDefaultPush),
 		api.HandleOrg(r, "gitDeleteRepository", h.deleteRepository),
 		api.HandleOrg(r, "gitListTrash", h.listTrash),
 		api.HandleOrg(r, "gitRestoreRepository", h.restoreRepository),
@@ -282,6 +314,22 @@ func (m Module) start(kit *module.Kit, recordsOnly bool, tune func(*Hosting)) er
 	)
 }
 
+// takeRepositories gives the module the way to its repositories: the disk it keeps them on, or the server of the cell that has it.
+func (h *Hosting) takeRepositories(m Module, kit *module.Kit) error {
+	switch {
+	case m.Disk != nil && kit.Jobs() == nil:
+		return errors.New("git: the module keeps repositories on disk and the server gave it no job queue")
+	case m.Disk != nil:
+		h.disk, h.jobs, h.log = m.Disk, kit.Jobs(), kit.Logger()
+	case m.Peer != nil && kit.Jobs() == nil:
+		return errors.New("git: the module asks another server for repositories and the server gave it no job queue")
+	case m.Peer != nil:
+		h.browse, h.jobs, h.log = m.Peer, kit.Jobs(), kit.Logger()
+		h.heldByPeer = true
+	}
+	return nil
+}
+
 // takeFromKit takes what the kernel gives the module besides its queue: the signals it sends, the sealer of descriptions and the Stations.
 func (h *Hosting) takeFromKit(kit *module.Kit) {
 	if sig := kit.Signals(); sig != nil {
@@ -291,6 +339,9 @@ func (h *Hosting) takeFromKit(kit *module.Kit) {
 		h.sealer = s
 	}
 	h.stations = kit.Stations()
+	if s := kit.Settings(); s != nil {
+		h.settings = s
+	}
 }
 
 // bindPulls binds the operations about pull requests.
@@ -302,10 +353,26 @@ func (h *Hosting) bindPulls(r *api.Registry) error {
 		api.HandleOrg(r, "gitUpdatePullRequest", h.updatePull),
 		api.HandleOrg(r, "gitClosePullRequest", h.closePull),
 		api.HandleOrg(r, "gitReopenPullRequest", h.reopenPull),
+		api.HandleOrg(r, "gitGetPullMergeability", h.getMergeability),
+		api.HandleOrg(r, "gitMergePullRequest", h.mergePull),
 		api.HandleOrg(r, "gitListPullRevisions", h.listPullRevisions),
 		api.HandleOrg(r, "gitGetPullFiles", h.pullFiles),
 		api.HandleOrg(r, "gitGetPullDiff", h.pullDiff),
 		api.HandleOrg(r, "gitComparePullRevisions", h.comparePullRevisions),
+		api.HandleOrg(r, "gitMarkPullFileViewed", h.markViewed),
+		api.HandleOrg(r, "gitApplyPullSuggestions", h.applySuggestions),
+		api.HandleOrg(r, "gitListPullThreads", h.listThreads),
+		api.HandleOrg(r, "gitStartPullThread", h.startThread),
+		api.HandleOrg(r, "gitReplyPullThread", h.replyThread),
+		api.HandleOrg(r, "gitResolvePullThread", h.resolveThread),
+		api.HandleOrg(r, "gitEditPullComment", h.editComment),
+		api.HandleOrg(r, "gitDeletePullComment", h.deleteComment),
+		api.HandleOrg(r, "gitListPullReviews", h.listPullReviews),
+		api.HandleOrg(r, "gitReviewPullRequest", h.reviewPull),
+		api.HandleOrg(r, "gitDismissPullReview", h.dismissReview),
+		api.HandleOrg(r, "gitGetPullReviewStanding", h.getReviewStanding),
+		api.HandleOrg(r, "gitAskPullReviewer", h.askReviewer),
+		api.HandleOrg(r, "gitUnaskPullReviewer", h.unaskReviewer),
 	)
 }
 
@@ -404,10 +471,7 @@ func (p participant) eraseRows(ctx context.Context, e *work.Erasure) (done bool,
 		}
 		// The pull requests go first, a batch of revisions and a batch of pull requests at a time, so that no repository takes thousands of rows
 		// with it in one statement.
-		if revs, verr := q.ErasePullRevisions(ctx, gitdb.ErasePullRevisionsParams{OrgID: e.Organization(), Batch: p.batch}); verr != nil || revs == int64(p.batch) {
-			return verr
-		}
-		if prs, perr := q.ErasePullRequests(ctx, gitdb.ErasePullRequestsParams{OrgID: e.Organization(), Batch: p.batch}); perr != nil || prs == int64(p.batch) {
+		if more, perr := p.erasePulls(ctx, q, e.Organization()); perr != nil || more {
 			return perr
 		}
 		repos, rerr := q.EraseRepositories(ctx, gitdb.EraseRepositoriesParams{OrgID: e.Organization(), Batch: p.batch})
@@ -427,4 +491,34 @@ func (p participant) eraseRows(ctx context.Context, e *work.Erasure) (done bool,
 		return cerr
 	})
 	return done, err
+}
+
+// erasePulls erases a batch of the first table about pull requests that has any left, what hangs on one before it, and says whether there may be
+// more.
+func (p participant) erasePulls(ctx context.Context, q *gitdb.Queries, org uuid.UUID) (more bool, err error) {
+	for _, erase := range []func() (int64, error){
+		func() (int64, error) {
+			return q.ErasePullViewed(ctx, gitdb.ErasePullViewedParams{OrgID: org, Batch: p.batch})
+		},
+		func() (int64, error) {
+			return q.ErasePullComments(ctx, gitdb.ErasePullCommentsParams{OrgID: org, Batch: p.batch})
+		},
+		func() (int64, error) {
+			return q.ErasePullThreads(ctx, gitdb.ErasePullThreadsParams{OrgID: org, Batch: p.batch})
+		},
+		func() (int64, error) {
+			return q.ErasePullReviews(ctx, gitdb.ErasePullReviewsParams{OrgID: org, Batch: p.batch})
+		},
+		func() (int64, error) {
+			return q.ErasePullRevisions(ctx, gitdb.ErasePullRevisionsParams{OrgID: org, Batch: p.batch})
+		},
+		func() (int64, error) {
+			return q.ErasePullRequests(ctx, gitdb.ErasePullRequestsParams{OrgID: org, Batch: p.batch})
+		},
+	} {
+		if n, eerr := erase(); eerr != nil || n == int64(p.batch) {
+			return true, eerr
+		}
+	}
+	return false, nil
 }

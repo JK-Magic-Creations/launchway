@@ -27,7 +27,7 @@
       {
         "id": "page:Join an Organization",
         "kind": "page",
-        "box": [504, 172, 412, 96],
+        "box": [504, 172, 408, 96],
         "cols": "5-8",
         "weight": "",
         "level": 1,
@@ -103,7 +103,7 @@
       {
         "id": "page:Join an Organization",
         "kind": "page",
-        "box": [504, 172, 412, 96],
+        "box": [504, 172, 408, 96],
         "cols": "5-8",
         "weight": "",
         "level": 1,

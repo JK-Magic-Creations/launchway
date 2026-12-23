@@ -1,0 +1,12 @@
+# schema: -
+# template: holds addresses of the public proxy
+edgeProxy:
+  enabled: true
+  image: registry.internal.example/launchway/envoy:v1.40.2@sha256:7777777777777777777777777777777777777777777777777777777777777777
+  serverCertificate: {name: edge-tls}
+  clientAuthority: {name: "edge-ca"}
+  from: [{namespace: gateways}]
+server:
+  trustedProxies: [["10.0.0.0/8"], ["104.16.0.0/12"]]
+ingress:
+  enabled: false

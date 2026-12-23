@@ -90,7 +90,7 @@ flowchart LR
 | `containers` | Named images: tool images and service containers. | none |
 | `defaults` | Image, environment, timeout, retry and cache that plain steps take unless they set their own. | none |
 | `inputs` | Typed inputs of a Flight. | none |
-| `station` | Pool and labels of the Stations that may run the pipeline. | the Project's pools |
+| `station` | Pool and labels of the Stations that run the steps; a step's own replaces it. | the pipeline's own pool |
 | `timeout` | Longest time a Flight stays open, waits excluded. | installation ceiling |
 | `lane` | The lane of the pipeline. | none |
 | `supersede` | Whether the Flight of a newer push to a branch cancels those of older ones: `true`, or `{ default_branch: true }` for the default branch too (see [replacing older Flights](index.md#replacing-older-flights)). | off |
@@ -101,7 +101,7 @@ flowchart LR
 
 What a template or a pipeline takes is called `inputs`: `{input: x}` in a value and `LAUNCHWAY_INPUT_X` in a script. A template is adapted with `change` and `add`. The words `uses`, `with`, `on`, `needs`, `lane` and `supersede` keep their names and meaning, and no alias spellings exist.
 
-The parser reads `pipeline`, `on`, `checkout`, `supersede`, `defaults` and `steps`. It refuses every other key of the table with the code `not_yet_supported` and the sentence that says what is missing, so a file that uses one fails when it is read and never runs with the key ignored. Some refused keys are written ahead: `workspace`, `station` and `services` at the top, `cache` under `defaults`; `cache`, `reports`, `resources`, `services` and `station` on a step; and the step kinds `approval`, `image`, `deploy`, `verify` and `rollback`. Their values are also checked, so a mistake is reported with the refusal, and the [file reference](../../reference/pipeline-file.md#checked-ahead-and-refused) gives their shape. A key the format does not have (`runner`, `params`, `skip`, `extend`, `replace`, `stages`, `fetch`) is refused as `unknown_key`, and the problem suggests the key to write. A file that writes no `pipeline` takes its file name if it is in `.launchway/pipelines/`, and the default file is named `default`.
+The parser reads `pipeline`, `on`, `checkout`, `supersede`, `containers`, `defaults`, `station` and `steps`. It refuses every other key of the table with the code `not_yet_supported` and the sentence that says what is missing, so a file that uses one fails when it is read and never runs with the key ignored. Some refused keys are written ahead: `workspace` at the top, `cache` under `defaults`; `cache` and `reports` on a step; and the step kinds `approval`, `image`, `deploy`, `verify` and `rollback`. Their values are also checked, so a mistake is reported with the refusal, and the [file reference](../../reference/pipeline-file.md#checked-ahead-and-refused) gives their shape. A key the format does not have (`runner`, `params`, `skip`, `extend`, `replace`, `stages`, `fetch`) is refused as `unknown_key`, and the problem suggests the key to write. A file that writes no `pipeline` takes its file name if it is in `.launchway/pipelines/`, and the default file is named `default`.
 
 A `push` that lists no `branches` and no `tags` (`push: {}`) starts the pipeline for every branch and for no tag. A list of branches or of tags narrows it: a `push` with only `tags` starts for those tags and for no branch. The normalized model says so with `all_branches`.
 
@@ -126,11 +126,11 @@ The refs a secret may be used on (`secret_refs`) are matched otherwise: there `*
 
 A plain step is an image plus commands. Every other key is optional. `steps` is a list or a mapping.
 
-A **list** runs top to bottom: each step waits for the step above it. `- parallel:` with a list of at least two steps starts them together, and the step after the block waits for all of them. A step in a list carries its name in `name`. `needs` means wait only for these steps, and may name any step above; a step below or in the same block is refused. A **mapping** of step name to step keeps the steps in the order written, and steps without `needs` start together. Both forms give the same normalized definition, one graph. A step that failed or was skipped leaves the steps that wait for it skipped, in either form.
+A **list** runs top to bottom: each step waits for the step above it. `- parallel:` with a list of at least two steps starts them together, and the step after the block waits for all of them. A step in a list carries its name in `name`. `needs` means wait only for these steps, and may name any step above; a step below or in the same block is refused. A **mapping** of step name to step keeps the steps in the order written, and steps without `needs` start together. Both forms give the same normalized definition, one graph. A step that failed or was skipped leaves the steps that wait for it skipped, in either form, but for those that say `when: failed` or `when: always`.
 
 The name is how `needs` refers to a step, and it is the first segment of the key path in every problem (`steps.build.image`). A name is lower-case letters, digits, hyphens and underscores, at most 63 characters; `gate` is reserved for the step the server adds.
 
-The parser reads `image`, `run`, `description`, `needs`, `when` (with `if` only), `timeout`, `env`, `secrets`, `artifacts` (with `name` and `paths`) and `kind: step`. A step takes no other key yet: the rest of the table below is the design.
+The parser reads `image`, `run`, `description`, `needs`, `when` (`failed`, `always`, `after` and `if`), `timeout`, `env`, `secrets`, `artifacts` (with `name` and `paths`) and `kind: step`. A step takes no other key yet: the rest of the table below is the design.
 
 An image reference names its registry and carries a tag or a digest: `registry.example/team/tool:1.2` or `registry.example/team/tool@sha256:...`. A short name such as `alpine:3.22` is refused, because it silently means a public registry, and a name with neither tag nor digest is refused, because it silently means the tag `latest`. A tag is pinned to a digest when the step starts (STN-7); a digest is already pinned. Whether the registry is one the Organization connected is checked by the planner, which has the connections; the model carries the registry host for it.
 
@@ -147,7 +147,7 @@ An image reference names its registry and carries a tag or a digest: `registry.e
 | `if_disconnected` | `stop` has the Station end the step when it cannot reach the server; `continue` lets it run on and report later. | `continue` |
 | `env` | Variables. Names starting `LAUNCHWAY_` are reserved. | none |
 | `secrets` | Variable name to a reference: `store`, `key`, `field`, resolved on the Station (PIPE-25). | none |
-| `outputs` | Declared, typed outputs the step writes to its outputs file, and files or directories handed to later steps: `outputs: { dist: { type: directory, path: dist } }`. A later step finds them at `.launchway/from/<step>/<name>`. | none |
+| `outputs` | Declared, typed outputs the step writes to its outputs file, and files or directories handed to later steps: `outputs: { dist: { type: directory, path: dist } }`. A step that needs it finds them at the same path. Files and directories are built, [here](../../reference/pipeline-file.md#an-output-outputsname); values are planned. | none |
 | `artifacts` | Files to keep: `name`, `paths`, `retain`, `when` (`success`, `failure`, `always`). | none |
 | `cache` | Directories kept between Flights: `name`, `paths`, `key` (`files`, `text`, `versions`), `fallback`, `save`, `sensitive`, `share`, `max_age`. | none |
 | `reports` | Files read after the step: `tests`, `coverage` (with `fail_under`), `findings`, `sbom`, `html`. | none |
@@ -159,7 +159,7 @@ An image reference names its registry and carries a tag or a digest: `registry.e
 | `split` | `split: { into: 8, tests: "tests/**/test_*.py" }` runs the step as members that each get their share of the test files, balanced by recorded duration, in `LAUNCHWAY_SPLIT_LIST`, `LAUNCHWAY_SPLIT_INDEX` and `LAUNCHWAY_SPLIT_COUNT`. | none |
 | `kind` | One of the [step kinds](#step-kinds). | plain step |
 
-A **service container** runs beside the steps for the Flight: `image`, `command`, `env`, `cpu`, `memory`, and readiness by `run`, `tcp` or `http` with `every` and `within`. The first step starts when every service it uses is ready.
+A **service container** runs beside a step that uses it, started fresh for each: `image`, `command`, `env`, `cpu`, `memory`, and readiness by `run`, `tcp` or `http` with `every` and `within`. A step's commands start when every service it uses is ready. Built; see [Services](execution.md#services).
 
 ### Order and conditions
 
@@ -170,7 +170,7 @@ A **service container** runs beside the steps for the Flight: `image`, `command`
 | `when.event` | Events the step runs for; a draft Flight must be named to run a guarded step. |
 | `when.input` with `when.equals` | Run only for these input values. |
 | `when.output` with `when.equals` | Run only if an output of a needed step has these values; an output never written never matches. |
-| `when.upstream` | `succeeded`, `failed` or `always`: how needed steps must have ended. |
+| `when: failed`, `when: always`, or `when.after` with one of these words | How everything before the step must have ended: something failed, or whatever happened. Without it, all of it succeeded. |
 | `when.changed` | Path globs; the step runs if a changed file matches. Changes are compared with the newest commit at which this step, as defined, last succeeded, never only the previous push. An unknown change runs the step. |
 | `when.if` | A CEL condition over the trigger, inputs and outputs, for what the fields above cannot say. |
 
@@ -231,7 +231,7 @@ A step with `uses` expands into a template's steps or a custom step at planning;
 
 ### Resources and placement
 
-`station.pool` and `station.labels` choose Stations; every label must be present. Sizes are automatic by default: learned from the peaks of earlier attempts of the same step, with headroom, never below the default and never above the ceiling. A step may declare `resources` to fix them. `services` scopes service containers per step. `lane` is on [Pipelines](index.md#lanes-and-queues).
+`station.pool` and `station.labels` choose Stations; every label must be present. Sizes are to be automatic by default (planned; today a step that says nothing has the Station's own size): learned from the peaks of earlier attempts of the same step, with headroom, never below the default and never above the ceiling. A step may declare `resources` to fix them (built), up to the most the Station's operator allows. `services` scopes service containers per step. `lane` is on [Pipelines](index.md#lanes-and-queues).
 
 ### Validation and limits
 

@@ -9,6 +9,7 @@ import (
 	"path"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -46,8 +47,12 @@ type StepHandler struct {
 	// SendLimit is how long one call that sends a log or an artifact is tried again (default five minutes).
 	SendLimit                                     time.Duration
 	ArtifactFiles, ArtifactFileBytes, ArtifactMax int64
-	logDir                                        string
-	inner                                         *agent.StepHandler
+	// Reports bounds what is read of the test reports of a step, and ReadReport reads one (default ReadReportHere, in this process).
+	Reports    ReportLimits
+	ReadReport ReportReader
+	reading    chan struct{}
+	logDir     string
+	inner      *agent.StepHandler
 
 	mu       sync.Mutex
 	prepared map[uuid.UUID]agent.Step
@@ -56,13 +61,16 @@ type StepHandler struct {
 // NewStepHandler returns a step handler over the executor. logDir is where the step's output is written, masked, until the server takes
 // logs.
 func NewStepHandler(exec agent.Executor, g Git, caller CallerOf, workspaces, logDir string) *StepHandler {
-	h := &StepHandler{Git: g, Caller: caller, Workspaces: workspaces, logDir: logDir, prepared: map[uuid.UUID]agent.Step{}}
+	h := &StepHandler{Git: g, Caller: caller, Workspaces: workspaces, logDir: logDir, Reports: DefaultReportLimits(), ReadReport: ReadReportHere, reading: make(chan struct{}, 1), prepared: map[uuid.UUID]agent.Step{}}
 	h.inner = agent.NewStepHandler(exec, h.plan, workspaces, logDir)
 	h.inner.Waiting = func(w agent.Work, why error) {
 		h.logger().Info("a step waits for room", "item", w.Item.String(), "error", why)
 	}
 	h.inner.Left = func(w agent.Work, why error) {
 		h.logger().Warn("something of a step that ended was not removed; it is removed when the Station starts again", "item", w.Item.String(), "error", why)
+	}
+	h.inner.Lost = func(w agent.Work, why error) {
+		h.logger().Warn("some of the output of a step is missing from its log", "item", w.Item.String(), "error", why)
 	}
 	return h
 }
@@ -83,8 +91,13 @@ func (h *StepHandler) StopItem(ctx context.Context, item uuid.UUID) error {
 	return h.inner.StopItem(ctx, item)
 }
 
-// Recover ends the containers an earlier run of the program left. It makes the handler a Recoverer.
-func (h *StepHandler) Recover(ctx context.Context) error { return h.inner.Recover(ctx) }
+// Recover ends the containers an earlier run of the program left, and removes the tar files it was killed with. It makes the handler a Recoverer.
+func (h *StepHandler) Recover(ctx context.Context) error {
+	if err := removeTars(h.logDir); err != nil { // it costs room on the disk, and is no reason to take no work
+		h.logger().Warn("files of an earlier run of the program were not removed", "error", err)
+	}
+	return h.inner.Recover(ctx)
+}
 
 // plan gives the inner handler the step this handler prepared for the item.
 func (h *StepHandler) plan(w agent.Work) (agent.Step, error) {
@@ -121,8 +134,13 @@ func (h *StepHandler) Handle(ctx context.Context, w agent.Work) (res agent.Resul
 		w.Began(ctx)
 	}
 	workspace := filepath.Join(h.Workspaces, w.Item.String())
+	var step agent.Step
 	// The workspace goes after the result is accepted, whether it was or not: a Station keeps no checkout of work it has finished with.
-	defer func() { err = errors.Join(err, os.RemoveAll(workspace)) }()
+	defer func() {
+		if rerr := os.RemoveAll(workspace); rerr != nil {
+			err = errors.Join(err, nameless(rerr))
+		}
+	}()
 	step, failure := h.prepareUntilStopped(ctx, w, work, workspace)
 	var out stepResult
 	if failure != "" {
@@ -140,7 +158,9 @@ func (h *StepHandler) Handle(ctx context.Context, w agent.Work) (res agent.Resul
 			h.sayWhy(work, &step, herr)
 		}
 		out = resultOf(inner, herr)
-		out.Artifacts, out.LogUnfinished = h.sendBytes(ctx, w, stream, workspace, work.Artifacts)
+		out = h.handOn(ctx, w, stream, workspace, work, &step, out)
+		out.Artifacts, out.LogUnfinished = h.sendBytes(ctx, w, stream, workspace, &step, work.Artifacts)
+		out.Tests = h.readTests(ctx, w, workspace, work, &step)
 	}
 	// Nothing of the step runs any more: from here a lease that cannot be renewed does not end the report. The item may have been lost before.
 	if w.IsLost() || (w.Ended != nil && !w.Ended()) {
@@ -157,12 +177,18 @@ func (h *StepHandler) Handle(ctx context.Context, w agent.Work) (res agent.Resul
 
 // sayWhy says in the Station's log why a step could not run, with the step's secrets masked: the result carries only a code.
 func (h *StepHandler) sayWhy(work stepWork, step *agent.Step, herr error) {
-	// A step with more secrets than the masker takes failed for that reason, which holds none of them.
-	why := herr
-	if masker, err := mask.New(step.Secrets...); err == nil {
-		why = masker.Hide(herr)
+	h.logger().Warn("a step could not run", "flight", work.Flight, "step", work.Step, "error", masked(step, herr))
+}
+
+// masked is an error as it may be written to a log, of the Station or of the step: with the step's secrets hidden. A step chooses the names of
+// its files, so an error that names one can hold a secret. A step with more secrets than the masker takes did not run for that reason, and that
+// reason, which holds none of them, is what is said.
+func masked(step *agent.Step, err error) error {
+	masker, merr := mask.New(step.Secrets...)
+	if merr != nil {
+		return merr
 	}
-	h.logger().Warn("a step could not run", "flight", work.Flight, "step", work.Step, "error", why)
+	return masker.Hide(err)
 }
 
 // logger is the Station's log, or one that says nothing.
@@ -226,7 +252,7 @@ func (r *running) abandon(ctx context.Context) {
 // the server reads what the Station wrote under its fence when it takes the result. A failure of either is the loss of that log or that
 // artifact, said in the Station's log, and never the step's outcome. unfinished says the log could not be ended, which the result says so
 // the person sees why it is missing.
-func (h *StepHandler) sendBytes(ctx context.Context, w agent.Work, stream *running, workspace string, set []artifactWork) (artifacts []artifactResult, unfinished bool) {
+func (h *StepHandler) sendBytes(ctx context.Context, w agent.Work, stream *running, workspace string, step *agent.Step, set []artifactWork) (artifacts []artifactResult, unfinished bool) {
 	if stream.logStream == nil {
 		return nil, false
 	}
@@ -239,8 +265,55 @@ func (h *StepHandler) sendBytes(ctx context.Context, w agent.Work, stream *runni
 	if len(set) == 0 {
 		return nil, unfinished
 	}
-	lim := artifactLimits{files: orDefault(h.ArtifactFiles, DefaultArtifactFiles), fileBytes: orDefault(h.ArtifactFileBytes, DefaultArtifactFileBytes), bytes: orDefault(h.ArtifactMax, DefaultArtifactBytes)}
-	return uploadArtifacts(ctx, stream.obj, limited(w, h.SendLimit), workspace, h.logDir, set, lim, log), unfinished
+	return uploadArtifacts(ctx, stream.obj, limited(w, h.SendLimit), workspace, h.logDir, set, h.packLimits(), func(name string, why error) {
+		log.Warn("an artifact of the step was not kept", "artifact", name, "error", masked(step, why))
+	}), unfinished
+}
+
+// packLimits are the bounds of one artifact and of one output.
+func (h *StepHandler) packLimits() artifactLimits {
+	return artifactLimits{files: orDefault(h.ArtifactFiles, DefaultArtifactFiles), fileBytes: orDefault(h.ArtifactFileBytes, DefaultArtifactFileBytes), bytes: orDefault(h.ArtifactMax, DefaultArtifactBytes)}
+}
+
+// handOn sends the outputs of a step that ended well. One that cannot be handed on makes the step a failed one, and its log says which and why:
+// the steps that need it would fail for it later and not know the reason. It comes before the log is ended.
+func (h *StepHandler) handOn(ctx context.Context, w agent.Work, stream *running, workspace string, work stepWork, step *agent.Step, out stepResult) stepResult {
+	if out.Outcome != outcomeSucceeded || len(work.Outputs) == 0 {
+		return out
+	}
+	code, failed, why := stepOutputNotKept, work.Outputs[0].Name, errors.New("the Station has no way to send it")
+	if stream.logStream != nil {
+		out.Outputs, code, failed, why = sendOutputs(ctx, stream.obj, limited(w, h.SendLimit), workspace, h.logDir, work.Outputs, h.packLimits())
+	}
+	if code == "" {
+		return out
+	}
+	why = masked(step, why)
+	h.logger().Warn("an output of the step was not handed on", "item", w.Item.String(), "output", failed, "code", code, "error", why)
+	if err := addNote(filepath.Join(h.logDir, w.Item.String()+".log"), "the step failed: its output "+failed+" was not handed on", why); err != nil {
+		h.logger().Warn("the log of the step does not say why its output was not handed on", "error", err)
+	}
+	out.Outcome, out.Code, out.Output, out.Outputs = outcomeFailed, code, failed, nil
+	return out
+}
+
+// addNote writes a line of the Station's own, with the reason, at the end of the log of a step that has ended, as the lines at its start are written.
+func addNote(file, note string, why error) (err error) {
+	root, err := os.OpenRoot(filepath.Dir(file))
+	if err != nil {
+		return err
+	}
+	defer func() { err = errors.Join(err, root.Close()) }()
+	f, err := root.OpenFile(filepath.Base(file), os.O_APPEND|os.O_WRONLY, 0)
+	if err != nil {
+		return err
+	}
+	defer func() { err = errors.Join(err, f.Close()) }()
+	if _, err = f.WriteString("\n"); err != nil { // the last line of the step may have no end
+		return err
+	}
+	slog.New(slog.NewTextHandler(f, nil)).Error(note, "reason", why)
+	return nil
 }
 
 func orDefault(v, def int64) int64 {
@@ -278,29 +351,103 @@ func (h *StepHandler) prepare(ctx context.Context, w agent.Work, work stepWork, 
 		run.Branch = strings.TrimPrefix(work.Ref, "refs/heads/") // the full name of the ref, as a rule of the ceiling names a branch
 	}
 	step := agent.Step{Image: work.Image.Ref, Commands: []string{work.Run}, Timeout: time.Duration(work.TimeoutSeconds) * time.Second,
-		Notes: withheldNotes(work)}
-	for _, e := range work.Env {
-		if !envName.MatchString(e.Name) || strings.ContainsRune(e.Value, 0) {
-			return agent.Step{}, stepCouldNotRun
-		}
-		step.Env = append(step.Env, e.Name+"="+e.Value)
+		Notes: withheldNotes(work), Size: agent.Size(work.Resources)}
+	var ok bool
+	if step.Env, ok = environment(work.Env); !ok {
+		return agent.Step{}, stepCouldNotRun
+	}
+	if step.Services, ok = servicesOf(work.Services); !ok {
+		return agent.Step{}, stepCouldNotRun
 	}
 	for _, s := range work.Secrets {
 		// The second line behind the server: a secret is resolved only for a step whose full ref is one the secret may be used on.
 		if !refAllowed(work.Ref, work.RefKind, s.Refs) {
 			return agent.Step{}, stepSecretUnavailable
 		}
-		value, ok := secret(ctx, w, s, run)
+		grant, ok := secret(ctx, w, s, run)
 		if !ok || !envName.MatchString(s.Name) {
 			return agent.Step{}, stepSecretUnavailable
 		}
-		step.Env = append(step.Env, s.Name+"="+value)
-		step.Secrets = append(step.Secrets, value)
+		if grant.Files != nil {
+			// A store that makes files (ecr): the variable names the directory they are in.
+			step.Files = append(step.Files, agent.StepFiles{Name: s.Name, Files: grant.Files})
+			step.Env = append(step.Env, s.Name+"="+path.Join(agent.FilesAt, s.Name))
+			step.Secrets = append(step.Secrets, grant.Masks...)
+			continue
+		}
+		step.Env = append(step.Env, s.Name+"="+grant.Value)
+		step.Secrets = append(step.Secrets, grant.Value)
 	}
-	if code := h.checkout(ctx, work, workspace, run); code != "" {
+	committed, code := h.checkout(ctx, work, workspace, run)
+	if code != "" {
 		return agent.Step{}, code
 	}
+	step.Env = append(step.Env, commitTime(committed, work.Env)...)
+	if len(work.Inputs) > 0 {
+		if err := h.fetchInputs(ctx, w, work, workspace); err != nil {
+			h.logger().Warn("a step does not start without the files of the steps it needs", "flight", work.Flight, "step", work.Step, "error", masked(&step, err))
+			return agent.Step{}, stepInputUnavailable
+		}
+	}
 	return step, ""
+}
+
+// fetchInputs puts what the steps before handed on into the workspace.
+func (h *StepHandler) fetchInputs(ctx context.Context, w agent.Work, work stepWork, workspace string) error {
+	c, err := callerOf(h.Caller, w)
+	if err != nil {
+		return err
+	}
+	return placeInputs(ctx, c, limited(w, h.SendLimit), workspace, h.logDir, work.Inputs)
+}
+
+// environment is the variables of a step or a service as NAME=value; ok is false for one that cannot be a variable.
+func environment(env []envWork) (out []string, ok bool) {
+	for _, e := range env {
+		if !envName.MatchString(e.Name) || strings.ContainsRune(e.Value, 0) {
+			return nil, false
+		}
+		out = append(out, e.Name+"="+e.Value)
+	}
+	return out, true
+}
+
+// serviceName is the form of a service's name, which becomes part of the name of a container.
+var serviceName = regexp.MustCompile(`^[a-z0-9]([a-z0-9-]{0,38}[a-z0-9])?$`)
+
+// servicesOf are the services to start beside the step; ok is false when one is not well formed, so that no step runs without a service it
+// asked for.
+func servicesOf(work []serviceWork) (out []agent.Service, ok bool) {
+	for _, w := range work {
+		env, fine := environment(w.Env)
+		if !fine || !serviceName.MatchString(w.Name) || w.Image == "" || w.MemoryBytes < 0 || w.CPUMillis < 0 {
+			return nil, false
+		}
+		s := agent.Service{Name: w.Name, Image: w.Image, Env: env, Command: w.Command, CPUMillis: w.CPUMillis, MemoryBytes: w.MemoryBytes}
+		if w.Ready != nil {
+			if s.Ready = readyOf(*w.Ready); s.Ready == nil {
+				return nil, false
+			}
+		}
+		out = append(out, s)
+	}
+	return out, true
+}
+
+// readyOf is the check of a service, nil for one the Station does not know or that lacks what it checks.
+func readyOf(r readyWork) *agent.Ready {
+	out := &agent.Ready{Every: time.Duration(r.EverySeconds) * time.Second, Within: time.Duration(r.WithinSeconds) * time.Second}
+	switch {
+	case r.Kind == "run" && r.Run != "":
+		out.Run = r.Run
+	case r.Kind == "tcp" && r.Port > 0:
+		out.TCP = r.Port
+	case r.Kind == "http" && r.Port > 0:
+		out.HTTP, out.Path = r.Port, r.Path
+	default:
+		return nil
+	}
+	return out
 }
 
 // refAllowed says whether a secret may be used at the ref: the step has a full ref that is not a commit, and one of the secret's patterns
@@ -357,43 +504,57 @@ func oneLine(s string) string {
 }
 
 // secret resolves one reference of the step through the Station's layer, as a value of its environment.
-func secret(ctx context.Context, w agent.Work, s secretWork, run secrets.Request) (string, bool) {
+func secret(ctx context.Context, w agent.Work, s secretWork, run secrets.Request) (secrets.Grant, bool) {
 	if w.Secrets == nil {
-		return "", false
+		return secrets.Grant{}, false
 	}
 	run.Ref = secrets.Ref{Store: s.Store, Key: s.Key, Field: s.Field}
 	run.Use = secrets.UseEnv
 	grant, err := w.Secrets.Resolve(ctx, run)
 	if err != nil {
-		return "", false
+		return secrets.Grant{}, false
 	}
-	return grant.Value, true
+	return grant, true
 }
 
-// checkout makes the workspace: a clone of the Flight's commit when the step asks for one, an empty directory when it does not.
-func (h *StepHandler) checkout(ctx context.Context, work stepWork, workspace string, run secrets.Request) string {
+// commitTime is the variables that say when the commit of the checkout was made, in words and in the number that build tools read for a build
+// that gives the same bytes each time. A step without a checkout has none, and what the file writes itself stays.
+func commitTime(at time.Time, written []envWork) []string {
+	if at.IsZero() {
+		return nil
+	}
+	out := []string{"LAUNCHWAY_COMMIT_TIME=" + at.Format(time.RFC3339)}
+	if slices.ContainsFunc(written, func(e envWork) bool { return e.Name == "SOURCE_DATE_EPOCH" }) {
+		return out
+	}
+	return append(out, "SOURCE_DATE_EPOCH="+strconv.FormatInt(at.Unix(), 10))
+}
+
+// checkout makes the workspace: a clone of the Flight's commit when the step asks for one, and then it says when the commit was made; an
+// empty directory when it does not.
+func (h *StepHandler) checkout(ctx context.Context, work stepWork, workspace string, run secrets.Request) (committed time.Time, code string) {
 	if !work.Checkout.Enabled {
 		if os.MkdirAll(workspace, 0o700) != nil {
-			return stepCouldNotRun
+			return committed, stepCouldNotRun
 		}
-		return ""
+		return committed, ""
 	}
 	auth, err := authOf(work.Credential, work.CloneToken, work.RepositoryURL, run)
 	if err != nil {
-		return stepCouldNotRun
+		return committed, stepCouldNotRun
 	}
 	// What an earlier try of this item left is not a checkout of this one.
 	if os.RemoveAll(workspace) != nil {
-		return stepCouldNotRun
+		return committed, stepCouldNotRun
 	}
 	history := git.HistoryShallow
 	if work.Checkout.Depth == 0 {
 		history = git.HistoryFull
 	}
 	src := git.Source{URL: work.RepositoryURL, Ref: work.Commit, Auth: auth}
-	co := git.Checkout{History: history, Sparse: work.Checkout.Sparse, Submodules: work.Checkout.Submodules != "off", LargeFiles: work.Checkout.LargeFiles}
+	co := git.Checkout{History: history, Sparse: work.Checkout.Sparse, Submodules: work.Checkout.Submodules != "off", LargeFiles: work.Checkout.LargeFiles, CommittedAt: &committed}
 	if _, err = h.Git.Clone(ctx, src, workspace, co); err != nil {
-		code := stepCouldNotRun
+		code = stepCouldNotRun
 		switch {
 		case git.Refused(err):
 			code = stepRefused
@@ -403,9 +564,9 @@ func (h *StepHandler) checkout(ctx context.Context, work stepWork, workspace str
 		if ctx.Err() == nil {
 			h.logger().Warn("the Station could not read the repository", "flight", work.Flight, "step", work.Step, "reason", code)
 		}
-		return code
+		return committed, code
 	}
-	return ""
+	return committed, ""
 }
 
 // resultOf is the module's result for what the agent's step handler gave: the outcome, the code the module knows, the exit status and the

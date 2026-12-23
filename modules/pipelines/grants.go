@@ -36,6 +36,8 @@ const (
 	GrantToPipeline   = "pipeline"
 	// WithheldNoGrant: no grant covers the secret for the pipeline.
 	WithheldNoGrant = "no_grant"
+	// WithheldLateGrant: the grants that cover the secret were made after what the Flight runs was asked for.
+	WithheldLateGrant = "granted_after_start"
 )
 
 // The kinds of entry a grant makes. The entry names the secret reference, never a value.
@@ -43,6 +45,8 @@ const (
 	KindSecretGranted  entry.Kind = "pipelines.secret_granted"
 	KindSecretRevoked  entry.Kind = "pipelines.secret_revoked"
 	KindSecretWithheld entry.Kind = "pipelines.secret_withheld"
+	// KindReadFrom says where a Station was given the definition of a Flight to read from.
+	KindReadFrom entry.Kind = "pipelines.definition_source"
 )
 
 var (
@@ -179,7 +183,8 @@ func validRepositoryGrant(in NewGrant) error {
 // repository the Git module does not know, or a pipeline that is not live (one in the trash keeps its grants and is not granted to), is
 // not found, and a pipeline that is not what the one who grants saw is refused. A grant to a repository covers the pipelines whose
 // definition paths it names, or any pipeline of it when the one who grants says so, which the entry shows. The
-// Organization holds a limited number of grants, counted on a row that is held while the grant is made. The one who grants is the unit's actor; the route that calls this holds secrets.grant.
+// Organization holds a limited number of grants, counted on a row that is held while the grant is made. The one who grants is the unit's
+// actor; the route that calls this holds secrets.grant. A grant is never changed: a wider one is another grant, with a time of its own.
 func (r *Records) CreateGrant(ctx context.Context, u *work.Unit, in NewGrant) (Grant, error) {
 	if in.Use == "" {
 		in.Use = UseSecret
@@ -315,6 +320,25 @@ func (g Grant) reaches(pr pipelinesdb.PipelinesPipeline) bool {
 	return pr.RepositoryID != nil && g.TargetID == *pr.RepositoryID && (g.AnyPipeline || slices.Contains(g.DefinitionPaths, pr.DefinitionPath))
 }
 
+// grantedBefore keeps the grants that were made before a time, both by the clock of the database.
+func grantedBefore(grants []Grant, at time.Time) []Grant {
+	return slices.DeleteFunc(slices.Clone(grants), func(g Grant) bool { return !g.CreatedAt.Before(at) })
+}
+
+// askedAt is when what a Flight runs was asked for, which the grants must be older than: a person who grants a secret has seen what was there,
+// and not what ran before. It is the start of the Flight, the push for one that a push started, and the first of the family for a repeat, unless
+// a person who is signed in started the repeat, which is a decision to run it with what is granted now. A Flight of a
+// build that did not keep the time counts from its own start.
+func askedAt(fl pipelinesdb.PipelinesFlight) time.Time {
+	switch {
+	case fl.RepeatedInPersonAt != nil:
+		return *fl.RepeatedInPersonAt
+	case fl.AskedAt != nil:
+		return *fl.AskedAt
+	}
+	return fl.CreatedAt
+}
+
 // covered says whether some grant for a use covers the secret reference.
 func covered(grants []Grant, use string, ref keys.SecretRef) bool {
 	for _, g := range grants {
@@ -353,6 +377,8 @@ func grantKinds() []entry.Spec {
 	return []entry.Spec{
 		{Kind: KindSecretGranted, Explain: "The use of a secret reference was granted to a repository or a pipeline; the entry names the reference, never a value.", Fields: fields},
 		{Kind: KindSecretRevoked, Explain: "A grant of the use of a secret reference was taken away; the entry names the reference, never a value.", Fields: fields},
+		{Kind: KindReadFrom, Explain: "A Station was given where to read the definition of a Flight from: the address, the file and the default branch, which a pool that takes only what it lists goes by.",
+			Fields: []entry.Field{{Name: "flight", Type: entry.FieldUUID}, {Name: "address", Type: entry.FieldString, Max: 256}, {Name: "file", Type: entry.FieldString, Max: 256}, {Name: "branch", Type: entry.FieldString, Max: 256}}},
 		{Kind: KindSecretWithheld, Explain: "A step was read and given none of the secrets it names, or only some: the reason and the first reference that was withheld.",
 			Fields: []entry.Field{{Name: "flight", Type: entry.FieldUUID}, {Name: "step", Type: entry.FieldString, Max: 64}, {Name: "reason", Type: entry.FieldString, Max: 32},
 				{Name: "withheld", Type: entry.FieldInt}, {Name: "first", Type: entry.FieldString, Max: 256}}},

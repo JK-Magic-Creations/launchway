@@ -16,7 +16,7 @@ question: "How does an operator open and close an Organization, and how do its p
 
 In scope: the operator's operations on Organizations (`kernel/orgs`), and the people of an Organization in the identity part (`kernel/access`): the first Owner's invitation, person sign-in, person sessions, the person's own account, the permission catalog, the `Authorizer` for members, the host's recovery code for a person, and the deletion participant `access`.
 
-Out of scope: inviting and removing members, which is on [Members: inviting and removing](members.md), roles other than `owner` and `viewer` in the database, the erasure of a person, passwords, Stations and agents. The operator's own sign-in is on [Operator access](index.md).
+Out of scope: inviting and removing members, which is on [Members: inviting and removing](members.md), roles other than the four a member can hold, the erasure of a person, passwords, Stations and agents. The operator's own sign-in is on [Operator access](index.md).
 
 The callers are the API server, for every request; the server's wiring, which makes the services; and the host command `recovery-code`.
 
@@ -168,7 +168,7 @@ erDiagram
 
 - **A global table of memberships.** Rejected: a blind index of the person inside each Organization's walled rows. The sign-in must find the member from the passkey before the Organization's transaction, and an index sealed per Organization cannot be searched across them. Cost: the installation knows which random person id is a member of which Organization, with no name or address.
 - **The link in the fragment.** Rejected: a query parameter or a path segment, which a server log, a proxy and a referrer keep. Cost: the link needs a page that reads the fragment and posts it once.
-- **Owner and Viewer only.** The catalog names more roles, and the database allows these two. Cost: further roles need a migration.
+- **Four roles for members.** The catalog names more roles, and the database allows a member `owner`, `maintainer`, `developer` and `viewer`. Cost: a further role needs a migration.
 - **A notice queue for the Organization's ledger.** Rejected: writing the Organization's ledger in the transaction of the state change, which is global work and cannot bind an Organization; and writing it in the next transaction, which a crash between the two loses. The notice is a row written with the change and deleted in the transaction that records it. Cost: the ledger can be up to a second behind the trail when the immediate delivery fails, and an entry whose delivery failed arrives after later ones, so the entry says when the change was made (`changed_at`).
 - **Person ids kept operational.** The person id is a primary and a foreign key, and the classification rule never lets a key be personal: it travels into every index and plan. Each person id column says, in its note, that it is a pseudonymous reference to a person with no name or address beside it. Cost: an export of personal data finds the person through `kernel.people`, not through every table that names the id.
 
@@ -178,7 +178,7 @@ Integration tests against PostgreSQL: `kernel/access/people_test.go`, `kernel/or
 
 ## Known limits
 
-- A role change other than between `owner` and `viewer` is not offered.
+- A member cannot hold the roles `reporter`, `billing`, `auditor` and `people_admin`.
 - A sole Owner who loses the only passkey cannot get back in from inside the product: only a recovery code printed on the host restores access.
 - A person whose last membership ends is removed a day later (IAM-36); erasing a person at once, as an operation of its own, is not built.
 - An operator who accepts a first Owner's invitation from a browser where they are not signed in is not seen: the ledger cannot tell that acceptance from anyone else's.

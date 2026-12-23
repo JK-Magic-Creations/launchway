@@ -9,6 +9,8 @@ import (
 	"strings"
 	"sync/atomic"
 
+	"github.com/google/uuid"
+
 	"github.com/jk-magic-creations/launchway-kernel/kernel/api"
 	"github.com/jk-magic-creations/launchway-kernel/modules/git/gitview"
 )
@@ -18,6 +20,8 @@ import (
 // DiskLink.SetBrowser). Each read runs Git under bounds of time, output and concurrency.
 type Browser interface {
 	Refs(ctx context.Context, c gitview.Caller, q gitview.RefQuery) (gitview.RefPage, error)
+	// Names are every branch and tag, by full name, each with the commit it ends at.
+	Names(ctx context.Context, c gitview.Caller) ([]gitview.RefAt, error)
 	Commits(ctx context.Context, c gitview.Caller, q gitview.CommitQuery) (gitview.CommitPage, error)
 	Commit(ctx context.Context, c gitview.Caller, rev, path string) (gitview.Commit, error)
 	Raw(ctx context.Context, c gitview.Caller, rev, path string) ([]byte, error)
@@ -39,6 +43,15 @@ func (l *DiskLink) SetBrowser(b Browser) error {
 	return nil
 }
 
+// Browser is the Browser the link was given, once it was: what a server with the disk answers its cell peers with.
+func (l *DiskLink) Browser() (Browser, bool) {
+	b := l.browse.b.Load()
+	if b == nil {
+		return nil, false
+	}
+	return *b, true
+}
+
 // browser is the Browser of the module's disk, or an error that says there is none yet.
 func (h *Hosting) browser() (Browser, error) {
 	if h.browse != nil {
@@ -55,12 +68,31 @@ func (h *Hosting) browser() (Browser, error) {
 	return *b, nil
 }
 
+// Covered counts the branches and tags of a repository for which covers answers true, for the server's wiring: another part asks what a
+// pattern it was given comes to. source gives the Git of this server, or of the one that has the repositories. The Organization is the
+// caller, for the share of the reads it may take.
+func Covered(ctx context.Context, source func() (Browser, bool), org, repo uuid.UUID, covers func(ref string) bool, limit int) (gitview.CoveredRefs, error) {
+	b, ok := source()
+	if !ok {
+		return gitview.CoveredRefs{}, gitview.ErrNotReady
+	}
+	names, err := b.Names(ctx, gitview.Caller{Key: org.String(), Organization: org, Repository: repo})
+	if err != nil {
+		return gitview.CoveredRefs{}, err
+	}
+	return gitview.Cover(names, covers, limit), nil
+}
+
 // browseProblem turns the errors of a read into the API's.
 func browseProblem(err error) error {
 	var r *gitview.Refusal
 	switch {
 	case err == nil:
 		return nil
+	case errors.Is(err, gitview.ErrNoRepository):
+		// The caller found the live record and may read it, so the repository is one the platform keeps: the disk does not have it
+		// (yet). It is never answered as not found, which would send the caller to check the name and the permission.
+		return api.NewError("unavailable", "The repository is not on the Git server: it is being made, or its making failed. Try again in a moment.").WithRetryAfter(5)
 	case errors.As(err, &r) && errors.Is(err, gitview.ErrNotFound):
 		return api.NewError("not_found", r.Detail+".")
 	case errors.Is(err, gitview.ErrNotFound):
@@ -71,6 +103,8 @@ func browseProblem(err error) error {
 		return api.NewError("unprocessable", "The answer is larger than a read may give: ask for less, or for a narrower path.")
 	case errors.Is(err, gitview.ErrBusy):
 		return api.NewError("unavailable", "The server is busy with other reads. Try again in a moment.").WithRetryAfter(5)
+	case errors.Is(err, gitview.ErrUnreachable):
+		return api.NewError("unavailable", "The Git server cannot be reached. Try again in a moment.").WithRetryAfter(5)
 	case errors.Is(err, gitview.ErrNotReady):
 		return api.NewError("unavailable", "The Git storage is not ready. Try again in a moment.").WithRetryAfter(30)
 	}
@@ -158,7 +192,7 @@ func (h *Hosting) listCommits(ctx context.Context, call *api.OrgCall, _ api.None
 	}
 	got, err := b.Commits(ctx, c, gitview.CommitQuery{Rev: rev, Path: path, Skip: skip, Limit: page.Limit})
 	if err != nil {
-		return CommitPageBody{}, browseProblem(err)
+		return CommitPageBody{}, browseProblem(missingRef(ctx, b, c, r, err))
 	}
 	out := CommitPageBody{Items: entriesOf(got.Items)}
 	if got.More {
@@ -189,7 +223,7 @@ func (h *Hosting) listTree(ctx context.Context, call *api.OrgCall, _ api.None) (
 	q.Path, _ = call.Query("path")
 	out, err := b.Tree(ctx, c, q)
 	out.Entries = orEmpty(out.Entries)
-	return out, browseProblem(err)
+	return out, browseProblem(missingRef(ctx, b, c, r, err))
 }
 
 func (h *Hosting) getBlob(ctx context.Context, call *api.OrgCall, _ api.None) (gitview.Blob, error) {
@@ -199,7 +233,7 @@ func (h *Hosting) getBlob(ctx context.Context, call *api.OrgCall, _ api.None) (g
 	}
 	path, _ := call.Query("path")
 	out, err := b.Blob(ctx, c, queryOr(call, "ref", defaultRev(r)), path)
-	return out, browseProblem(err)
+	return out, browseProblem(missingRef(ctx, b, c, r, err))
 }
 
 // getRaw gives a file's bytes as a download: an attachment of the type that is never shown, so that what a repository holds is never
@@ -214,7 +248,7 @@ func (h *Hosting) getRaw(ctx context.Context, call *api.OrgCall, _ api.None) (ap
 	return api.File{Open: func(ctx context.Context, _ api.ByteRange) (io.ReadCloser, api.FileInfo, error) {
 		data, err := b.Raw(ctx, c, rev, path)
 		if err != nil {
-			return nil, api.FileInfo{}, browseProblem(err)
+			return nil, api.FileInfo{}, browseProblem(missingRef(ctx, b, c, r, err))
 		}
 		size := int64(len(data))
 		info := api.FileInfo{Media: "application/octet-stream", Name: downloadName(path), Total: size, Length: size}
@@ -255,7 +289,7 @@ func (h *Hosting) compare(ctx context.Context, call *api.OrgCall, _ api.None) (g
 	q.Path, _ = call.Query("path")
 	out, err := b.Compare(ctx, c, q)
 	out.Commits, out.Files = entriesOf(out.Commits), orEmpty(out.Files)
-	return out, browseProblem(err)
+	return out, browseProblem(missingRef(ctx, b, c, r, err))
 }
 
 func (h *Hosting) blame(ctx context.Context, call *api.OrgCall, _ api.None) (gitview.Blame, error) {
@@ -269,7 +303,7 @@ func (h *Hosting) blame(ctx context.Context, call *api.OrgCall, _ api.None) (git
 	q.To, _ = call.QueryInt("to")
 	out, err := b.Blame(ctx, c, q)
 	out.Lines, out.Commits = orEmpty(out.Lines), orEmpty(out.Commits)
-	return out, browseProblem(err)
+	return out, browseProblem(missingRef(ctx, b, c, r, err))
 }
 
 // defaultRev is the default branch as the full name of its ref: a branch may be named "@", or as a commit id is, and the short name would be

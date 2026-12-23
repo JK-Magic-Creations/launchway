@@ -9,14 +9,15 @@ import (
 	"strings"
 
 	"gopkg.in/yaml.v3"
+
+	"github.com/jk-magic-creations/launchway-kernel/kernel/access/stationrule"
 )
 
 var (
-	serviceNameRe = regexp.MustCompile(serviceNamePattern)
-	poolNameRe    = regexp.MustCompile(poolNamePattern)
-	cpuRe         = regexp.MustCompile(cpuPattern)
-	memoryRe      = regexp.MustCompile(memoryPattern)
-	httpPathRe    = regexp.MustCompile(httpPathPattern)
+	containerNameRe = regexp.MustCompile(containerNamePattern)
+	cpuRe           = regexp.MustCompile(cpuPattern)
+	memoryRe        = regexp.MustCompile(memoryPattern)
+	httpPathRe      = regexp.MustCompile(httpPathPattern)
 )
 
 const (
@@ -78,11 +79,12 @@ func (p *parser) parseStation(n *yaml.Node, at string) *Station {
 		switch name {
 		case "pool":
 			if text, good := p.text(v, at+".pool"); good {
-				if !poolNameRe.MatchString(text) {
-					p.fail(v, at+".pool", CodeValue, fmt.Sprintf("%q is not a pool name", text), "use lower-case letters, digits, dots, underscores and hyphens, at most 63 characters")
+				if !stationrule.Pool(text) {
+					p.fail(v, at+".pool", CodeValue, fmt.Sprintf("%q is not a pool name", text), "a pool's name is lower-case letters, digits and hyphens, beginning with a letter, at most 40 characters")
 					return
 				}
 				s.Pool = text
+				p.pools = append(p.pools, PoolUse{Path: at + ".pool", Pool: text, Line: v.Line, Column: v.Column})
 			}
 		case "labels":
 			s.Labels = p.labels(v, at+".labels")
@@ -104,8 +106,8 @@ func (p *parser) labels(n *yaml.Node, at string) []string {
 	out := make([]string, 0, len(items))
 	for _, it := range items {
 		switch {
-		case !poolNameRe.MatchString(it.value):
-			p.fail(it.node, it.path, CodeValue, fmt.Sprintf("%q is not a label", it.value), "use lower-case letters, digits, dots, underscores and hyphens, at most 63 characters")
+		case !stationrule.Label(it.value):
+			p.fail(it.node, it.path, CodeValue, fmt.Sprintf("%q is not a label", it.value), "use lower-case letters, digits, dots, underscores, hyphens and equals signs, at most 63 characters")
 		case slices.Contains(out, it.value):
 			p.fail(it.node, it.path, CodeValue, fmt.Sprintf("the label %q is listed twice", it.value), "remove one")
 		default:
@@ -325,73 +327,6 @@ func (p *parser) parseIfDisconnected(n *yaml.Node, at string) string {
 	return ""
 }
 
-// parseServices reads the services of the file.
-func (p *parser) parseServices(d *Definition, n *yaml.Node) {
-	if isNull(n) {
-		return
-	}
-	d.Services = map[string]Service{}
-	p.object2(n, "services", "services", func(k, v *yaml.Node) {
-		at := join("services", k.Value)
-		switch {
-		case len(d.Services) >= p.limits.Services:
-			if len(d.Services) == p.limits.Services {
-				p.failLimit(k, "services", "services", fmt.Sprintf("the file defines more than %d services", p.limits.Services), "")
-				d.Services[""] = Service{}
-			}
-			return
-		case !serviceNameRe.MatchString(k.Value):
-			p.fail(k, at, CodeValue, fmt.Sprintf("%q is not a valid service name", k.Value), "use lower-case letters, digits and hyphens, starting and ending with a letter or digit, at most 40 characters")
-			return
-		case k.Value == "workspace" || strings.HasPrefix(k.Value, "image-"):
-			p.fail(k, at, CodeReserved, fmt.Sprintf("the service name %q is reserved", k.Value), "choose another name")
-			return
-		}
-		if sv, ok := p.parseService(k, v, at); ok {
-			d.Services[k.Value] = sv
-		}
-	})
-	delete(d.Services, "")
-	if len(d.Services) == 0 {
-		d.Services = nil
-	}
-}
-
-func (p *parser) parseService(k, v *yaml.Node, at string) (Service, bool) {
-	sv := Service{Env: map[string]string{}}
-	var haveImage bool
-	if isNull(v) {
-		p.fail(k, at, CodeRequired, "the service has no keys", "write image: registry.example/postgres:17")
-		return sv, false
-	}
-	if !p.object(v, at, p.g.service, func(name string, _, val *yaml.Node) {
-		kp := at + "." + name
-		switch name {
-		case "image":
-			if img := p.image(val, kp); img != nil {
-				sv.Image, haveImage = *img, true
-			}
-		case "env":
-			sv.Env, _ = p.parseEnv(val, kp)
-		case "command":
-			sv.Command = p.command(val, kp)
-		case "ready":
-			sv.Ready = p.parseReady(val, kp)
-		case "cpu":
-			sv.CPUMillis, _ = p.cpu(val, kp)
-		case "memory":
-			sv.MemoryBytes, _ = p.memory(val, kp)
-		}
-	}) {
-		return sv, false
-	}
-	if !haveImage {
-		p.fail(k, at+".image", CodeRequired, "the service has no image", "write image: registry.example/postgres:17")
-		return sv, false
-	}
-	return sv, true
-}
-
 func (p *parser) command(n *yaml.Node, at string) []string {
 	items, _ := p.stringList(n, at)
 	out := make([]string, 0, len(items))
@@ -501,12 +436,15 @@ func (p *parser) between(n *yaml.Node, at string, lo, hi int) (int, bool) {
 	return secs, true
 }
 
-// stepServices reads the services a step starts. names are the services the file defines.
+// stepServices reads the services a step starts. names are the services among the containers.
 func (p *parser) stepServices(r *stepRead, n *yaml.Node, names []string) []string {
 	at := r.path + ".services"
+	if n.Kind == yaml.ScalarNode && n.Value == "all" {
+		return slices.Clone(names)
+	}
 	if n.Kind != yaml.SequenceNode {
 		if n.Kind != yaml.AliasNode {
-			p.fail(n, at, CodeType, fmt.Sprintf("%s must be a list of service names, but this is %s", at, describe(n)), "write services: [db], or services: [] for none")
+			p.fail(n, at, CodeType, fmt.Sprintf("%s must be a list of service names, but this is %s", at, describe(n)), "write services: [db], services: [] for none, or services: all")
 		}
 		return nil
 	}
@@ -515,11 +453,11 @@ func (p *parser) stepServices(r *stepRead, n *yaml.Node, names []string) []strin
 	for _, it := range items {
 		switch {
 		case !slices.Contains(names, it.value):
-			have := "the file defines no services"
+			have := "the file names no services"
 			if len(names) > 0 {
 				have = "the services are " + strings.Join(names, ", ")
 			}
-			p.fail(it.node, it.path, CodeValue, fmt.Sprintf("%q is not a service of the pipeline: %s", it.value, have), "define it under the top-level services")
+			p.fail(it.node, it.path, CodeValue, fmt.Sprintf("%q is not a service of the pipeline: %s", it.value, have), "name it under the top-level containers, with service: true")
 		case slices.Contains(out, it.value):
 			p.fail(it.node, it.path, CodeValue, fmt.Sprintf("the service %q is listed twice", it.value), "remove one")
 		default:

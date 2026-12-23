@@ -8,7 +8,9 @@ import (
 	"fmt"
 	"maps"
 	"slices"
+	"strconv"
 	"strings"
+	"time"
 	"unicode/utf8"
 
 	"github.com/google/uuid"
@@ -131,6 +133,9 @@ func (h *Hosting) recordPush(ctx context.Context, u *work.Unit, repository uuid.
 			return err
 		}
 	}
+	if err := h.wantMaintain(ctx, u, repository); err != nil {
+		return err
+	}
 	// The repository changed, so its push mirrors are out of date, in this same unit: a push that is recorded is heard by every mirror.
 	return h.markMirrorsDue(ctx, u, repository)
 }
@@ -172,6 +177,8 @@ type RefUpdatedSignal struct {
 	// Order is the number the push was given in its Organization, in the unit that recorded it: a push that follows another has a larger
 	// one, whatever the clocks say, and a reader orders the pushes of a ref by it.
 	Order int64 `json:"order"`
+	// RecordedAt is when the push was recorded, by the clock of the database.
+	RecordedAt time.Time `json:"recorded_at"`
 	// Push is the id of the push the ref moved in, the same for every ref of it and different for every push, even of the same move.
 	Push uuid.UUID `json:"push"`
 	// PusherKind and Pusher name who pushed, and Holds lists the permissions the door asked after that the pusher holds.
@@ -191,12 +198,12 @@ func (h *Hosting) sendRefUpdated(ctx context.Context, u *work.Unit, repository u
 	if h.signals == nil || !utf8.ValidString(name) {
 		return nil
 	}
-	order, err := gitdb.New(u.Tx()).NextPushOrder(ctx, gitdb.NextPushOrderParams{OrgID: u.Organization(), ID: uuid.New()})
+	next, err := gitdb.New(u.Tx()).NextPushOrder(ctx, gitdb.NextPushOrderParams{OrgID: u.Organization(), ID: uuid.New()})
 	if err != nil {
 		return err
 	}
 	body := RefUpdatedSignal{Repository: repository, Ref: name, Old: ids.Old, New: ids.New, Changed: []string{}, ChangedKnown: ids.ChangedKnown,
-		Order: order, Push: by.push, PusherKind: by.kind, Pusher: by.id, Holds: append([]string{}, ids.Held...), HoldsUnknown: ids.HeldUnknown}
+		Order: next.LastOrder, RecordedAt: next.RecordedAt, Push: by.push, PusherKind: by.kind, Pusher: by.id, Holds: append([]string{}, ids.Held...), HoldsUnknown: ids.HeldUnknown}
 	if ids.ChangedKnown {
 		body.Changed = ids.Changed
 		if raw, err := json.Marshal(body); err != nil || len(raw) > module.MaxSignalPayload-1024 {
@@ -238,8 +245,17 @@ func (h *Hosting) sendRemoved(ctx context.Context, u *work.Unit, repository uuid
 	return h.signals.Send(ctx, u, SignalRemoved, repository, RemovedSignal{Repository: repository})
 }
 
-// LookupRepository is the lookup of a live repository by id, for the modules that link to one.
+// LookupRepository is the lookup of a live repository by id, for the modules that link to one. Beside the name, the default branch, the address
+// and the protected refs it says the number of the last push (AttributeLastPush).
 const LookupRepository = "git.repository"
+
+// AttributeLastPush is the attribute of a found repository that holds, in decimal, the number (RefUpdatedSignal.Order) of the last push recorded in
+// the Organization, 0 before the first: every push recorded later has a larger one, and every one before has not, whenever its signal arrives.
+const AttributeLastPush = "last_push_order"
+
+// AttributeDefaultBranchSet is the attribute of a repository that says when its default branch was last made another (RFC 3339), by the clock of
+// the database. A repository whose default branch never changed has none.
+const AttributeDefaultBranchSet = "default_branch_set_at"
 
 // lookupRepository says whether an id names a live repository of the unit's Organization.
 func (h *Hosting) lookupRepository(ctx context.Context, u *work.Unit, id uuid.UUID) (module.Found, bool, error) {
@@ -265,6 +281,14 @@ func (h *Hosting) lookupRepository(ctx context.Context, u *work.Unit, id uuid.UU
 	}
 	if h.cfg.CloneBase != "" {
 		found.Address = strings.TrimSuffix(h.cfg.cloneHTTPS(u.Slug(), row.Name), ".git")
+	}
+	last, err := pushFloor(ctx, u)
+	if err != nil {
+		return module.Found{}, false, err
+	}
+	found.Attributes = map[string]string{AttributeLastPush: strconv.FormatInt(last, 10)}
+	if row.DefaultBranchSetAt != nil {
+		found.Attributes[AttributeDefaultBranchSet] = row.DefaultBranchSetAt.UTC().Format(time.RFC3339Nano)
 	}
 	return found, true, nil
 }

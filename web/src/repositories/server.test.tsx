@@ -89,7 +89,7 @@ const textOf = (line: HTMLElement) => (line.textContent ?? "").slice(line.queryS
 const root = tree([entry("src", "dir"), entry("README.md", "file")]);
 const common: Readonly<Record<string, Reply>> = {
   [`GET ${base}`]: { status: 200, body: repository() },
-  [`GET ${base}/refs?kind=branch&limit=1`]: { status: 200, body: { items: [ref("main")] } },
+  [`GET ${base}/refs?kind=branch&limit=100`]: { status: 200, body: { items: [ref("main")] } },
   [`GET ${base}/tree?last_commits=true`]: { status: 200, body: root },
 };
 
@@ -286,7 +286,7 @@ describe("the files", () => {
 
 describe("an installation that was not told an address", () => {
   const none = {
-    [`GET ${base}/refs?kind=branch&limit=1`]: { status: 200, body: { items: [] } },
+    [`GET ${base}/refs?kind=branch&limit=100`]: { status: 200, body: { items: [] } },
     [`GET ${base}/refs?kind=tag&limit=1`]: { status: 200, body: { items: [] } },
   };
 
@@ -313,7 +313,7 @@ describe("an installation that was not told an address", () => {
 describe("an empty repository", () => {
   it("says it is empty and how to push to it, with no file list", async () => {
     await open("/repositories/payments", {
-      [`GET ${base}/refs?kind=branch&limit=1`]: { status: 200, body: { items: [] } },
+      [`GET ${base}/refs?kind=branch&limit=100`]: { status: 200, body: { items: [] } },
       [`GET ${base}/refs?kind=tag&limit=1`]: { status: 200, body: { items: [] } },
     });
     expect(await screen.findByRole("heading", { name: "This repository is empty" })).toBeTruthy();
@@ -355,7 +355,7 @@ describe("switching the ref", () => {
     expect(await screen.findByText("OLD.md")).toBeTruthy();
     expect(screen.getByRole("button", { name: "Branch or tag: v1.0" })).toBeTruthy();
     expect(screen.getByText("Files on v1.0")).toBeTruthy();
-    expect(sent.some((s) => s.route === `GET ${base}/refs?kind=branch&limit=1`)).toBe(true);
+    expect(sent.some((s) => s.route === `GET ${base}/refs?kind=branch&limit=100`)).toBe(true);
   });
 
   it("closes the picker with Escape and returns to its button", async () => {
@@ -664,7 +664,7 @@ describe("a command shown on the page", () => {
   const emptyWith = async (branch: string) => {
     await open("/repositories/payments", {
       [`GET ${base}`]: { status: 200, body: repository({ default_branch: branch }) },
-      [`GET ${base}/refs?kind=branch&limit=1`]: { status: 200, body: { items: [] } },
+      [`GET ${base}/refs?kind=branch&limit=100`]: { status: 200, body: { items: [] } },
       [`GET ${base}/refs?kind=tag&limit=1`]: { status: 200, body: { items: [] } },
     });
     return (await screen.findAllByText(/git push -u origin/))[0]?.textContent ?? "";
@@ -884,7 +884,7 @@ describe("the ref picker and the place kept", () => {
 
 describe("a repository with no branch", () => {
   const none = {
-    [`GET ${base}/refs?kind=branch&limit=1`]: { status: 200, body: { items: [] } },
+    [`GET ${base}/refs?kind=branch&limit=100`]: { status: 200, body: { items: [] } },
   } as const;
 
   it("with tags is not empty: it says there are no branches", async () => {
@@ -916,7 +916,7 @@ describe("a repository with no branch", () => {
 
   it("says a list that is not there in a sentence", async () => {
     await open("/repositories/payments", {
-      [`GET ${base}/refs?kind=branch&limit=1`]: problem(404, "not_found"),
+      [`GET ${base}/refs?kind=branch&limit=100`]: problem(404, "not_found"),
     });
     expect(
       await screen.findByRole("heading", { name: "The repository's list of branches was not found" }),
@@ -976,5 +976,35 @@ describe("reads that are no longer wanted", () => {
     expect(slow.signal?.aborted).toBe(false);
     cleanup();
     expect(slow.signal?.aborted).toBe(true);
+  });
+});
+
+describe("a repository that is being made", () => {
+  it("says so in place of its code, and moves on by itself when it is made", async () => {
+    await open("/repositories/payments", {
+      [`GET ${base}`]: [
+        { status: 200, body: repository({ storage: "preparing", storage_detail: "The Git server is making it." }) },
+        { status: 200, body: repository({ storage: "ready" }) },
+      ],
+    });
+    expect(await screen.findByText("Being made")).toBeTruthy();
+    expect(screen.queryByRole("link", { name: "Branches" })).toBeNull();
+    await waitFor(() => expect(screen.getByRole("link", { name: "Branches" })).toBeTruthy(), { timeout: 5000 });
+  });
+
+  it("offers to ask again for one that was not made", async () => {
+    const sent = await open("/repositories/payments", {
+      [`GET ${base}`]: {
+        status: 200,
+        body: repository({ storage: "failed", storage_detail: "The Git server's disk is full." }),
+      },
+      [`POST ${base}/prepare`]: {
+        status: 200,
+        body: repository({ storage: "preparing", storage_detail: "It is being made." }),
+      },
+    });
+    fireEvent.click(await screen.findByRole("button", { name: "Try again" }));
+    expect(await screen.findByText("Being made")).toBeTruthy();
+    expect(sent.some((c) => c.route.endsWith("/prepare"))).toBe(true);
   });
 });

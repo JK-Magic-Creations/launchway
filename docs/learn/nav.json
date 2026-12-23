@@ -451,6 +451,10 @@
           "title": "Back up and restore"
         },
         {
+          "slug": "guide/cloudflare",
+          "title": "Open an installation through Cloudflare"
+        },
+        {
           "slug": "guide/library",
           "title": "Using the shared library"
         },

@@ -18,6 +18,9 @@ const (
 	// PurposeIndex keys compute blind indexes (Service.Blind). A blind index is kept for as long as its key is the same, so this
 	// key is rotated only together with a rebuild of the indexes it made.
 	PurposeIndex Purpose = "index"
+	// PurposePeer is a key of the installation only (never of an Organization): the servers of a cell derive from it what they prove
+	// to one another who they are with (Service.DirectoryDerived). It seals nothing, and nothing else is derived from it.
+	PurposePeer Purpose = "peer"
 )
 
 // KeyState is where a stored key is in its life.

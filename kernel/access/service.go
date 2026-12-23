@@ -345,15 +345,42 @@ func New(cfg Config) (*Service, error) {
 // Provision makes the directory's key if it has none, recorded in the installation's trail. The host's command that issues the
 // first code calls it; it is safe to call again.
 func (s *Service) Provision(ctx context.Context) error {
-	read := func(ctx context.Context, fn func(ctx context.Context, tx tenancy.Tx) error) error {
+	read, write := s.keyDoors(string(crypt.PurposeData))
+	return s.keys.ProvisionDirectory(ctx, read, write)
+}
+
+// PeerSecrets gives the secrets the servers of a cell derive for label from the installation's peer key, newest first, making the
+// key first if there is none (crypt.Service.DirectoryDerived). Every server of the cell gets the same ones.
+func (s *Service) PeerSecrets(ctx context.Context, label string) ([]crypt.Derived, error) {
+	read, write := s.keyDoors(string(crypt.PurposePeer))
+	if err := s.keys.ProvisionPeerKey(ctx, read, write); err != nil {
+		return nil, err
+	}
+	var out []crypt.Derived
+	err := s.door.Read(ctx, func(ctx context.Context, tx tenancy.Tx) (err error) {
+		out, err = s.keys.DirectoryDerived(ctx, tx, label)
+		return err
+	})
+	return out, err
+}
+
+// RotatePeerKey makes a new version of the installation's peer key and returns it (crypt.Service.RotatePeerKey).
+func (s *Service) RotatePeerKey(ctx context.Context, restarted bool) (uint32, error) {
+	read, write := s.keyDoors(string(crypt.PurposePeer))
+	return s.keys.RotatePeerKey(ctx, read, write, restarted)
+}
+
+// keyDoors are the transactions a key of the directory is read and made in: the making is in the installation's trail.
+func (s *Service) keyDoors(purpose string) (read, write crypt.GlobalDoor) {
+	read = func(ctx context.Context, fn func(ctx context.Context, tx tenancy.Tx) error) error {
 		return s.door.Read(ctx, fn)
 	}
-	write := func(ctx context.Context, fn func(ctx context.Context, tx tenancy.Tx) error) error {
+	write = func(ctx context.Context, fn func(ctx context.Context, tx tenancy.Tx) error) error {
 		return s.door.Write(ctx, func(ctx context.Context, tx tenancy.Tx) ([]directory.Entry, error) {
-			return []directory.Entry{{Kind: KindKeyMade, Facts: map[string]any{"purpose": "data"}}}, fn(ctx, tx)
+			return []directory.Entry{{Kind: KindKeyMade, Facts: map[string]any{"purpose": purpose}}}, fn(ctx, tx)
 		})
 	}
-	return s.keys.ProvisionDirectory(ctx, read, write)
+	return read, write
 }
 
 // seal and open seal a verifier or a handle under the directory's key for one column of one row.

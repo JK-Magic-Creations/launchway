@@ -40,7 +40,7 @@ func (s *Server) transfer(parent context.Context, w *respWriter, r *http.Request
 func (s *Server) stage(parent context.Context, c *call, l *lease) (context.Context, deadlines, func()) {
 	ctx, cancel := context.WithCancelCause(parent)
 	touch, stopIdle := watchIdle(ctx, cancel, s.log, s.clock, s.pacer, s.limits.IdleTimeout)
-	stopAccess := watchAccess(ctx, cancel, s.log, s.clock, s.pacer, c.still)
+	stopAccess := s.watchCall(ctx, cancel, c)
 	stopGuard := guard(ctx, cancel, l.gone(), c.rc, s.clock, s.log)
 	c.stop = func() {
 		stopGuard()
@@ -224,7 +224,7 @@ func (s *Server) runJob(life context.Context, job *pushJob) {
 			return
 		}
 		s.refuse(w, c, OutcomeUnknown, http.StatusInternalServerError,
-			"Git stopped while it was applying this push, so it is not known whether any ref moved. Check with git ls-remote before you push again.")
+			msgPushUnknown)
 	}
 }
 
@@ -248,6 +248,15 @@ func (s *Server) receive(parent context.Context, w *respWriter, r *http.Request,
 	}
 	c.sideband = req.sideband
 	if !s.allowPush(ctx, w, r, c, req) {
+		return nil, false
+	}
+	switch why, rerr := s.roomFor(ctx, c, l, req.updates); {
+	case rerr != nil:
+		s.log.Error("reading the size of a repository", "organization", c.req.org, "repository", c.req.repo, "error", rerr)
+		s.refuse(w, c, OutcomeError, http.StatusServiceUnavailable, "The size of this repository could not be read just now, so the push was refused. Try again in a minute.")
+		return nil, false
+	case why != "":
+		s.refuse(w, c, OutcomeRefused, http.StatusForbidden, why)
 		return nil, false
 	}
 	f, err := s.storage.stage()
@@ -373,6 +382,9 @@ func (s *Server) runGit(ctx context.Context, c *call, l *lease, protocol string,
 		if !s.recheck(out.w, c, l) {
 			return "", false, nil
 		}
+		if len(updates) > 0 && !s.judgeAtStart(ctx, out.w, c, updates) {
+			return "", false, nil
+		}
 		proc := s.packProcess(c, l, protocol, limit, updates, stdin, out, &stderr)
 		// Checking the lease and reading HEAD can take time. Do not extend a decision past either filesystem read.
 		if s.startExpired(c) {
@@ -382,15 +394,50 @@ func (s *Server) runGit(ctx context.Context, c *call, l *lease, protocol string,
 			return "", false, nil
 		}
 		prepareAnswer(out.w, out, c.req, protocol)
+		// The push is held whole before Git starts, so this may go out ahead of Git's answer.
+		note(s.log, "tell which refs are taken", tellRefused(out, c.sideband, updates))
 		err := s.storage.git.runner.Run(ctx, proc)
 		return stderr.String(), true, err
 	}
+}
+
+// judgeAtStart judges a push once more just before Git is given it, and answers when it is refused: its pack took as long to come as its
+// sender let it.
+func (s *Server) judgeAtStart(ctx context.Context, w http.ResponseWriter, c *call, updates []RefUpdate) bool {
+	err := s.lastJudgement(ctx, c, updates)
+	refusal, refused := errors.AsType[*Refusal](err)
+	switch {
+	case refused:
+		s.refuse(w, c, OutcomeRefused, http.StatusForbidden, refusal.Message)
+	case err == nil:
+		return true
+	case s.startEnded(ctx, w, c):
+	default:
+		s.log.Error("judging a push", "organization", c.req.org, "repository", c.req.repo, "error", err)
+		s.refuse(w, c, OutcomeError, http.StatusServiceUnavailable, msgNotJudged)
+	}
+	return false
+}
+
+// lastJudgement asks every judgement of the push again, for the plan Git is run with.
+func (s *Server) lastJudgement(ctx context.Context, c *call, updates []RefUpdate) error {
+	if s.gate == nil && c.judge == nil {
+		return nil
+	}
+	push := Push{Organization: c.req.org, Repository: c.req.repo, Caller: c.caller, Updates: updates}
+	return s.bounded(ctx, "git gate", func(ctx context.Context) error { return s.judgePush(ctx, c, push) })
 }
 
 func (s *Server) packProcess(c *call, l *lease, protocol string, limit int64, updates []RefUpdate, stdin io.Reader, out io.Writer, stderr *bytes.Buffer) Process {
 	cmd := command(c.req, l.path, protocol, limit)
 	if c.req.service == receivePack {
 		cmd.denyNonFastForward = c.denyForce || s.storage.touchesDefault(l.path, updates)
+		if c.room > 0 {
+			cmd.maxInput = min(cmd.maxInput, c.room)
+		}
+		if !cmd.denyNonFastForward && !c.req.advertise {
+			c.mayForce.Store(&l.path)
+		}
 	}
 	return s.storage.git.process(cmd, stdin, out, &limitedBuffer{buf: stderr, max: 64 << 10})
 }
@@ -409,7 +456,7 @@ func command(req request, path, protocol string, limit int64) gitCommand {
 	}
 	cmd := gitCommand{repo: path, args: append(args, path), protocol: protocol}
 	if req.service == receivePack {
-		cmd.maxInput = limit
+		cmd.maxInput, cmd.clientPush = limit, true
 	}
 	return cmd
 }
@@ -498,6 +545,10 @@ func (s *Server) allowPush(ctx context.Context, w http.ResponseWriter, r *http.R
 		s.refuse(w, c, OutcomeBadRequest, http.StatusBadRequest, "This push did not ask the server for the status of each ref, which the server needs to report how Git answered each command. Update your Git client.")
 		return false
 	}
+	if why := atomicRefused(req); why != "" {
+		s.refuse(w, c, OutcomeRefused, http.StatusForbidden, why)
+		return false
+	}
 	if s.gate == nil && c.judge == nil {
 		return true
 	}
@@ -518,7 +569,7 @@ func (s *Server) allowPush(ctx context.Context, w http.ResponseWriter, r *http.R
 	case s.endedEarly(w, r, c):
 	default:
 		s.log.Error("judging a push", "organization", c.req.org, "repository", c.req.repo, "error", err)
-		s.refuse(w, c, OutcomeError, http.StatusServiceUnavailable, "The rules for this repository could not be checked just now, so the push was refused. Try again in a minute.")
+		s.refuse(w, c, OutcomeError, http.StatusServiceUnavailable, msgNotJudged)
 	}
 	return false
 }
@@ -533,9 +584,26 @@ func (s *Server) refuseBody(ctx context.Context, w http.ResponseWriter, r *http.
 	s.refuse(w, c, outcome, status, msg)
 }
 
+const msgPushUnknown = "Git stopped while it was applying this push, so it is not known whether any ref moved. Check with git ls-remote before you push again."
+
+// stopMessage is what a transfer that was ended under it is told, with the sentence about git ls-remote when what it pushed may or
+// may not have been applied.
+func stopMessage(c *call, msg string) string {
+	if c.push == PushUnknown {
+		// A refusal that says nothing was changed cannot say it here.
+		msg = strings.Replace(msg, ", so nothing was changed", "", 1)
+		return msg + " It is not known whether any ref moved: check with git ls-remote."
+	}
+	return msg
+}
+
 // stageProblem classifies cancellation raised by a stage itself rather than by the process or body it was running.
 func (s *Server) stageProblem(ctx context.Context) (int, Outcome, string, bool) {
-	switch cause := context.Cause(ctx); {
+	cause := context.Cause(ctx)
+	if refusal, ok := errors.AsType[*Refusal](cause); ok {
+		return http.StatusForbidden, OutcomeRefused, refusal.Message, true
+	}
+	switch {
 	case errors.Is(cause, errServerStopped):
 		return http.StatusServiceUnavailable, OutcomeError, "This Git server is stopping. Try again in a minute.", true
 	case errors.Is(cause, errDeleted):
@@ -629,7 +697,7 @@ func (s *Server) failed(ctx context.Context, w *respWriter, r *http.Request, c *
 // classify says how a transfer that failed ended, from what was seen while it ran.
 func (s *Server) classify(ctx context.Context, r *http.Request, c *call, track *trackReader, runErr error, limit int64) (int, Outcome, string) {
 	if status, outcome, msg, ok := s.stageProblem(ctx); ok {
-		return status, outcome, msg
+		return status, outcome, stopMessage(c, msg)
 	}
 	switch {
 	case errors.Is(ctx.Err(), context.DeadlineExceeded) && c.req.advertise:
@@ -646,7 +714,7 @@ func (s *Server) classify(ctx context.Context, r *http.Request, c *call, track *
 	case track != nil && isTooLarge(track.err):
 		return http.StatusRequestEntityTooLarge, OutcomeTooLarge, tooLargeMessage(c.req, limit)
 	case c.push == PushUnknown:
-		return http.StatusInternalServerError, OutcomeUnknown, "Git stopped while it was applying this push, so it is not known whether any ref moved. Check with git ls-remote before you push again."
+		return http.StatusInternalServerError, OutcomeUnknown, msgPushUnknown
 	case !c.req.advertise:
 		return http.StatusBadRequest, OutcomeBadRequest, "Git could not process the request. Try again with a current Git client; if it keeps failing the repository may be damaged, and the server's log has the details."
 	}

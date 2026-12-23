@@ -28,7 +28,7 @@ import (
 
 // ordinaryServer starts a second server on the world's database: the same program with no Git transport, as an installation runs it beside
 // the Git role. The two share one queue.
-func (w *gitTokenWorld) ordinaryServer(t *testing.T, wr wiring, logs io.Writer) *running {
+func (w *gitTokenWorld) ordinaryServer(t *testing.T, wr wiring, logs io.Writer, extra ...string) *running {
 	t.Helper()
 	s := w.r.setup
 	var args []string
@@ -37,7 +37,7 @@ func (w *gitTokenWorld) ordinaryServer(t *testing.T, wr wiring, logs io.Writer) 
 			args = append(args, s.args[i], s.args[i+1])
 		}
 	}
-	s.args = args
+	s.args = append(args, extra...)
 	if wr.clock == nil {
 		wr.clock = gitDoorClock{}
 	}
@@ -85,6 +85,9 @@ func (w *gitTokenWorld) newRepository(ctx context.Context, token, name string) (
 func TestNoNewRepositoryWaitsForTheDiskWhenAnOrdinaryServerSharesTheQueue(t *testing.T) {
 	const repositories, makers = 200, 4
 	w := newGitTokenWorld(t)
+	if err := w.p.cell.SetModuleSetting(t.Context(), w.acme.Organization(), gitmodule.Name, gitmodule.SettingCreatesPerMinute, "1000"); err != nil {
+		t.Fatal(err)
+	}
 	w.ordinaryServer(t, wiring{}, io.Discard)
 	var mu sync.Mutex
 	var waits []time.Duration

@@ -272,6 +272,20 @@ func (d *denials) handle(ctx context.Context, one denial) {
 	}
 }
 
+// refused writes an entry of a refusal that says more than a denial does, now and not by the task, or counts it when the caller's window has had
+// DeniedIndividually already; one that finds the table of windows full is written.
+func (d *denials) refused(ctx context.Context, scope tenancy.Scope, caller door.Caller, e entry.Entry) error {
+	individual, ended, full := d.denied.admit(scope, caller, d.cfg.Clock.Now())
+	d.writeCount(ctx, d.denied, ended)
+	if !individual && !full {
+		d.cfg.Metrics.ObserveDenial(DenialCounted)
+		return nil
+	}
+	err := door.Record(ctx, scope, d.cfg.Recorder, caller, e)
+	d.result(err, DenialRecorded)
+	return err
+}
+
 // read says whether a windowed read at `at` is recorded one by one, and returns the caller's window that ended before it, whose
 // count the caller writes (writeCount) once its own transaction is over. A read that finds the table of windows full is recorded
 // one by one: a read is never left out of the record.

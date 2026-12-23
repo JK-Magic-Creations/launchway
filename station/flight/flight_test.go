@@ -48,6 +48,9 @@ type fakeModule struct {
 	failure map[string]error // the route part that fails, by its last segment
 	// sequence is the answers of a route part, one for each request in turn (nil is an answer that works); after it the part works.
 	sequence map[string][]error
+	// files are the outputs of other steps the module keeps, by id, and partFails how many reads of one are not answered first.
+	files     map[string][]byte
+	partFails int
 }
 
 func (f *fakeModule) Module(_ context.Context, method, tail string, body []byte) ([]byte, error) {
@@ -71,6 +74,22 @@ func (f *fakeModule) Module(_ context.Context, method, tail string, body []byte)
 		return []byte(f.step), nil
 	}
 	return []byte(`{"replayed":false}`), nil
+}
+
+// ModulePart gives a part of the files the test keeps under the last segment of the path.
+func (f *fakeModule) ModulePart(_ context.Context, tail string, fence, first, length int64) ([]byte, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.calls = append(f.calls, callRecord{http.MethodGet, tail, fmt.Sprintf("fence %d, %d from %d", fence, length, first)})
+	if f.partFails > 0 {
+		f.partFails--
+		return nil, errors.New("the server did not answer")
+	}
+	data, ok := f.files[tail[strings.LastIndex(tail, "/")+1:]]
+	if !ok {
+		return nil, &client.Error{Status: http.StatusNotFound, Code: "not_found"}
+	}
+	return data[first:min(first+length, int64(len(data)))], nil
 }
 
 func (f *fakeModule) parts() []string {
@@ -107,15 +126,16 @@ func callerOfModule(m *fakeModule) CallerOf { return func(agent.Work) Caller { r
 
 // fakeGit answers FetchFileRef and Clone from fields, and records what it was asked.
 type fakeGit struct {
-	mu      sync.Mutex
-	file    string
-	ref     git.FileRef
-	fetchEr error
-	cloneEr error
-	cloning func(ctx context.Context) error // when set, what a clone does before it is made
-	sources []git.Source
-	clones  []string
-	co      []git.Checkout
+	committed time.Time
+	mu        sync.Mutex
+	file      string
+	ref       git.FileRef
+	fetchEr   error
+	cloneEr   error
+	cloning   func(ctx context.Context) error // when set, what a clone does before it is made
+	sources   []git.Source
+	clones    []string
+	co        []git.Checkout
 }
 
 func (g *fakeGit) FetchFileRef(_ context.Context, src git.Source, _ string, w io.Writer) (git.FileRef, error) {
@@ -136,6 +156,9 @@ func (g *fakeGit) Clone(ctx context.Context, src git.Source, dir string, co git.
 	g.sources = append(g.sources, src)
 	g.clones = append(g.clones, dir)
 	g.co = append(g.co, co)
+	if co.CommittedAt != nil {
+		*co.CommittedAt = g.committed
+	}
 	g.mu.Unlock()
 	if g.cloning != nil {
 		if err := g.cloning(ctx); err != nil {
@@ -305,7 +328,7 @@ func newRig(t *testing.T, mutate func(*stepWork), run func(io.Writer, agent.Step
 	if run == nil {
 		r.e.run = func(io.Writer, agent.Step) (agent.Outcome, error) { return agent.Outcome{}, nil }
 	}
-	r.dirs.ws, r.dirs.logs = t.TempDir(), t.TempDir()
+	r.dirs.ws, r.dirs.logs = t.TempDir(), filepath.Join(t.TempDir(), "logs") // which a new Station does not have yet
 	r.h = NewStepHandler(r.e, r.g, callerOfModule(r.m), r.dirs.ws, r.dirs.logs)
 	return r
 }
@@ -839,5 +862,28 @@ func TestTheStationsLogSaysWhyAStepCouldNotRun(t *testing.T) {
 	}
 	if said := station.String(); !strings.Contains(said, "a step could not run") || !strings.Contains(said, "above the LimitRange") || strings.Contains(said, fakeValue) {
 		t.Errorf("the Station's log says %q", said)
+	}
+}
+
+// A step with a checkout reads when its commit was made, and what the file writes itself stays. One without has no such time.
+func TestAStepReadsWhenItsCommitWasMade(t *testing.T) {
+	for name, tc := range map[string]struct {
+		checkout bool
+		env      []envWork
+		want     []string
+	}{
+		"with a checkout":           {true, nil, []string{"LAUNCHWAY_COMMIT_TIME=2026-11-20T12:46:16Z", "SOURCE_DATE_EPOCH=1795178776"}},
+		"the file has its own time": {true, []envWork{{Name: "SOURCE_DATE_EPOCH", Value: "0"}}, []string{"SOURCE_DATE_EPOCH=0", "LAUNCHWAY_COMMIT_TIME=2026-11-20T12:46:16Z"}},
+		"without one":               {false, nil, nil},
+	} {
+		t.Run(name, func(t *testing.T) {
+			r := newRig(t, func(w *stepWork) {
+				w.Checkout.Enabled, w.Env = tc.checkout, tc.env
+			}, nil)
+			r.g.committed = time.Date(2026, 11, 20, 12, 46, 16, 0, time.UTC)
+			if _, report, err := r.handle(work(t, 1)); err != nil || report.Outcome != "succeeded" || !slices.Equal(r.e.steps[0].Env, tc.want) {
+				t.Errorf("%+v, %v; the step reads %v, want %v", report, err, r.e.steps[0].Env, tc.want)
+			}
+		})
 	}
 }

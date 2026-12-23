@@ -128,6 +128,7 @@ sql:
           - { column: "*.*.*_sealed", go_type: github.com/jk-magic-creations/launchway-kernel/kernel/crypt.Sealed }
           - { column: "kernel.org_keys.version", go_type: uint32 }
           - { column: "kernel.directory_keys.version", go_type: uint32 }
+          - { column: "kernel.peer_keys.version", go_type: uint32 }
   # The profile: what an Organization says about itself, sealed under its own key.
   - engine: postgresql
     schema: [sqlc/schemas.sql, kernel/data/migrations]
@@ -514,6 +515,7 @@ sql:
         sql_package: pgx/v5
         emit_empty_slices: true
         overrides:
+          - { column: "*.*.*_sealed", go_type: "github.com/jk-magic-creations/launchway-kernel/kernel/module.Sealed" }
           - { db_type: uuid, go_type: github.com/google/uuid.UUID }
           - { db_type: uuid, nullable: true, go_type: { import: github.com/google/uuid, type: UUID, pointer: true } }
           - { db_type: timestamptz, go_type: time.Time }

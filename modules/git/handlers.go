@@ -19,12 +19,17 @@ type RepositoryBody struct {
 	Name          string    `json:"name"`
 	Visibility    string    `json:"visibility"`
 	DefaultBranch string    `json:"default_branch"`
+	DefaultPush   string    `json:"default_branch_push"`
 	GitServer     string    `json:"git_server"`
 	Archived      bool      `json:"archived"`
 	CreatedAt     time.Time `json:"created_at"`
 	UpdatedAt     time.Time `json:"updated_at"`
 	CloneHTTPS    string    `json:"clone_https,omitempty"`
 	CloneSSH      string    `json:"clone_ssh,omitempty"`
+	// Storage is ready, preparing or failed (storage.go), and StorageDetail says what that means when it is not ready. Both are left out of a
+	// repository in the trash.
+	Storage       string `json:"storage,omitempty"`
+	StorageDetail string `json:"storage_detail,omitempty"`
 }
 
 // TrashedBody is a repository of the trash as the API shows it.
@@ -105,7 +110,7 @@ type PurgeBody struct {
 
 func bodyOf(r Repository) RepositoryBody {
 	return RepositoryBody{
-		ID: r.ID.String(), Name: r.Name, Visibility: string(r.Visibility), DefaultBranch: r.DefaultBranch, GitServer: r.GitServer.String(),
+		ID: r.ID.String(), Name: r.Name, Visibility: string(r.Visibility), DefaultBranch: r.DefaultBranch, DefaultPush: string(r.DefaultPush), GitServer: r.GitServer.String(),
 		Archived: r.Archived, CreatedAt: r.CreatedAt.UTC(), UpdatedAt: r.UpdatedAt.UTC(),
 	}
 }
@@ -144,6 +149,10 @@ func problem(err error) error {
 		return api.NewError("already_exists", sentence(err))
 	case errors.Is(err, ErrInvalid), errors.Is(err, ErrConfirm), errors.Is(err, ErrNotAvailable):
 		return api.NewError("unprocessable", sentence(err))
+	case errors.Is(err, ErrLimit):
+		return api.NewError("unprocessable", sentence(err))
+	case errors.Is(err, ErrTooFast):
+		return api.NewError("rate_limited", sentence(err)).WithRetryAfter(60)
 	case errors.Is(err, ErrMoved):
 		return api.NewError("conflict", sentence(err))
 	case errors.Is(err, ErrStorageNotVerified):
@@ -181,7 +190,10 @@ func (h *Hosting) listRepositories(ctx context.Context, call *api.OrgCall, _ api
 	for _, r := range rows {
 		out.Items = append(out.Items, h.liveBody(call.Unit.Slug(), r))
 	}
-	return out, err
+	if err != nil {
+		return RepositoryPage{}, err
+	}
+	return out, h.storageOf(ctx, call.Unit, out.Items)
 }
 
 func (h *Hosting) createRepository(ctx context.Context, call *api.OrgCall, in NewRepositoryBody) (RepositoryBody, error) {
@@ -201,7 +213,7 @@ func (h *Hosting) createRepository(ctx context.Context, call *api.OrgCall, in Ne
 	call.SetStatus(201)
 	call.SetETag(etagOf(r))
 	call.SetLocation("/v1/organizations/" + call.Unit.Slug() + "/git/repositories/" + r.Name)
-	return h.liveBody(call.Unit.Slug(), r), nil
+	return h.live(ctx, call.Unit, r)
 }
 
 // current finds the repository of the route and checks If-Match against its version.
@@ -231,12 +243,15 @@ func (h *Hosting) getRepository(ctx context.Context, call *api.OrgCall, _ api.No
 		return RepositoryBody{}, problem(err)
 	}
 	call.SetETag(etagOf(r))
-	return h.liveBody(call.Unit.Slug(), r), nil
+	return h.live(ctx, call.Unit, r)
 }
 
 func (h *Hosting) updateRepository(ctx context.Context, call *api.OrgCall, in ChangeBody) (RepositoryBody, error) {
 	r, err := h.current(ctx, call)
 	if err != nil {
+		return RepositoryBody{}, err
+	}
+	if err = h.mayNameDefault(ctx, call.Unit, r, in.DefaultBranch); err != nil {
 		return RepositoryBody{}, err
 	}
 	was := r.DefaultBranch
@@ -252,7 +267,7 @@ func (h *Hosting) updateRepository(ctx context.Context, call *api.OrgCall, in Ch
 		}
 	}
 	call.SetETag(etagOf(r))
-	return h.liveBody(call.Unit.Slug(), r), nil
+	return h.live(ctx, call.Unit, r)
 }
 
 func (h *Hosting) setVisibility(ctx context.Context, call *api.OrgCall, in VisibilityBody) (RepositoryBody, error) {
@@ -261,16 +276,9 @@ func (h *Hosting) setVisibility(ctx context.Context, call *api.OrgCall, in Visib
 	if header, _ := call.Header("If-Match"); strings.Contains(header, "*") {
 		return RepositoryBody{}, api.NewError("precondition_failed", "A visibility is changed against the version read; If-Match: * is not accepted. Read the repository and send its ETag.")
 	}
-	r, err := h.current(ctx, call)
-	if err != nil {
-		return RepositoryBody{}, err
-	}
-	r, err = h.SetVisibility(ctx, call.Unit, r.ID, r.Version, Visibility(in.Visibility))
-	if err != nil {
-		return RepositoryBody{}, problem(err)
-	}
-	call.SetETag(etagOf(r))
-	return h.liveBody(call.Unit.Slug(), r), nil
+	return h.changeRead(ctx, call, func(r Repository) (Repository, error) {
+		return h.SetVisibility(ctx, call.Unit, r.ID, r.Version, Visibility(in.Visibility))
+	})
 }
 
 func (h *Hosting) deleteRepository(ctx context.Context, call *api.OrgCall, _ api.None) (TrashedBody, error) {
@@ -309,7 +317,7 @@ func (h *Hosting) restoreRepository(ctx context.Context, call *api.OrgCall, in R
 		return RepositoryBody{}, problem(err)
 	}
 	call.SetETag(etagOf(r))
-	return h.liveBody(call.Unit.Slug(), r), nil
+	return h.live(ctx, call.Unit, r)
 }
 
 func (h *Hosting) purgeRepository(ctx context.Context, call *api.OrgCall, in PurgeBody) (api.None, error) {
@@ -355,7 +363,7 @@ func (h *Hosting) releaseOldName(ctx context.Context, call *api.OrgCall, in Rele
 		return RepositoryBody{}, problem(err)
 	}
 	call.SetETag(etagOf(r))
-	return h.liveBody(call.Unit.Slug(), r), nil
+	return h.live(ctx, call.Unit, r)
 }
 
 // byID reads a page of a list in the order of ids: the cursor holds the last id seen, read is the module's read of a page after

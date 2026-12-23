@@ -4,6 +4,8 @@ import (
 	"context"
 	"maps"
 	"slices"
+	"strconv"
+	"strings"
 
 	"github.com/google/uuid"
 
@@ -70,6 +72,11 @@ func (h *handlers) heldPlan(ctx context.Context, call *api.OrgCall, in PlanFence
 	if err != nil {
 		return PlanWorkBody{}, flightProblem(err)
 	}
+	if w.Refused {
+		// What ended the work is kept, and the Station is answered as for an item it does not hold.
+		api.KeepAndRefuse(call, flightProblem(ErrNotHeld))
+		return PlanWorkBody{}, nil
+	}
 	out := PlanWorkBody{RepositoryURL: w.RepositoryURL, Ref: w.Ref, DefinitionPath: w.DefinitionPath, FlightRef: w.FlightRef, RefKind: w.RefKind, Event: w.Event, CredentialWithheld: w.CredentialWithheld, CloneToken: w.CloneToken}
 	if w.Credential != nil {
 		out.Credential = &CredentialRefBody{Store: w.Credential.Store, Key: w.Credential.Key, Field: w.Credential.Field}
@@ -113,8 +120,64 @@ type StepWorkBody struct {
 	SecretsWithheld string         `json:"secrets_withheld,omitempty"`
 	Withheld        []WithheldBody `json:"withheld,omitempty"`
 	GrantHint       string         `json:"grant_hint,omitempty"`
-	TimeoutSeconds  int            `json:"timeout_seconds"`
-	Artifacts       []ArtifactBody `json:"artifacts"`
+	// Services run beside the step, and Resources is what it asks for of CPU and memory.
+	Services       []ServiceBody  `json:"services,omitempty"`
+	Resources      *ResourcesBody `json:"resources,omitempty"`
+	TimeoutSeconds int            `json:"timeout_seconds"`
+	Artifacts      []ArtifactBody `json:"artifacts"`
+	// Reports are the files of results the Station reads when the step ends; absent for a step that names none.
+	Reports *ReportsBody `json:"reports,omitempty"`
+	// Outputs are what the step hands on, and Inputs what the steps it needs handed on.
+	Outputs []OutputBody `json:"outputs,omitempty"`
+	Inputs  []InputBody  `json:"inputs,omitempty"`
+}
+
+// OutputBody is a file or a directory a step hands on.
+type OutputBody struct {
+	Name string `json:"name"`
+	Type string `json:"type"`
+	Path string `json:"path"`
+}
+
+// InputBody is an output of a step that this one needs, as it is stored.
+type InputBody struct {
+	ID     string `json:"id"`
+	Step   string `json:"step"`
+	Name   string `json:"name"`
+	Type   string `json:"type"`
+	Path   string `json:"path"`
+	Files  int    `json:"files"`
+	Bytes  int64  `json:"bytes"`
+	SHA256 string `json:"sha256"`
+}
+
+// ServiceBody is a service a Station starts beside a step.
+type ServiceBody struct {
+	Name        string     `json:"name"`
+	Image       string     `json:"image"`
+	Env         []EnvBody  `json:"env"`
+	Command     []string   `json:"command,omitempty"`
+	Ready       *ReadyBody `json:"ready,omitempty"`
+	CPUMillis   int        `json:"cpu_millis,omitempty"`
+	MemoryBytes int64      `json:"memory_bytes,omitempty"`
+}
+
+// ReadyBody is when a service counts as started.
+type ReadyBody struct {
+	Kind          string `json:"kind"`
+	Run           string `json:"run,omitempty"`
+	Port          int    `json:"port,omitempty"`
+	Path          string `json:"path,omitempty"`
+	EverySeconds  int    `json:"every_seconds"`
+	WithinSeconds int    `json:"within_seconds"`
+}
+
+// ResourcesBody is the CPU and memory a step asks for; a part that is zero is left to the Station.
+type ResourcesBody struct {
+	CPUMillis        int   `json:"cpu_millis,omitempty"`
+	CPULimitMillis   int   `json:"cpu_limit_millis,omitempty"`
+	MemoryBytes      int64 `json:"memory_bytes,omitempty"`
+	MemoryLimitBytes int64 `json:"memory_limit_bytes,omitempty"`
 }
 
 // WithheldBody is a secret a step names and was given none of.
@@ -156,6 +219,11 @@ type ImageBody struct {
 	Digest string `json:"digest,omitempty"`
 }
 
+// ReportsBody are the patterns of the files of results a step writes, by what they hold.
+type ReportsBody struct {
+	Tests []string `json:"tests,omitempty"`
+}
+
 // ArtifactBody is a set of files a step keeps.
 type ArtifactBody struct {
 	Name  string   `json:"name"`
@@ -171,8 +239,13 @@ type StepResultBody struct {
 	ImageDigest string `json:"image_digest,omitempty"`
 	// Artifacts are the artifacts the Station wrote, by the name the definition gave: the files of each.
 	Artifacts []ArtifactResult `json:"artifacts,omitempty"`
+	// Outputs are the outputs the Station wrote, and Output the one a step failed for.
+	Outputs []OutputResult `json:"outputs,omitempty"`
+	Output  string         `json:"output,omitempty"`
 	// LogUnfinished says the Station could not end the step's log.
 	LogUnfinished bool `json:"log_unfinished,omitempty"`
+	// Tests is what the test result files of the step say.
+	Tests *TestsResult `json:"tests,omitempty"`
 }
 
 func (h *handlers) heldStep(ctx context.Context, call *api.OrgCall, in PlanFence) (StepWorkBody, error) {
@@ -184,7 +257,13 @@ func (h *handlers) heldStep(ctx context.Context, call *api.OrgCall, in PlanFence
 	if err != nil {
 		return StepWorkBody{}, flightProblem(err)
 	}
-	return stepWorkBodyOf(w), nil
+	if w.Refused {
+		// What ended the work is kept, and the Station is answered as for an item it does not hold.
+		api.KeepAndRefuse(call, flightProblem(ErrNotHeld))
+		return StepWorkBody{}, nil
+	}
+	named, _ := call.Header("Launchway-Station-Runs")
+	return stepWorkBodyOf(w.For(strings.Split(named, ","))), nil
 }
 
 func stepWorkBodyOf(w StepWork) StepWorkBody {
@@ -192,10 +271,20 @@ func stepWorkBodyOf(w StepWork) StepWorkBody {
 		Flight: w.FlightID.String(), Step: w.Step, Attempt: w.Attempt, RepositoryURL: w.RepositoryURL, Commit: w.Commit, Ref: w.Ref, RefKind: w.RefKind, Event: w.Event, SecretsWithheld: w.SecretsWithheld, CredentialWithheld: w.CredentialWithheld, CloneToken: w.CloneToken, GrantHint: w.GrantHint, Run: w.Run,
 		Checkout: CheckoutBody{Enabled: w.Checkout.Enabled, Depth: w.Checkout.Depth, Sparse: nonNil(w.Checkout.Sparse), Submodules: w.Checkout.Submodules, LargeFiles: w.Checkout.LargeFiles},
 		Image:    ImageBody{Ref: w.Image.Ref, Digest: w.Image.Digest}, TimeoutSeconds: w.TimeoutSeconds,
-		Env: []EnvBody{}, Secrets: []SecretBody{}, Artifacts: []ArtifactBody{},
+		Secrets: []SecretBody{}, Artifacts: []ArtifactBody{},
 	}
-	for _, name := range slices.Sorted(maps.Keys(w.Env)) {
-		out.Env = append(out.Env, EnvBody{Name: name, Value: w.Env[name]})
+	out.Env = envBodies(w.Env)
+	for _, v := range w.Services {
+		body := ServiceBody{Name: v.Name, Image: v.Image.Ref, Env: envBodies(v.Env), Command: v.Command, CPUMillis: v.CPUMillis, MemoryBytes: v.MemoryBytes}
+		if v.Ready != nil {
+			ready := ReadyBody(*v.Ready)
+			body.Ready = &ready
+		}
+		out.Services = append(out.Services, body)
+	}
+	if w.Resources != nil {
+		resources := ResourcesBody(*w.Resources)
+		out.Resources = &resources
 	}
 	if w.Credential != nil {
 		out.Credential = &CredentialRefBody{Store: w.Credential.Store, Key: w.Credential.Key, Field: w.Credential.Field}
@@ -210,6 +299,24 @@ func stepWorkBodyOf(w StepWork) StepWorkBody {
 	for _, a := range w.Artifacts {
 		out.Artifacts = append(out.Artifacts, ArtifactBody{Name: a.Name, Paths: nonNil(a.Paths)})
 	}
+	for _, o := range w.Outputs {
+		out.Outputs = append(out.Outputs, OutputBody(o))
+	}
+	for _, o := range w.Inputs {
+		out.Inputs = append(out.Inputs, InputBody{ID: o.ID.String(), Step: o.Step, Name: o.Name, Type: o.Type, Path: o.Path, Files: o.Files, Bytes: o.Bytes, SHA256: o.SHA256})
+	}
+	if len(w.Tests) > 0 {
+		out.Reports = &ReportsBody{Tests: w.Tests}
+	}
+	return out
+}
+
+// envBodies is an environment by name.
+func envBodies(env map[string]string) []EnvBody {
+	out := make([]EnvBody, 0, len(env))
+	for _, name := range slices.Sorted(maps.Keys(env)) {
+		out = append(out, EnvBody{Name: name, Value: env[name]})
+	}
 	return out
 }
 
@@ -218,6 +325,28 @@ func nonNil(s []string) []string {
 		return []string{}
 	}
 	return s
+}
+
+// readInput gives a Station the files of a step that the step it holds needs.
+func (h *handlers) readInput(ctx context.Context, call *api.OrgCall, _ api.None) (api.File, error) {
+	item, err := itemOfPath(call)
+	if err != nil {
+		return api.File{}, flightProblem(err)
+	}
+	id, err := uuid.Parse(call.Path("input"))
+	if err != nil {
+		return api.File{}, flightProblem(ErrNoOutput)
+	}
+	asked, _ := call.Query("fence")
+	fence, err := strconv.ParseInt(asked, 10, 64)
+	if err != nil {
+		return api.File{}, flightProblem(ErrNotHeld)
+	}
+	file, err := h.OutputFile(ctx, call.Unit, item, fence, id)
+	if err != nil {
+		return api.File{}, flightProblem(err)
+	}
+	return file, nil
 }
 
 func (h *handlers) finishStep(ctx context.Context, call *api.OrgCall, in StepResultBody) (PlanFinishedBody, error) {

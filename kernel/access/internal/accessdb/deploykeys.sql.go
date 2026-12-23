@@ -291,6 +291,45 @@ func (q *Queries) ListDeployKeysMadeBy(ctx context.Context, arg ListDeployKeysMa
 	return items, nil
 }
 
+const listDeployKeysThatPush = `-- name: ListDeployKeysThatPush :many
+SELECT id FROM kernel.deploy_keys
+WHERE organization_id = $1 AND id > $2 AND allow_write AND (expires_at IS NULL OR expires_at > $3::timestamptz)
+ORDER BY id LIMIT $4
+`
+
+type ListDeployKeysThatPushParams struct {
+	OrganizationID uuid.UUID
+	After          uuid.UUID
+	Now            time.Time
+	PageSize       int32
+}
+
+// The deploy keys of an Organization that may write and are not over, by id after the one given.
+func (q *Queries) ListDeployKeysThatPush(ctx context.Context, arg ListDeployKeysThatPushParams) ([]uuid.UUID, error) {
+	rows, err := q.db.Query(ctx, listDeployKeysThatPush,
+		arg.OrganizationID,
+		arg.After,
+		arg.Now,
+		arg.PageSize,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []uuid.UUID{}
+	for rows.Next() {
+		var id uuid.UUID
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		items = append(items, id)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listOrganizationDeployKeyRepositories = `-- name: ListOrganizationDeployKeyRepositories :many
 SELECT r.key_id, r.repository_id
 FROM kernel.deploy_key_repositories r
