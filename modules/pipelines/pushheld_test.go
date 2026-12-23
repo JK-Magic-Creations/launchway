@@ -127,3 +127,56 @@ func TestTheFirstStepOfAnOldPushIsGivenSecretsOnlyWhileItsCommitIsStillOnItsRef(
 		t.Errorf("the commit was taken off its ref while the push waited: %+v", h.work)
 	}
 }
+
+// The push of a tag with a message is known by the id of the tag's own object, which is no commit. A tag that is where it was keeps its secrets
+// however old the push is: in the first run, in a later attempt and in a repeat. From the moment it is made again elsewhere they are withheld, also
+// when the new one ends at the same commit.
+func TestAnOldPushOfATagWithAMessageKeepsItsSecretsWhileTheTagIsWhereItWas(t *testing.T) {
+	const source = "defaults: {image: 'registry.example/tool:1'}\non: {push: {tags: ['*']}}\nsteps:\n  deploy: {run: make, retry: 2, secrets: {TOKEN: {store: vault, key: k}}}\n"
+	object, commit := strings.Repeat("a", 40), strings.Repeat("c", 40)
+	times := []string{"the first run", "a later attempt", "a repeat"}
+	for moved, when := range append(times, "never") {
+		t.Run("moved before "+when, func(t *testing.T) {
+			w := newFlightWorld(t)
+			w.clk.Advance(w.now(t).Sub(w.clk.Now()))
+			repo := w.repository("repo")
+			w.setSecretRefs(t, w.linked(t, "p", repo), []string{"refs/tags/v*"})
+			w.mustGrant(t, "vault", "k", pipelines.GrantToRepository, repo)
+			w.clk.Advance(time.Minute)
+			tag := repo.String() + " refs/tags/v1"
+			w.repos.tags = map[string]tagAt{tag: {object: object, commit: commit}}
+			if err := w.onPush(t, recordedAt(t, push(t, uuid.New(), repo, "refs/tags/v1", zeroID, object, nil, false), w.clk.Now())); err != nil {
+				t.Fatal(err)
+			}
+			first := w.flightsOf(t, "p")[0]
+			w.clk.Advance(time.Hour)
+			item, fence := w.fix.ClaimQueued(t, w.station)
+			read := readResult(fence, source)
+			read.Commit, read.RefKind = object, pipelines.RefCommit
+			if _, err := w.report(t, item, read); err != nil {
+				t.Fatal(err)
+			}
+			for i, now := range times {
+				if i == moved {
+					w.repos.tags[tag] = tagAt{object: strings.Repeat("b", 40), commit: commit}
+				}
+				if i == 2 {
+					w.mustRerun(t, first.ID, pipelines.RerunSelection{})
+				}
+				h := w.take(t)
+				given, why := 1, ""
+				if i >= moved {
+					given, why = 0, pipelines.WithheldCommit
+				}
+				if len(h.work.Secrets) != given || h.work.SecretsWithheld != why {
+					t.Errorf("%s: %d secrets, withheld %q, want %d and %q", now, len(h.work.Secrets), h.work.SecretsWithheld, given, why)
+				}
+				if i == 0 {
+					w.mustEnd(t, h, failResult(h, pipelines.CodeScriptExit))
+				} else {
+					w.mustEnd(t, h, okResult(h))
+				}
+			}
+		})
+	}
+}

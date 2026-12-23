@@ -48,3 +48,31 @@ func TestTheLookupOfACommitOnARefSaysWhetherTheRefHoldsItNow(t *testing.T) {
 		})
 	}
 }
+
+// A tag is asked for the object it points at first, and then for the commit it ends at. The one that does not answer is an error, and never a no:
+// what was not told may be that the tag never moved.
+func TestATagThatCannotBeReadIsAnErrorAndNotANo(t *testing.T) {
+	w := newJudgeWorld(t)
+	id, other := strings.Repeat("a", 40), strings.Repeat("b", 40)
+	down := errors.New("the storage does not answer")
+	for name, c := range map[string]struct {
+		fb         *fakeBrowser
+		ok, failed bool
+	}{
+		"it points at the object":   {fb: &fakeBrowser{err: down, fakeWriter: fakeWriter{holdsIt: true}}, ok: true},
+		"it ends at the commit":     {fb: &fakeBrowser{commits: gitview.CommitPage{Tip: id}}, ok: true},
+		"it is elsewhere":           {fb: &fakeBrowser{commits: gitview.CommitPage{Tip: other}}},
+		"it is gone":                {fb: &fakeBrowser{err: gitview.Missing("no tag")}},
+		"what it points at is lost": {fb: &fakeBrowser{commits: gitview.CommitPage{Tip: id}, fakeWriter: fakeWriter{holdsErr: down}}, failed: true},
+		"where it ends is lost":     {fb: &fakeBrowser{err: down}, failed: true},
+		"the storage lags":          {fb: &fakeBrowser{fakeWriter: fakeWriter{holdsErr: gitview.NoRepository()}}, failed: true},
+	} {
+		w.h.SetBrowserForTest(c.fb)
+		w.do(t, uuid.New(), true, func(ctx context.Context, u *work.Unit) error {
+			if ok, err := w.h.LookupCommit(ctx, u, w.repo.String()+" "+id+" refs/tags/v1"); ok != c.ok || (err != nil) != c.failed {
+				t.Errorf("%s: %v, %v", name, ok, err)
+			}
+			return nil
+		})
+	}
+}

@@ -56,8 +56,24 @@ type fakeRepos struct {
 	// gone are the commits a ref holds no more, each as the key of the question; asked are the keys that were asked for.
 	gone  map[string]bool
 	asked []string
+	// tags are where the tags are, by the id of the repository and the full name with a space between them. A tag that is not here is not there.
+	tags map[string]tagAt
 	// last is the number of the last push Git has recorded.
 	last int64
+}
+
+// tagAt is where a tag is: the id its ref holds, which a push of it says, and the commit that ends at. They are one id for a tag without a message.
+type tagAt struct{ object, commit string }
+
+// holds is the answer the Git module gives (its tests ask a real repository): a tag holds the object it points at and the commit it ends at, and a
+// branch every commit but those the test took off it.
+func (r *fakeRepos) holds(key string) bool {
+	parts := strings.Split(key, " ")
+	if len(parts) == 3 && strings.HasPrefix(parts[2], "refs/tags/") {
+		at, ok := r.tags[parts[0]+" "+parts[2]]
+		return ok && (parts[1] == at.object || parts[1] == at.commit)
+	}
+	return !r.gone[key]
 }
 
 func (r *fakeRepos) FindByKey(ctx context.Context, u *work.Unit, kind, key string) (module.Found, bool, error) {
@@ -80,7 +96,7 @@ func (r *fakeRepos) FindByKey(ctx context.Context, u *work.Unit, kind, key strin
 	}
 	r.asked = append(r.asked, key)
 	err := errors.Join(r.err, r.silent)
-	return module.Found{}, err == nil && !r.gone[key], err
+	return module.Found{}, err == nil && r.holds(key), err
 }
 
 func (r *fakeRepos) Find(_ context.Context, u *work.Unit, kind string, id uuid.UUID) (module.Found, bool, error) {
