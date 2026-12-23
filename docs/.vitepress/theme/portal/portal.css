@@ -200,6 +200,7 @@
 .portal #portal-main:focus{outline:none}
 /* Dark: black and neutral, with the blue kept for what can be pressed. */
 .dark .portal{--sky:#0c0d0f;--paper:#17181b;--ink:#eceef2;--soft:#a6acb8;--line:#3a3e46;--hair:#26292f;--go:#7f9cff;--ok:#4cc48a;--wait:#f2a900;--bad:#ff8f86}
+.portal h3{font-weight:700}
 .dark .portal .b.p{background:#2f55e0;border-color:#2f55e0;color:#fff}
 .dark .portal .b:hover{background:var(--ink);border-color:var(--ink);color:#0c0d0f}
 .dark .portal .skip,.dark .portal .in,.dark .portal .pick span,.dark .portal .sw input{background:var(--paper)}
