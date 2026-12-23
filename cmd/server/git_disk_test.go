@@ -36,6 +36,7 @@ import (
 	"github.com/jk-magic-creations/launchway-kernel/kernel/records/entry"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/tenancy"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/tenancy/admin"
+	"github.com/jk-magic-creations/launchway-kernel/kernel/wait"
 	gitmodule "github.com/jk-magic-creations/launchway-kernel/modules/git"
 	"github.com/jk-magic-creations/launchway-kernel/modules/git/gitdb"
 	"github.com/jk-magic-creations/launchway-kernel/modules/git/role"
@@ -1034,9 +1035,12 @@ func TestOneAskedForPassOfTheReconcilerWaitsForAnOrganization(t *testing.T) {
 	if ok, failed := w.finished(t, 2); ok != 2 || failed != 0 {
 		t.Fatalf("the passes: %d succeeded, %d failed", ok, failed)
 	}
+	if err := wait.For(t.Context(), "a third pass, which must not come", time.Second); err != nil {
+		t.Fatal(err)
+	}
 	select {
 	case o := <-w.runs:
 		t.Errorf("a third pass ran: %v", o)
-	case <-time.After(time.Second):
+	default:
 	}
 }
