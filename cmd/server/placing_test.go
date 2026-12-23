@@ -275,8 +275,15 @@ func TestWhatAnEarlierBuildMadeIsGivenAPlaceOnceEvenAfterAStop(t *testing.T) {
 	w.expectHeld(home, 159, 59) // the one in the trash is listed by no list
 
 	// The Organization had public repositories, so it goes on allowing them; each is held with who may read it.
-	w.expectVisibility(true, map[int]projects.Listing{1: {Visibility: projects.VisibilityPrivate}, 2: {Visibility: projects.VisibilityPublic},
-		4: {Visibility: projects.VisibilityOrganization}, 160: {Visibility: projects.VisibilityPrivate, Hidden: true}})
+	// Every one of the 160 is held exactly as its own row said it before: nobody gains or loses the right to read one.
+	held := map[int]projects.Listing{}
+	for i := 1; i <= 160; i++ {
+		held[i] = projects.Listing{Visibility: projects.VisibilityPrivate}
+	}
+	held[2], held[3] = projects.Listing{Visibility: projects.VisibilityPublic}, projects.Listing{Visibility: projects.VisibilityPublic}
+	held[4] = projects.Listing{Visibility: projects.VisibilityOrganization}
+	held[160] = projects.Listing{Visibility: projects.VisibilityPrivate, Hidden: true}
+	w.expectVisibility(true, held)
 
 	// A person who turns it off is not undone by the next pass.
 	if err := admin.Operate(actortest.User(t.Context(), uuid.New(), uuid.New()), w.scope, tenancy.Options{}, func(ctx context.Context, tx tenancy.Tx) error {
