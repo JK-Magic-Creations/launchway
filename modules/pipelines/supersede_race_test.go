@@ -11,7 +11,6 @@ import (
 
 	"github.com/jk-magic-creations/launchway-kernel/internal/testlib"
 	"github.com/jk-magic-creations/launchway-kernel/internal/testlib/actortest"
-	"github.com/jk-magic-creations/launchway-kernel/kernel/wait"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/work"
 	"github.com/jk-magic-creations/launchway-kernel/modules/pipelines"
 	"github.com/jk-magic-creations/launchway-kernel/modules/pipelines/flight"
@@ -73,7 +72,7 @@ func waitForLocks(t *testing.T, watch *testlib.Watcher, want int) {
 	waited, stop := context.WithTimeout(t.Context(), 20*time.Second)
 	defer stop()
 	for watch.LockWaiters(t.Context()) < want {
-		if err := wait.For(waited, "sessions held up by a lock", 10*time.Millisecond); err != nil {
+		if waited.Err() != nil {
 			t.Fatalf("%d sessions wait for a lock, want %d", watch.LockWaiters(t.Context()), want)
 		}
 	}

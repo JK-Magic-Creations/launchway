@@ -12,7 +12,8 @@ import (
 
 // Identity gives on what AWS hands a pod or a machine, as awsauth.Env reads it, and never an access key.
 func TestIdentityGivesWhatAWSSetsAndNoAccessKey(t *testing.T) {
-	set, keys := map[string]string{}, map[string]string{}
+	set := map[string]string{}
+	keys := []string{"AWS_ACCESS_KEY_ID", "AWS_SECRET_ACCESS_KEY", "AWS_SESSION_TOKEN"}
 	for _, name := range []string{
 		"AWS_REGION", "AWS_DEFAULT_REGION", "AWS_WEB_IDENTITY_TOKEN_FILE", "AWS_ROLE_ARN", "AWS_ROLE_SESSION_NAME", "AWS_CONTAINER_CREDENTIALS_FULL_URI",
 		"AWS_CONTAINER_CREDENTIALS_RELATIVE_URI", "AWS_CONTAINER_AUTHORIZATION_TOKEN_FILE", "AWS_CONTAINER_AUTHORIZATION_TOKEN",
@@ -20,9 +21,8 @@ func TestIdentityGivesWhatAWSSetsAndNoAccessKey(t *testing.T) {
 		set[name] = "value of " + name
 		t.Setenv(name, set[name])
 	}
-	for _, name := range []string{"AWS_ACCESS_KEY_ID", "AWS_SECRET_ACCESS_KEY", "AWS_SESSION_TOKEN"} {
-		keys[name] = "value of " + name
-		t.Setenv(name, keys[name])
+	for _, name := range keys {
+		t.Setenv(name, "value of "+name)
 	}
 	got := awsenv.Identity()
 	want := awsauth.Env(func(name string) string { return set[name] }, nil)
@@ -32,8 +32,8 @@ func TestIdentityGivesWhatAWSSetsAndNoAccessKey(t *testing.T) {
 	if got.Region != set["AWS_REGION"] || got.RoleARN != set["AWS_ROLE_ARN"] || got.ContainerURI != set["AWS_CONTAINER_CREDENTIALS_FULL_URI"] {
 		t.Errorf("the variables were not read: %+v", got)
 	}
-	for name, value := range keys {
-		if strings.Contains(fmt.Sprintf("%+v", got), value) {
+	for _, name := range keys {
+		if strings.Contains(fmt.Sprintf("%+v", got), "value of "+name) {
 			t.Errorf("%s was taken", name)
 		}
 	}
