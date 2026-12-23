@@ -283,6 +283,12 @@ func (*watchingExecutor) EndLeft(context.Context, string) error          { retur
 // runStation runs a Station with no secret store, as the default install does, until the test ends.
 func (w *cloneWorld) runStation(t *testing.T, cl *client.Client, g *stationGit, during func(agent.Step)) (logs string, stationLog *lockedBuffer) {
 	t.Helper()
+	return w.runStationWith(t, cl, g, &watchingExecutor{during: during})
+}
+
+// runStationWith is runStation with the executor given.
+func (w *cloneWorld) runStationWith(t *testing.T, cl *client.Client, g *stationGit, exec agent.Executor) (logs string, stationLog *lockedBuffer) {
+	t.Helper()
 	dir := t.TempDir()
 	gc, err := git.New(t.Context(), git.Config{Runner: g, Program: w.binary, Scratch: filepath.Join(dir, "git"), CAFile: w.caFile})
 	if err != nil {
@@ -304,7 +310,7 @@ func (w *cloneWorld) runStation(t *testing.T, cl *client.Client, g *stationGit, 
 		t.Fatal(err)
 	}
 	a.Register("pipelines.plan", &flight.PlanHandler{Git: gc, Log: log})
-	steps := flight.NewStepHandler(&watchingExecutor{during: during}, gc, nil, filepath.Join(dir, "work"), logs)
+	steps := flight.NewStepHandler(exec, gc, nil, filepath.Join(dir, "work"), logs)
 	steps.Log = log
 	a.Register("pipelines.step", steps)
 	done := make(chan error, 1)
