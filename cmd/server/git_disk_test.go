@@ -36,7 +36,6 @@ import (
 	"github.com/jk-magic-creations/launchway-kernel/kernel/records/entry"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/tenancy"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/tenancy/admin"
-	"github.com/jk-magic-creations/launchway-kernel/kernel/wait"
 	gitmodule "github.com/jk-magic-creations/launchway-kernel/modules/git"
 	"github.com/jk-magic-creations/launchway-kernel/modules/git/gitdb"
 	"github.com/jk-magic-creations/launchway-kernel/modules/git/role"
@@ -944,7 +943,7 @@ func (diskStationPermission) Register(*api.Registry) error { return nil }
 func TestHowLongANewRepositoryWaitsForItsDiskJob(t *testing.T) {
 	const samples, others = 10, 100
 	w := newDiskWorld(t, diskOptions{served: true})
-	waited := func(name string) time.Duration {
+	wait := func(name string) time.Duration {
 		began := gitDoorClock{}.Now()
 		id := w.create(t, "acme", name)
 		dir := filepath.Join(w.root, "repositories", w.a.Organization().ID().String(), id.String()[len(id.String())-2:], id.String()+".git")
@@ -955,7 +954,7 @@ func TestHowLongANewRepositoryWaitsForItsDiskJob(t *testing.T) {
 	}
 	var idle, busy []time.Duration
 	for i := range samples {
-		idle = append(idle, waited(fmt.Sprintf("idle-%d", i)))
+		idle = append(idle, wait(fmt.Sprintf("idle-%d", i)))
 	}
 	first := w.create(t, "acme", "first")
 	for i := range 3 {
@@ -970,7 +969,7 @@ func TestHowLongANewRepositoryWaitsForItsDiskJob(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		busy = append(busy, waited(fmt.Sprintf("busy-%d", i)))
+		busy = append(busy, wait(fmt.Sprintf("busy-%d", i)))
 	}
 	slices.Sort(idle)
 	slices.Sort(busy)
@@ -1035,12 +1034,11 @@ func TestOneAskedForPassOfTheReconcilerWaitsForAnOrganization(t *testing.T) {
 	if ok, failed := w.finished(t, 2); ok != 2 || failed != 0 {
 		t.Fatalf("the passes: %d succeeded, %d failed", ok, failed)
 	}
-	if err := wait.For(t.Context(), "a third pass, which must not come", time.Second); err != nil {
-		t.Fatal(err)
-	}
+	soon, cancel := context.WithTimeout(t.Context(), time.Second)
+	defer cancel()
 	select {
 	case o := <-w.runs:
 		t.Errorf("a third pass ran: %v", o)
-	default:
+	case <-soon.Done():
 	}
 }
