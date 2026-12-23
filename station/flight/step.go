@@ -59,6 +59,9 @@ type StepHandler struct {
 
 	mu       sync.Mutex
 	prepared map[uuid.UUID]*prepared
+	// live are the items whose steps run here, and busy those whose kept result is being sent; both are read and set under mu.
+	live map[string]bool
+	busy map[string]chan struct{}
 	// worked says this run of the program has taken up a step: the logs in logDir are then not all of an earlier run.
 	worked atomic.Bool
 }
@@ -72,7 +75,7 @@ type prepared struct {
 // NewStepHandler returns a step handler over the executor. logDir is where the step's output is written, masked, until the server takes
 // logs.
 func NewStepHandler(exec agent.Executor, g Git, caller CallerOf, workspaces, logDir string) *StepHandler {
-	h := &StepHandler{Git: g, Caller: caller, Workspaces: workspaces, logDir: logDir, Reports: DefaultReportLimits(), ReadReport: ReadReportHere, reading: make(chan struct{}, 1), prepared: map[uuid.UUID]*prepared{}}
+	h := &StepHandler{Git: g, Caller: caller, Workspaces: workspaces, logDir: logDir, Reports: DefaultReportLimits(), ReadReport: ReadReportHere, reading: make(chan struct{}, 1), prepared: map[uuid.UUID]*prepared{}, live: map[string]bool{}, busy: map[string]chan struct{}{}}
 	h.inner = agent.NewStepHandler(exec, h.plan, workspaces, logDir)
 	h.inner.Waiting = func(w agent.Work, why error) {
 		h.logger().Info("a step waits for room", "item", w.Item.String(), "error", why)
@@ -178,6 +181,13 @@ func (h *StepHandler) Handle(ctx context.Context, w agent.Work) (res agent.Resul
 	if err != nil {
 		return agent.Result{}, err
 	}
+	if err = h.begins(ctx, w.Item); err != nil {
+		return agent.Result{}, err
+	}
+	defer h.ends(w.Item)
+	if err = h.voidKept(w.Item); err != nil {
+		return agent.Result{Release: true}, err
+	}
 	var work stepWork
 	if err = readWork(ctx, c, w, "step", &work); err != nil {
 		return readFailed(ctx, err)
@@ -188,40 +198,101 @@ func (h *StepHandler) Handle(ctx context.Context, w agent.Work) (res agent.Resul
 	h.worked.Store(true)
 	workspace := filepath.Join(h.Workspaces, w.Item.String())
 	k := &keptResult{Item: w.Item, Fence: w.Fence, Flight: work.Flight, Step: work.Step, Artifacts: work.Artifacts, Outputs: work.Outputs, HasReports: len(work.Reports.Tests) > 0}
-	isLogTaken := false
-	// What the Station has of the step goes once its result was answered, whatever the answer. One that nobody answered stays for the next start.
-	defer func() {
-		if ctx.Err() == nil || !h.isKept(w.Item) {
-			err = errors.Join(err, h.forget(w.Item, isLogTaken))
-		}
-	}()
+	isLogTaken, isHeld, isLeft := false, false, false
+	defer func() { err = errors.Join(err, h.tidy(ctx, w, isHeld, isLogTaken)) }()
 	step, failure := h.prepareUntilStopped(ctx, w, work, workspace)
 	if failure != "" {
 		k.Result = stepResult{Outcome: outcomeFailed, Code: failure}
 	} else {
-		stream, part, held, rerr := h.runStep(ctx, c, w, work, &step, k)
-		if !held {
-			return agent.Result{Started: true}, errors.Join(rerr, removeFile(h.keptPath(w.Item))) // the lease is lost or the Station is stopping: the server is not told a result
+		var held bool
+		if held, isLeft, err = h.runAndSend(ctx, c, w, work, &step, k); !held {
+			return agent.Result{Started: true}, err // the lease is lost or the Station is stopping: the server is not told a result
 		}
-		hide := func(why error) error { return masked(&step, why) }
-		h.handOn(ctx, w, stream, k, hide)
-		h.sendRest(ctx, w, stream, k, hide)
-		k.Result.Tests, k.Result.ItemTimes = h.readTests(ctx, w, workspace, work, &step, part)
-		h.keep(k)
 		isLogTaken = k.isLogTaken()
 	}
-	// Nothing of the step runs any more: from here a lease that cannot be renewed does not end the report. The item may have been lost before.
+	// A step that was never begun has nothing that runs either: a lease that cannot be renewed does not end the report. The item may be lost.
 	if w.IsLost() || (w.Ended != nil && !w.Ended()) {
-		return agent.Result{Started: true}, removeFile(h.keptPath(w.Item))
+		return agent.Result{Started: true}, nil
 	}
 	k.Result.Fence = w.Fence
+	if isLeft {
+		isHeld = h.holdForLater(w, k)
+		return agent.Result{Started: true, Reported: true}, nil
+	}
+	res, isHeld, err = h.reportRan(ctx, c, w, k)
+	return res, err
+}
+
+// runAndSend runs the prepared step and sends what it left, but not its result. It is not held when the item was lost or the Station
+// stopped meanwhile. isLeft says that something waits to be sent later, with the result.
+func (h *StepHandler) runAndSend(ctx context.Context, c Caller, w agent.Work, work stepWork, step *agent.Step, k *keptResult) (held, isLeft bool, err error) {
+	workspace := filepath.Join(h.Workspaces, w.Item.String())
+	stream, part, held, err := h.runStep(ctx, c, w, work, step, k)
+	if !held {
+		if !w.IsLost() { // the Station stops: what the commands left is no result of theirs
+			err = errors.Join(err, removeFile(h.keptPath(w.Item)))
+		}
+		return false, false, err
+	}
+	// Nothing of the step runs any more. The agent hears it before anything is sent, or a server that is away for longer than the lease would
+	// have it end the sending and call a step lost whose result is here.
+	if w.Ended != nil && !w.Ended() {
+		stream.abandon(ctx)
+		return false, false, nil
+	}
+	hide := func(why error) error { return masked(step, why) }
+	// What the server cannot take now is left for later, with the result, as after a restart.
+	waits, waitsForLog := k.waitsAt(w.Clock)
+	isLeft = h.handOn(ctx, w, stream, k, hide, waits) || h.sendRest(ctx, w, stream, k, hide, waitsForLog)
+	if isLeft {
+		stream.abandon(ctx)
+	}
+	k.Result.Tests, k.Result.ItemTimes = h.readTests(ctx, w, workspace, work, step, part)
+	h.keep(k)
+	return true, isLeft, nil
+}
+
+// tidy removes what the Station has of a step once the server took its result or refused it for good, and when the item is lost. A result
+// the server did not take stays: it is sent beside the claims, or when the program starts again.
+func (h *StepHandler) tidy(ctx context.Context, w agent.Work, isHeld, isLogTaken bool) error {
+	isLost := w.IsLost()
+	if !isLost && (isHeld || ctx.Err() != nil && h.isKept(w.Item)) {
+		return nil
+	}
+	return h.forget(w.Item, isLogTaken || isLost)
+}
+
+// voidKept removes what was kept of an item the server gives again: it does so under a higher fence, so the earlier result is void, and
+// nothing of it is used again.
+func (h *StepHandler) voidKept(item uuid.UUID) error {
+	if !h.isKept(item) {
+		return nil
+	}
+	h.logger().Warn("the server gave a step again whose result was still kept; that result is removed", "item", item.String())
+	return h.forget(item, true)
+}
+
+// reportRan sends the result of a step of this run, for the send limit or as long as the lease lasts. isHeld says that the server did not take
+// it by then and it stays to be sent later, beside the claims and not for longer than keptFor.
+func (h *StepHandler) reportRan(ctx context.Context, c Caller, w agent.Work, k *keptResult) (_ agent.Result, isHeld bool, err error) {
 	out := k.Result
-	if err = report(ctx, c, w, "step-result", out); err != nil {
+	if err = report(ctx, c, limited(w, h.SendLimit), "step-result", out); err != nil {
+		if ctx.Err() == nil && !isRefused(ctx, w, w.Item, w.Fence, err) {
+			h.logger().Warn("the server did not take the result of a step: it stays on this Station's disk and is tried again", "item", w.Item.String(), "error", err)
+			isHeld = h.holdForLater(w, k)
+		}
 		// The generic finish does not take a module's item, so whatever the agent does next, it must not try it: a lost lease leaves the
 		// item to its lease, and a final answer of the server is its own decision.
-		return agent.Result{Started: true, Reported: ctx.Err() == nil}, fmt.Errorf("flight: reporting the step: %w", err)
+		return agent.Result{Started: true, Reported: ctx.Err() == nil}, isHeld, fmt.Errorf("flight: reporting the step: %w", err)
 	}
-	return agent.Result{Outcome: out.Outcome, Code: out.Code, Reported: true, Digest: out.ImageDigest}, nil
+	return agent.Result{Outcome: out.Outcome, Code: out.Code, Reported: true, Digest: out.ImageDigest}, false, nil
+}
+
+// holdForLater keeps the result of a step of this run so that it is sent later, and says whether it is on the disk.
+func (h *StepHandler) holdForLater(w agent.Work, k *keptResult) bool {
+	k.IsNoted = true // the Station was not started again, so the log does not say it was
+	h.keep(k.at(w))
+	return h.isKept(k.Item)
 }
 
 // runStep runs the prepared step with its log on the way to the server, and keeps its result. It is not held when the item was lost or the
@@ -282,15 +353,16 @@ func (h *StepHandler) logger() *slog.Logger {
 	return slog.New(slog.DiscardHandler)
 }
 
-// objectsFor is where the item's objects go: none when the Station has no client for it.
+// objectsFor is where the item's objects go: none when the Station has no client for it. A write that is answered with a conflict is made
+// once more after a renewal of the lease that worked (held.go).
 func (h *StepHandler) objectsFor(w agent.Work) Objects {
 	if h.Objects != nil {
-		return h.Objects(w)
+		return heldBy(h.Objects(w), w)
 	}
 	if w.Client == nil {
 		return nil
 	}
-	return w.Client
+	return heldBy(w.Client, w)
 }
 
 // running is the log of a step that runs, as it is sent: the stream and the end of the goroutine that sends it.
@@ -338,17 +410,22 @@ func (h *StepHandler) packLimits() artifactLimits {
 
 // handOn sends the outputs of a step that ended well. One that cannot be handed on makes the step a failed one, and its log says which and why:
 // the steps that need it would fail for it later and not know the reason. It comes before the log is ended. hide makes an error fit to be written.
-func (h *StepHandler) handOn(ctx context.Context, w agent.Work, stream *running, k *keptResult, hide func(error) error) {
+// One that could not be sent for a failure waits says is left as not handed on, and it answers true.
+func (h *StepHandler) handOn(ctx context.Context, w agent.Work, stream *running, k *keptResult, hide func(error) error, waits func(error) bool) bool {
 	out := &k.Result
 	if k.IsHandedOn || out.Outcome != outcomeSucceeded || out.Idle || len(k.Outputs) == 0 {
-		return
+		return false
 	}
 	code, failed, why := stepOutputNotKept, k.Outputs[0].Name, errors.New("the Station has no way to send it")
 	if stream.logStream != nil {
 		out.Outputs, code, failed, why = sendOutputs(ctx, stream.obj, limited(w, h.SendLimit), filepath.Join(h.Workspaces, k.Item.String()), h.logDir, k.Outputs, h.packLimits())
 	}
 	if code != "" && ctx.Err() != nil {
-		return // the Station stops: they are sent at its next start
+		return false // the Station stops: they are sent at its next start
+	}
+	if code == stepOutputNotKept && stream.logStream != nil && waits(why) {
+		h.logger().Warn("an output of the step was not sent", "item", k.Item.String(), "output", failed, "error", hide(why))
+		return true
 	}
 	if code != "" {
 		why = hide(why)
@@ -360,6 +437,7 @@ func (h *StepHandler) handOn(ctx context.Context, w agent.Work, stream *running,
 	}
 	k.IsHandedOn = true
 	h.keep(k)
+	return false
 }
 
 // addNote writes a line of the Station's own, with the reason, at the end of the log of a step that has ended, as the lines at its start are written.

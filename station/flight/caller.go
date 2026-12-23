@@ -11,6 +11,7 @@ import (
 	"strings"
 
 	"github.com/jk-magic-creations/launchway-kernel/station/agent"
+	"github.com/jk-magic-creations/launchway-kernel/station/client"
 	"github.com/jk-magic-creations/launchway-kernel/station/git"
 	"github.com/jk-magic-creations/launchway-kernel/station/secrets"
 )
@@ -99,7 +100,19 @@ var errCredentialField = errors.New("flight: the credential of a repository is a
 // is in trouble, until it is taken, the server gives a final answer, or the lease is lost. The server replays the same result under the
 // same fence, so a try that did arrive and was lost on the way back does no harm. Without a Retry the result is sent once.
 func report(ctx context.Context, c Caller, w agent.Work, part string, body any) error {
-	send := func(ctx context.Context) error { return call(ctx, c, w.Item, part, body, nil) }
+	// Only the server's own answer says that the result was taken: a page something on the way answered with 200 is trouble.
+	send := func(ctx context.Context) error {
+		var said json.RawMessage
+		var answer struct {
+			Replayed *bool `json:"replayed"`
+		}
+		err := call(ctx, c, w.Item, part, body, &said)
+		var syntax *json.SyntaxError
+		if errors.As(err, &syntax) || err == nil && (json.Unmarshal(said, &answer) != nil || answer.Replayed == nil) {
+			return &client.Unreached{Status: http.StatusOK}
+		}
+		return err
+	}
 	if w.Retry == nil {
 		return send(ctx)
 	}

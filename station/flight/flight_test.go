@@ -526,8 +526,8 @@ func TestAStepWhoseEndIsUnknownIsNotSaidNotToHaveRun(t *testing.T) {
 	}
 }
 
-// A step that was lost while it ran, or by the time its report was due, is not reported. One that is still held is, after the agent heard
-// that nothing of it runs any more.
+// A step that was lost while it ran, or by the time it ended, is not reported, and its log is not ended either: the server does that. One that
+// is still held is, after the agent heard that nothing of it runs any more.
 func TestAStepThatWasLostIsNotReported(t *testing.T) {
 	lost := make(chan struct{})
 	for name, c := range map[string]struct {
@@ -551,7 +551,7 @@ func TestAStepThatWasLostIsNotReported(t *testing.T) {
 		objs := newFakeObjects()
 		r.withObjects(objs)
 		res, err := r.h.Handle(t.Context(), w)
-		if ended := len(objs.callsOf("commit")) != 0; ended == c.during {
+		if ended := len(objs.callsOf("commit")) != 0; ended != (c.parts == 2) {
 			t.Errorf("%s: its log was ended: %v", name, ended)
 		}
 		if got := r.m.parts(); err != nil || res.Started == res.Reported || len(got) != c.parts || asked == c.during {

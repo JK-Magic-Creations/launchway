@@ -178,6 +178,17 @@ func (w *cloneWorld) hosted(t *testing.T, name, definition string) (repositoryID
 // station joins a new pool of acme with a code the Owner issues in the browser, and returns the Station's client.
 func (w *cloneWorld) station(t *testing.T, pool string) (*client.Client, string) {
 	t.Helper()
+	cfg, pool := w.joinStation(t, pool)
+	cl, err := client.New(cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return cl, pool
+}
+
+// joinStation joins a Station to the pool, making the pool when none is given, and returns what a client of it is made with.
+func (w *cloneWorld) joinStation(t *testing.T, pool string) (client.Config, string) {
+	t.Helper()
 	w.session.stepUp(t, w.r)
 	if pool == "" {
 		status, made := w.callAs(t, w.owner.Text, "POST", "/v1/organizations/acme/station-pools", `{"name":"builders"}`, "make-the-pool-1")
@@ -207,11 +218,7 @@ func (w *cloneWorld) station(t *testing.T, pool string) (*client.Client, string)
 	if err != nil {
 		t.Fatalf("join: %v", err)
 	}
-	cl, err := client.New(client.Config{Server: w.base, Organization: "acme", Clock: clk, Key: key, OrganizationID: joined.OrganizationID, Station: joined.Station, KeyVersion: joined.KeyVersion})
-	if err != nil {
-		t.Fatal(err)
-	}
-	return cl, pool
+	return client.Config{Server: w.base, Organization: "acme", Clock: clk, Key: key, OrganizationID: joined.OrganizationID, Station: joined.Station, KeyVersion: joined.KeyVersion}, pool
 }
 
 func decodeInto(t *testing.T, raw []byte, out any) {
@@ -300,17 +307,21 @@ func (w *cloneWorld) runStation(t *testing.T, cl *client.Client, g *stationGit, 
 	steps := flight.NewStepHandler(&watchingExecutor{during: during}, gc, nil, filepath.Join(dir, "work"), logs)
 	steps.Log = log
 	a.Register("pipelines.step", steps)
-	ctx, cancel := context.WithCancel(t.Context())
 	done := make(chan error, 1)
-	go func() { done <- a.Run(ctx) }()
+	root := untilStopped()
+	go func() { done <- a.Run(root) }()
 	t.Cleanup(func() {
-		cancel()
+		a.Stop()
 		if err := <-done; err != nil {
 			t.Errorf("the Station ended: %v", err)
 		}
 	})
 	return logs, stationLog
 }
+
+// untilStopped is the context a Station of a test runs under: Stop ends the Station, and waits for its steps. The context of the test ends before
+// its clean-up begins, which would leave a step writing into the directory that is being removed.
+func untilStopped() context.Context { return context.Background() }
 
 // lookUntil looks on a beat, so that a token's rate is not used up, until what is looked for is there.
 func lookUntil(t *testing.T, what string, is func() bool) {

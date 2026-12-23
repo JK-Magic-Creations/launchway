@@ -149,7 +149,7 @@ func TestAStepWhoseFilesCannotBeHandedOnFails(t *testing.T) {
 		"too many files":              {files: site(), change: func(r *rig, _ *fakeObjects) { r.h.ArtifactFiles = 3 }, code: stepOutputTooLarge, output: "dist", says: "more than 3 files"},
 		"too many bytes":              {files: site(), change: func(r *rig, _ *fakeObjects) { r.h.ArtifactMax = 5000 }, code: stepOutputTooLarge, output: "dist", says: "more than 5000 bytes"},
 		"the server finds it large":   {files: site(), change: refuse(http.StatusUnprocessableEntity, "unprocessable"), code: stepOutputTooLarge, output: "dist", says: "not handed on"},
-		"the server does not take it": {files: site(), change: refuse(http.StatusServiceUnavailable, "unavailable"), code: stepOutputNotKept, output: "dist", says: "not handed on"},
+		"the server does not take it": {files: site(), change: refuse(http.StatusNotFound, "not_found"), code: stepOutputNotKept, output: "dist", says: "not handed on"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			_, objs, report := handed(t, tc.files, tc.change)
