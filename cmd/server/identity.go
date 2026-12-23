@@ -86,8 +86,9 @@ func startIdentity(ctx context.Context, log *slog.Logger, clk clock.Clock, a ser
 	return ids, nil
 }
 
-// runIdentity starts the identity part's own loop on every server: it reads the feed of ended sessions each second, and once a
-// minute counts the refused ceremonies and sweeps what has expired. It ends with life; stop waits for it.
+// runIdentity starts the identity part's own loops on every server: one reads the feed of ended sessions each second; the other,
+// beside it, delivers the notices each second and once a minute writes the use of tokens, counts the refused ceremonies and sweeps
+// what has expired. Both end with life; stop waits for them.
 func runIdentity(life context.Context, ids *access.Service) func(context.Context) error {
 	task := spawn.Go(life, "access-feed", ids.Run)
 	return func(grace context.Context) error {

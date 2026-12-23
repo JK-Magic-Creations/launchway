@@ -180,7 +180,7 @@ The operator package defines the errors of `kernel/jobs` and eight more. `ErrHun
 |---|---|---|---|
 | `RunAt(t)` | now | any time | The job is `scheduled` until `t` by the database's clock |
 | `Delay(d)` | 0 | not negative | The job is `scheduled` for `d` |
-| `DedupKey(key)` | none | 1 to 200 bytes | A waiting job of the same Organization, kind and key is returned, and nothing is written |
+| `DedupKey(key)` | none | 1 to 200 bytes | A waiting job of the same Organization, kind and key is returned, and nothing is written; it does not start before the transaction that was given it ends |
 | `Priority(n)` | 0 | any `int32` | Higher runs first within the Organization |
 | `MaxAttempts(n)` | 5 (`DefaultMaxAttempts`) | at least 1 | Attempts before `failed` |
 | `Timeout(d)` | the kind's | not negative; at most `MaxTxTimeout` for a `Register` kind and `MaxLongTimeout` for a `RegisterLong` kind, checked when the enqueuing server knows the kind | Limit of one run |

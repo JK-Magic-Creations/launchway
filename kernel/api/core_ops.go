@@ -5,10 +5,10 @@ import (
 	"encoding/json"
 	"fmt"
 	"log/slog"
-	"sync"
 	"time"
 
 	"github.com/jk-magic-creations/launchway-kernel/kernel/api/contract"
+	"github.com/jk-magic-creations/launchway-kernel/kernel/tenancy"
 )
 
 type healthOut struct {
@@ -38,7 +38,7 @@ func registerCore(reg *Registry, cfg Config, doc *contract.Document) error {
 		return fmt.Errorf("%w: %w", ErrConfig, err)
 	}
 	health := func(context.Context, *Call, None) (healthOut, error) { return healthOut{Status: "ok"}, nil }
-	cache := &readyCache{}
+	cache := newReadyCache()
 	ready := func(ctx context.Context, _ *Call, _ None) (healthOut, error) {
 		return cache.answer(ctx, cfg)
 	}
@@ -56,27 +56,52 @@ func registerCore(reg *Registry, cfg Config, doc *contract.Document) error {
 }
 
 // readyCache keeps the answer of the readiness check for Config.ReadyCacheFor, and lets one request at a time ask: a probe, or
-// an attacker, cannot turn the check into load on the database. The liveness route asks nothing at all.
+// an attacker, cannot turn the check into load on the database. The liveness route asks nothing at all. The answer is everybody's,
+// so the checks do not end with the request that happens to ask: they run detached from it, with a short deadline of their own.
 type readyCache struct {
-	mu    sync.Mutex
+	turn  chan struct{} // one place: whoever holds it reads and writes what follows
 	valid bool
-	at    time.Time
+	at    time.Time // when the check that gave ok ended
 	ok    bool
 }
 
+func newReadyCache() *readyCache { return &readyCache{turn: make(chan struct{}, 1)} }
+
+// take waits for the turn, no longer than the caller's request lives. A free turn is taken whatever became of the request.
+func (c *readyCache) take(ctx context.Context) bool {
+	select {
+	case c.turn <- struct{}{}:
+		return true
+	default:
+	}
+	select {
+	case c.turn <- struct{}{}:
+		return true
+	case <-ctx.Done():
+		return false
+	}
+}
+
 func (c *readyCache) answer(ctx context.Context, cfg Config) (healthOut, error) {
-	c.mu.Lock()
-	defer c.mu.Unlock()
+	notReady := NewError("unavailable", "The server is not ready.").WithRetryAfter(1)
+	if !c.take(ctx) {
+		return healthOut{}, notReady
+	}
+	defer func() { <-c.turn }()
 	if !c.valid || cfg.Clock.Since(c.at) >= cfg.ReadyCacheFor {
-		c.valid, c.at, c.ok = true, cfg.Clock.Now(), runReady(ctx, cfg)
+		// The check runs before the clock is read: one that takes longer than the answer is kept would be stale as it is stored.
+		ok := runReady(ctx, cfg)
+		c.valid, c.at, c.ok = true, cfg.Clock.Now(), ok
 	}
 	if !c.ok {
-		return healthOut{}, NewError("unavailable", "The server is not ready.").WithRetryAfter(1)
+		return healthOut{}, notReady
 	}
 	return healthOut{Status: "ok"}, nil
 }
 
 func runReady(ctx context.Context, cfg Config) bool {
+	ctx, stop := tenancy.Cleanup(ctx)
+	defer stop()
 	for _, c := range cfg.Ready {
 		if err := c.Check(ctx); err != nil {
 			cfg.Logger.LogAttrs(ctx, slog.LevelWarn, "not ready", slog.String("check", c.Name), slog.Any("error", err))

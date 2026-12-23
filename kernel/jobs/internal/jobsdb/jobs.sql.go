@@ -593,6 +593,7 @@ func (q *Queries) FailJob(ctx context.Context, arg FailJobParams) (FailJobRow, e
 const findPending = `-- name: FindPending :one
 SELECT id FROM kernel.jobs
 WHERE org_id = $1 AND topic = $2 AND dedup_key = $3 AND state IN ('scheduled', 'pending')
+FOR KEY SHARE
 `
 
 type FindPendingParams struct {
@@ -601,7 +602,8 @@ type FindPendingParams struct {
 	DedupKey *string
 }
 
-// The job that holds a deduplication key.
+// The job that holds a deduplication key, held shared until the transaction ends: a claim (FOR UPDATE SKIP LOCKED) passes over it, so it
+// does not run before the caller's change can be seen. A job claimed meanwhile is no longer waiting and no row comes back.
 func (q *Queries) FindPending(ctx context.Context, arg FindPendingParams) (uuid.UUID, error) {
 	row := q.db.QueryRow(ctx, findPending, arg.OrgID, arg.Topic, arg.DedupKey)
 	var id uuid.UUID
