@@ -1,4 +1,4 @@
-import { lazy, type ReactNode, Suspense, useCallback } from "react";
+import { lazy, type ReactNode, Suspense, useCallback, useState } from "react";
 import type { Schemas } from "../api/contract.gen.ts";
 import { part } from "../app/lazyPart.tsx";
 import { useRead } from "../app/useRead.ts";
@@ -15,6 +15,9 @@ import { hasHidden, orEmpty, shellWord, sizeWords } from "./code.ts";
 import { HiddenNote, Name } from "./Name.tsx";
 import { type CloneAddresses, CloneCard, CopyText, Failed, isBranch, RefPicker, type Standing } from "./shared.tsx";
 import type { CodeSource } from "./source.ts";
+
+// The form that uploads a file is loaded for one who may write.
+const UploadFile = lazy(() => part(import("./UploadFile.tsx")).then((m) => ({ default: m.UploadFile })));
 
 // How a file and a read-me are shown is loaded when the first of them is opened.
 const RepoFile = lazy(() => part(import("./RepoFile.tsx")).then((m) => ({ default: m.RepoFile })));
@@ -145,10 +148,49 @@ type At = {
   readonly title: string;
 };
 
-function Directory({ source, name, view, title }: At) {
+/** UploadHere is the upload form, when what is shown is a branch: nothing can be committed to a tag or a commit. */
+function UploadHere({
+  source,
+  view,
+  ...form
+}: {
+  readonly source: CodeSource;
+  readonly view: RepositoryView;
+  readonly upload: NonNullable<CodeSource["upload"]>;
+  readonly branch: string;
+  readonly folder: string;
+  readonly most: number;
+  readonly done: () => void;
+}) {
+  const isOne = useRead(
+    useCallback(async (signal: AbortSignal) => isBranch(source, view.ref, signal), [source, view.ref]),
+  );
+  return isOne.state === "done" && isOne.value ? (
+    <Suspense fallback={<Loading what="the upload form" />}>
+      <UploadFile {...form} />
+    </Suspense>
+  ) : null;
+}
+
+function Directory({
+  source,
+  name,
+  view,
+  title,
+  mayWrite = false,
+  most,
+  branch,
+}: At & { readonly most?: number | undefined; readonly branch: string }) {
   const dir = view.path ?? "";
+  const [uploads, setUploads] = useState(0);
   const read = useRead(
-    useCallback((signal: AbortSignal) => source.tree(view.ref, dir, signal), [source, view.ref, dir]),
+    useCallback(
+      (signal: AbortSignal) => {
+        void uploads;
+        return source.tree(view.ref, dir, signal);
+      },
+      [source, view.ref, dir, uploads],
+    ),
   );
   const readme = read.state === "done" ? readmeOf(read.value.entries) : undefined;
   return (
@@ -164,6 +206,17 @@ function Directory({ source, name, view, title }: At) {
           />
         ) : null}
         {read.state === "done" ? <Files tree={read.value} name={name} view={view} dir={dir} /> : null}
+        {mayWrite && source.upload !== undefined && most !== undefined && read.state === "done" ? (
+          <UploadHere
+            source={source}
+            upload={source.upload}
+            view={view}
+            branch={branch}
+            folder={dir}
+            most={most}
+            done={() => setUploads((n) => n + 1)}
+          />
+        ) : null}
       </Card>
       {readme === undefined || read.state !== "done" ? null : (
         <Suspense fallback={<Loading what="the read-me" />}>
@@ -399,6 +452,9 @@ export function ServerCode({
             name={repo.name}
             view={view}
             title={`Files on ${shown}`}
+            branch={shown}
+            mayWrite={mayWrite}
+            most={repo.max_upload_bytes}
           />
         ) : (
           <File

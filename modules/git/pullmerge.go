@@ -266,7 +266,11 @@ func (h *Hosting) mergePull(ctx context.Context, call *api.OrgCall, in MergeBody
 	if err != nil {
 		return MergedBody{}, mergeProblem(err)
 	}
-	return l.decide(ctx, call)
+	out, err := l.decide(ctx, call)
+	if err != nil {
+		h.letGo(ctx, b, c, l.prepared)
+	}
+	return out, err
 }
 
 // mergeable refuses a pull request that is over, and another commit than the one it is at.
@@ -373,7 +377,7 @@ func (l *landing) decide(ctx context.Context, call *api.OrgCall) (MergedBody, er
 		}
 		return MergedBody{}, notMerged(g.blockers)
 	}
-	if err = l.intend(ctx, u, g.bypassed, l.merged()); err != nil {
+	if err = l.intend(ctx, u, unmoved(g.bypassed), l.merged()); err != nil {
 		return MergedBody{}, err
 	}
 	api.LaterUnit(call, l.publish, l.record)
@@ -458,6 +462,7 @@ func (l *landing) publish(ctx context.Context) error {
 		l.refused = l.askMerge(ctx)
 	}
 	if l.isRefused() {
+		l.h.letGo(ctx, l.b, l.c, l.prepared)
 		return nil
 	}
 	var err error
@@ -569,4 +574,13 @@ func ofBranch(given []gitdb.StandingPullReviewsRow, branch string) []gitdb.Stand
 	return slices.DeleteFunc(given, func(g gitdb.StandingPullReviewsRow) bool {
 		return g.TargetBranch != branch && g.Verdict == string(pulls.Approve)
 	})
+}
+
+// unmoved are the rules a merge bypassed, as its intent keeps them: a merge removes no name as a rename does.
+func unmoved(bypassed []api.RefBypass) []intentBypass {
+	out := make([]intentBypass, len(bypassed))
+	for i, b := range bypassed {
+		out[i] = intentBypass{RefBypass: b}
+	}
+	return out
 }

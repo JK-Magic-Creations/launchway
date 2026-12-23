@@ -97,7 +97,7 @@ func (l Limits) withDefaults() (Limits, error) {
 		{"HeaderTimeout", int64(l.HeaderTimeout)}, {"MaxChangedPaths", int64(l.MaxChangedPaths)}, {"MaxChangedBytes", l.MaxChangedBytes},
 		{"ChangedPathsTimeout", int64(l.ChangedPathsTimeout)}, {"Browse.Timeout", int64(l.Browse.Timeout)}, {"Browse.MaxOutput", l.Browse.MaxOutput},
 		{"Browse.MaxConcurrent", int64(l.Browse.MaxConcurrent)}, {"Browse.MaxPerCaller", int64(l.Browse.MaxPerCaller)}, {"Browse.MaxBlob", l.Browse.MaxBlob},
-		{"Browse.MaxPatch", l.Browse.MaxPatch}, {"Browse.MaxRaw", l.Browse.MaxRaw}, {"Browse.MaxFiles", int64(l.Browse.MaxFiles)}, {"Browse.MaxCount", int64(l.Browse.MaxCount)},
+		{"Browse.MaxPatch", l.Browse.MaxPatch}, {"Browse.MaxRaw", l.Browse.MaxRaw}, {"Browse.MaxArchive", l.Browse.MaxArchive}, {"Browse.ArchiveTotal", int64(l.Browse.ArchiveTotal)}, {"Browse.MaxFiles", int64(l.Browse.MaxFiles)}, {"Browse.MaxCount", int64(l.Browse.MaxCount)},
 		{"Browse.MaxSkip", int64(l.Browse.MaxSkip)}, {"Browse.Total", int64(l.Browse.Total)}, {"Browse.MaxAnswer", l.Browse.MaxAnswer},
 		{"Browse.MaxPerOrg", int64(l.Browse.MaxPerOrg)}, {"Browse.MaxPending", int64(l.Browse.MaxPending)}, {"Browse.MaxBlameLines", int64(l.Browse.MaxBlameLines)},
 	} {

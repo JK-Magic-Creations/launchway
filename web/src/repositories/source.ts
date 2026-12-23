@@ -18,6 +18,8 @@ type Paged<T> = { readonly items: readonly T[]; readonly next: string | undefine
 /** CodeSource is what the page of a repository reads on real data: the repository and its code, each read the server's own operation
  * answers, for one Organization and one repository name. The sample data (which has no code to browse) does not implement it. */
 export type CodeSource = {
+  /** Commits a file given as its bytes to a branch. Sample data has nothing to write. */
+  readonly upload?: (branch: string, path: string, data: ArrayBuffer, replace: boolean) => Promise<void>;
   readonly repository: (signal: AbortSignal) => Promise<Schemas["GitRepository"]>;
   /** Branches or tags by name, a page at a time, the ones whose name holds q when it is given. */
   readonly refs: (

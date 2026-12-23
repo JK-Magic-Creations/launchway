@@ -13,6 +13,7 @@ import (
 	"syscall"
 
 	"github.com/jk-magic-creations/launchway-kernel/kernel/api/faces/cli"
+	"github.com/jk-magic-creations/launchway-kernel/kernel/api/faces/cli/gitimport"
 )
 
 func main() {
@@ -49,6 +50,7 @@ func (h host) run(ctx context.Context, args []string) int {
 		Stdin: h.stdin, Stdout: h.stdout, Stderr: h.stderr,
 		ConfigDir: folder(h.configDir), CacheDir: folder(h.cacheDir), Terminal: onTerminal(h.stdout.Stat), StdinTerminal: isTerminal(h.stdin), StderrTerminal: isTerminal(h.stderr),
 		Version: versionOf(h.build),
+		Local:   []cli.Local{gitimport.Own()},
 	}, args)
 }
 

@@ -3,7 +3,9 @@ package peer_test
 import (
 	"context"
 	"errors"
+	"io"
 	"log/slog"
+	"maps"
 	"net/http"
 	"net/http/httptest"
 	"slices"
@@ -13,6 +15,7 @@ import (
 
 	"github.com/google/uuid"
 
+	"github.com/jk-magic-creations/launchway-kernel/kernel/clock"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/spawn"
 	git "github.com/jk-magic-creations/launchway-kernel/modules/git"
 	"github.com/jk-magic-creations/launchway-kernel/modules/git/gitview"
@@ -33,17 +36,24 @@ func (f failing) PublishWrite(context.Context, gitview.Caller, gitview.Prepared)
 	return gitview.Published{}, f.err
 }
 
+func (f failing) Archive(context.Context, gitview.Caller, gitview.ArchiveQuery) (io.ReadCloser, int64, error) {
+	if f.err != nil {
+		return nil, 0, f.err
+	}
+	return io.NopCloser(strings.NewReader("PK\x00snapshot")), 11, nil
+}
+
 // serve starts handler behind TLS and returns a client of it that waits on at most inFlight calls. Who may connect is kernel/cellpeer's
 // business and is tested there.
 func serve(t *testing.T, handler http.Handler, inFlight int) (*peer.Client, *httptest.Server) {
 	t.Helper()
 	s := httptest.NewTLSServer(handler)
 	t.Cleanup(s.Close)
-	c, err := peer.NewClient(func(gitview.Caller) string { return s.Listener.Addr().String() }, inFlight, slog.New(slog.DiscardHandler))
+	c, err := peer.NewClient(func(gitview.Caller) string { return s.Listener.Addr().String() }, inFlight, clock.Real(), slog.New(slog.DiscardHandler))
 	if err != nil {
 		t.Fatal(err)
 	}
-	c.Connect(s.Client())
+	c.Connect(s.Client(), s.Client())
 	return c, s
 }
 
@@ -146,7 +156,7 @@ func TestALostCallIsSaidForWhatItIs(t *testing.T) {
 	if _, err = dropped.PublishWrite(t.Context(), gitview.Caller{}, gitview.Prepared{}); !errors.Is(err, gitview.ErrUnknown) {
 		t.Errorf("a publish cut off after it was sent: %v", err)
 	}
-	early, err := peer.NewClient(func(gitview.Caller) string { return "" }, 1, slog.New(slog.DiscardHandler))
+	early, err := peer.NewClient(func(gitview.Caller) string { return "" }, 1, clock.Real(), slog.New(slog.DiscardHandler))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -265,7 +275,72 @@ func TestACommitOfMarkupCrossesAndOneTooLargeIsSaidToBe(t *testing.T) {
 	if err := commit(strings.Repeat("<&>", 1<<20)); err != nil {
 		t.Errorf("3 MiB of markup: %v", err)
 	}
-	if err := commit(strings.Repeat("\x01", gitview.MaxWriteText)); !errors.Is(err, gitview.ErrTooLarge) || errors.Is(err, gitview.ErrUnreachable) {
+	if err := commit(strings.Repeat("\x01", 2*gitview.MaxWriteText)); !errors.Is(err, gitview.ErrTooLarge) || errors.Is(err, gitview.ErrUnreachable) {
 		t.Errorf("a commit larger than a call takes: %v", err)
+	}
+}
+
+// A snapshot crosses as its bytes with their length, its failure as the failure of any read, and its place is given back when it is
+// closed.
+func TestASnapshotCrossesAsItsBytesAndItsPlaceIsGivenBack(t *testing.T) {
+	c, _ := behind(t, failing{})
+	who := gitview.Caller{Key: "someone"}
+	q := gitview.ArchiveQuery{Rev: "main", Format: "zip", Folder: "a"}
+	for range 5 { // one Organization holds two places of the four
+		rc, size, err := c.Archive(t.Context(), who, q)
+		if err != nil {
+			t.Fatal(err)
+		}
+		got, err := io.ReadAll(rc)
+		if err != nil || size != 11 || string(got) != "PK\x00snapshot" {
+			t.Fatalf("%d %q %v", size, got, err)
+		}
+		if err = rc.Close(); err != nil {
+			t.Fatal(err)
+		}
+	}
+	c, _ = behind(t, failing{err: gitview.ErrTooLarge})
+	if _, _, err := c.Archive(t.Context(), who, q); !errors.Is(err, gitview.ErrTooLarge) {
+		t.Errorf("a snapshot that is too large: %v", err)
+	}
+}
+
+// reading keeps what each change of a commit it is asked for says.
+type reading struct {
+	git.Browser
+	got map[string]string
+}
+
+func (r *reading) PrepareWrite(_ context.Context, _ gitview.Caller, w gitview.Write) (gitview.Prepared, error) {
+	for _, c := range w.Changes {
+		content, size, ok := c.Content()
+		if !ok {
+			continue
+		}
+		data, err := io.ReadAll(content)
+		if err != nil || int64(len(data)) != size {
+			return gitview.Prepared{}, gitview.Invalid("%q came short", c.Path)
+		}
+		r.got[c.Path] = string(data)
+	}
+	return gitview.Prepared{Held: "held"}, nil
+}
+
+// The files of a commit cross as their bytes after the message, each to its own change, whether they were given as bytes, as a
+// stream or as text; a held pack is named in the answer.
+func TestTheContentsOfACommitCrossAfterTheMessage(t *testing.T) {
+	r := &reading{got: map[string]string{}}
+	c, _ := behind(t, r)
+	text := "a line\n"
+	p, err := c.PrepareWrite(t.Context(), gitview.Caller{}, gitview.Write{Branch: "main", Changes: []gitview.Change{
+		{Action: gitview.ActionAdd, Path: "bytes", Binary: []byte("\x00\nfirst\n")},
+		{Action: gitview.ActionAdd, Path: "text", Text: &text},
+		{Action: gitview.ActionAdd, Path: "stream", Stream: &gitview.Stream{Size: 3, Open: func() io.Reader { return strings.NewReader("\n\xff\n") }}},
+		{Action: gitview.ActionAdd, Path: "empty", Binary: []byte{}},
+		{Action: gitview.ActionDelete, Path: "gone"},
+	}})
+	want := map[string]string{"bytes": "\x00\nfirst\n", "text": text, "stream": "\n\xff\n", "empty": ""}
+	if err != nil || p.Held != "held" || !maps.Equal(r.got, want) {
+		t.Errorf("crossed as %q, %+v %v", r.got, p, err)
 	}
 }

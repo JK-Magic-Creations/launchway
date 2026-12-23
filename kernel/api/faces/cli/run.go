@@ -30,6 +30,8 @@ type Env struct {
 	StdinTerminal, StderrTerminal bool
 	// Version is the build's version, for the User-Agent and "launchway version".
 	Version string
+	// Local are the commands that work on the person's machine as well as on the server.
+	Local []Local
 }
 
 // globals are the flags every command takes.
@@ -83,6 +85,9 @@ func Run(ctx context.Context, env Env, args []string) int {
 		return r.auth(ctx, words[1:], rest)
 	case len(words) == 1:
 		return r.area(ctx, words[0], rest)
+	}
+	if l, ok := r.local(words[0], words[1]); ok {
+		return r.runLocal(ctx, l, rest)
 	}
 	return r.command(ctx, words[0], words[1], rest)
 }
@@ -246,6 +251,11 @@ func (r *runner) area(ctx context.Context, area string, rest []string) int {
 	for _, c := range cat.Commands {
 		if c.Area == area {
 			fmt.Fprintf(&b, "  %s  %s\n", c.Verb, c.Operation.Summary)
+		}
+	}
+	for _, l := range r.env.Local {
+		if l.Area == area {
+			fmt.Fprintf(&b, "  %s  %s\n", l.Verb, l.Summary)
 		}
 	}
 	if b.Len() == 0 {

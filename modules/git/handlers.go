@@ -11,6 +11,7 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/jk-magic-creations/launchway-kernel/kernel/api"
+	"github.com/jk-magic-creations/launchway-kernel/modules/git/gitview"
 )
 
 // RepositoryBody is a live repository as the API shows it.
@@ -26,6 +27,8 @@ type RepositoryBody struct {
 	UpdatedAt     time.Time `json:"updated_at"`
 	CloneHTTPS    string    `json:"clone_https,omitempty"`
 	CloneSSH      string    `json:"clone_ssh,omitempty"`
+	// MaxUploadBytes is the largest file an upload takes, so a page can say it before a file is chosen.
+	MaxUploadBytes int64 `json:"max_upload_bytes,omitempty"`
 	// Storage is ready, preparing or failed (storage.go), and StorageDetail says what that means when it is not ready. Both are left out of a
 	// repository in the trash.
 	Storage       string `json:"storage,omitempty"`
@@ -119,6 +122,7 @@ func bodyOf(r Repository) RepositoryBody {
 // told of its own addresses. A repository in the trash has none.
 func (h *Hosting) liveBody(organization string, r Repository) RepositoryBody {
 	out := bodyOf(r)
+	out.MaxUploadBytes = gitview.MaxUpload
 	out.CloneHTTPS, out.CloneSSH = h.cfg.cloneHTTPS(organization, r.Name), h.cfg.cloneSSH(organization, r.Name)
 	return out
 }

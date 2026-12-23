@@ -2,6 +2,7 @@ package git
 
 import (
 	"context"
+	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -77,7 +78,13 @@ type FileChangeBody struct {
 	Path   string  `json:"path"`
 	From   string  `json:"from,omitempty"`
 	Text   *string `json:"text,omitempty"`
-	Blob   string  `json:"blob,omitempty"`
+	// Content is the whole new content of a file that is not text, in base64.
+	Content *string `json:"content_base64,omitempty"`
+	// Binary is the content of a file uploaded as it is.
+	Binary []byte `json:"-"`
+	// Stream is the content of an uploaded file, read where it is used.
+	Stream *gitview.Stream `json:"-"`
+	Blob   string          `json:"blob,omitempty"`
 }
 
 // CommitPullBody is the pull request asked for with a commit.
@@ -139,7 +146,28 @@ func (h *Hosting) commitFiles(ctx context.Context, call *api.OrgCall, in CommitF
 	if p.Repeated {
 		return m.again(ctx, call)
 	}
-	return m.decide(ctx, call)
+	out, err := m.decide(ctx, call)
+	if err != nil {
+		h.letGo(ctx, b, c, p)
+	}
+	return out, err
+}
+
+// letGoTime is how long the Git server is given to let a held pack go.
+const letGoTime = 5 * time.Second
+
+// letGo lets the pack of a prepared write that is not going to be published go, where the Git server holds it. One it does not hear of
+// is removed by its age.
+func (h *Hosting) letGo(ctx context.Context, b Writer, c gitview.Caller, p gitview.Prepared) {
+	if p.Held == "" {
+		return
+	}
+	p.Abandon = true
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), letGoTime)
+	defer cancel()
+	if _, err := b.PublishWrite(ctx, c, p); err != nil && h.log != nil {
+		h.log.DebugContext(ctx, "a prepared pack was not let go", "repository", c.Repository, "error", err)
+	}
 }
 
 // wanted is a request that was checked: the commit to make, the branch it goes to and the pull request to open.
@@ -147,6 +175,15 @@ type wanted struct {
 	write  gitview.Write
 	branch string
 	pull   *pulls.New
+}
+
+// binaryContent decodes the content of a file that is not text.
+func binaryContent(encoded string) ([]byte, error) {
+	out, err := base64.StdEncoding.Strict().DecodeString(encoded)
+	if err != nil {
+		return nil, api.NewError("unprocessable", "The content of a file is not base64.")
+	}
+	return out, nil
 }
 
 // commitWanted checks what the request asks for, as far as it can be told before the commit is made.
@@ -171,7 +208,12 @@ func (h *Hosting) commitWanted(ctx context.Context, call *api.OrgCall, b Browser
 	}
 	changes := make([]gitview.Change, len(in.Changes))
 	for i, ch := range in.Changes {
-		changes[i] = gitview.Change{Action: ch.Action, Path: ch.Path, From: ch.From, Text: ch.Text, Blob: ch.Blob}
+		changes[i] = gitview.Change{Action: ch.Action, Path: ch.Path, From: ch.From, Text: ch.Text, Blob: ch.Blob, Binary: ch.Binary, Stream: ch.Stream}
+		if ch.Content != nil {
+			if changes[i].Binary, err = binaryContent(*ch.Content); err != nil {
+				return wanted{}, err
+			}
+		}
 	}
 	who, behalf := h.signature(call.Unit.Actor())
 	if behalf != nil {
@@ -298,6 +340,8 @@ type madeCommit struct {
 	// held is what the caller holds of what a push asks after, and heldUnknown says that it could not be read.
 	held        []string
 	heldUnknown bool
+	// ref says the request moves a branch or a tag and is not a commit of files, so it is answered as one.
+	ref bool
 	// refused is why the commit was not made, or not made by this request. The intent is let go before it is answered.
 	refused error
 }
@@ -307,8 +351,40 @@ func (m *madeCommit) body() CommitMadeBody {
 	return CommitMadeBody{Commit: p.Commit, Parent: p.Parent, Branch: m.branch, BaseMoved: p.BaseMoved, Repeated: p.Repeated}
 }
 
-func (m *madeCommit) move() api.RefChange {
-	return api.RefChange{Ref: branchRefPrefix + m.branch, Old: m.prepared.Old, New: m.prepared.Commit}
+// moves are the refs the request moves: one, and for a rename the branch that goes too.
+func (m *madeCommit) moves() []api.RefChange {
+	p := m.prepared
+	ref := p.Ref
+	if !m.ref { // a commit moves the branch that was asked for and judged by that name
+		ref = branchRefPrefix + m.branch
+	}
+	out := []api.RefChange{{Ref: ref, Old: p.Old, New: p.Commit}}
+	if p.Drop != "" {
+		out = append(out, api.RefChange{Ref: p.Drop, Old: p.DropAt, New: strings.Repeat("0", len(p.Commit))})
+	}
+	return out
+}
+
+// intentName is how an intent names the refs it is for: a branch by its short name, a tag by its full name, and after a space the
+// branch a rename removes. A ref name holds no space.
+func intentName(ref, gone string) string {
+	name := strings.TrimPrefix(ref, branchRefPrefix)
+	if gone != "" {
+		name += " " + strings.TrimPrefix(gone, branchRefPrefix)
+	}
+	return name
+}
+
+// intentRefs are the full names of intentName's.
+func intentRefs(name string) (ref, gone string) {
+	ref, gone, _ = strings.Cut(name, " ")
+	if !strings.HasPrefix(ref, "refs/tags/") {
+		ref = branchRefPrefix + ref
+	}
+	if gone != "" {
+		gone = branchRefPrefix + gone
+	}
+	return ref, gone
 }
 
 // decide is the rest of the first unit: the rules of the refs judge the move as they do a push, and the intent and its job are written.
@@ -317,7 +393,8 @@ func (m *madeCommit) decide(ctx context.Context, call *api.OrgCall) (CommitMadeB
 	if err := m.stillThere(ctx, u); err != nil {
 		return CommitMadeBody{}, err
 	}
-	plan, err := m.h.judgePush(ctx, u, m.repo.ID, []api.RefChange{m.move()})
+	moves := m.moves()
+	plan, err := m.h.judgePush(ctx, u, m.repo.ID, moves)
 	var refused *api.RefusedPush
 	if errors.As(err, &refused) {
 		return CommitMadeBody{}, refused // the door answers it, with its entry
@@ -325,7 +402,13 @@ func (m *madeCommit) decide(ctx context.Context, call *api.OrgCall) (CommitMadeB
 	if err != nil {
 		return CommitMadeBody{}, err
 	}
-	if err = m.intend(ctx, u, plan.Bypassed[branchRefPrefix+m.branch], mergeOf{}); err != nil {
+	var bypassed []intentBypass
+	for i, move := range moves {
+		for _, b := range plan.Bypassed[move.Ref] {
+			bypassed = append(bypassed, intentBypass{RefBypass: b, Gone: i > 0})
+		}
+	}
+	if err = m.intend(ctx, u, bypassed, mergeOf{}); err != nil {
 		return CommitMadeBody{}, err
 	}
 	if m.floor, err = pushFloor(ctx, u); err != nil {
@@ -339,7 +422,7 @@ func (m *madeCommit) decide(ctx context.Context, call *api.OrgCall) (CommitMadeB
 // judgeAgain judges the move once more right before Git makes it: the default branch, its right and the rules may have changed since the unit
 // that judged it first. A refusal is kept for the third step, which lets the intent go and puts the refusal on the trail.
 func (m *madeCommit) judgeAgain(ctx context.Context, u *work.Unit) error {
-	_, err := m.h.judgePush(ctx, u, m.repo.ID, []api.RefChange{m.move()})
+	_, err := m.h.judgePush(ctx, u, m.repo.ID, m.moves())
 	var refused *api.RefusedPush
 	switch {
 	case errors.As(err, &refused):
@@ -354,6 +437,13 @@ func (m *madeCommit) judgeAgain(ctx context.Context, u *work.Unit) error {
 
 func notAuthorised(err error) error {
 	return api.NewError("unavailable", "The request could not be authorised. Nothing was written. Try again.").WithCause(err).WithRetryAfter(1)
+}
+
+// intentBypass is a rule of the refs that a move of the intent bypassed. Gone says it was the move that removes the old name of a
+// rename.
+type intentBypass struct {
+	api.RefBypass
+	Gone bool `json:",omitempty"`
 }
 
 // stillThere reads the repository again: it was read before the commit was put together, which takes a while.
@@ -384,11 +474,11 @@ type mergeOf struct {
 }
 
 // intend writes the intent of the commit and queues the job that settles it.
-func (m *madeCommit) intend(ctx context.Context, u *work.Unit, bypassed []api.RefBypass, merge mergeOf) error {
+func (m *madeCommit) intend(ctx context.Context, u *work.Unit, bypassed []intentBypass, merge mergeOf) error {
 	by := u.Actor()
 	m.id = pushOf(m.repo.ID, u.Call().Request)
 	if bypassed == nil {
-		bypassed = []api.RefBypass{}
+		bypassed = []intentBypass{}
 	}
 	rules, err := json.Marshal(bypassed)
 	if err != nil {
@@ -461,6 +551,7 @@ func mayNotOpen() error {
 // stay, for the job that finds out.
 func (m *madeCommit) publish(ctx context.Context) error {
 	if !m.stillMay(ctx) { // refused by the last judgement, or by what the caller may do now
+		m.h.letGo(ctx, m.b, m.c, m.prepared)
 		return nil
 	}
 	var err error
@@ -491,10 +582,19 @@ func (m *madeCommit) madeBeside(ctx context.Context, refused error) bool {
 	if !errors.Is(refused, gitview.ErrConflict) {
 		return false
 	}
-	held, err := m.b.Holds(ctx, m.c, m.branch, m.prepared.Commit)
+	held, err := holdsMove(ctx, m.b, m.c, m.prepared.Ref, m.prepared.Drop, m.prepared.Commit)
 	m.beside = err == nil && held
 	m.prepared.Repeated = m.beside
 	return m.beside
+}
+
+// holdsMove says whether the repository holds a move: the ref at the commit, or past it, and for a rename the old name gone too.
+func holdsMove(ctx context.Context, b Writer, c gitview.Caller, ref, gone, commit string) (bool, error) {
+	held, err := b.Holds(ctx, c, ref, commit)
+	if err != nil || !held || gone == "" {
+		return held, err
+	}
+	return b.Holds(ctx, c, gone, strings.Repeat("0", len(commit)))
 }
 
 func (m *madeCommit) compare(ctx context.Context) {
@@ -522,6 +622,15 @@ func (m *madeCommit) record(ctx context.Context, call *api.OrgCall) (any, error)
 	}
 	if err = m.settle(ctx, u); err != nil {
 		return nil, err
+	}
+	if m.ref {
+		// A ref that was made is a 201; one removed or renamed, which made nothing new, a 200.
+		call.SetStatus(201)
+		if m.prepared.Drop != "" || strings.Trim(m.prepared.Commit, "0") == "" {
+			call.SetStatus(200)
+		}
+		call.SetETag("")
+		return refBody(m.prepared), nil
 	}
 	out := m.body()
 	if m.pull != nil {
@@ -754,8 +863,8 @@ func (*Hosting) dropIntent(ctx context.Context, u *work.Unit, id uuid.UUID) erro
 
 // recordIntent records the commit of an intent as the push it is, for the one who made it.
 func (h *Hosting) recordIntent(ctx context.Context, u *work.Unit, in gitdb.GitCommitIntent, done moved) error {
-	var bypassed []api.RefBypass
-	if err := json.Unmarshal(in.Bypassed, &bypassed); err != nil {
+	var stored []intentBypass
+	if err := json.Unmarshal(in.Bypassed, &stored); err != nil {
 		return fmt.Errorf("git: the rules a commit bypassed: %w", err)
 	}
 	facts := map[string]any{"way": in.Way}
@@ -763,9 +872,21 @@ func (h *Hosting) recordIntent(ctx context.Context, u *work.Unit, in gitdb.GitCo
 		facts["by_kind"], facts["by"], facts["pull_not_opened"] = in.ActorKind, in.Actor, in.IsPullAsked
 	}
 	by := pusher{kind: in.ActorKind, id: in.Actor, push: in.ID, facts: facts}
-	moves := map[string]api.RefUpdate{branchRefPrefix + in.Branch: {
-		Old: in.OldCommit, New: in.NewCommit, Changed: done.Changed, ChangedKnown: done.ChangedKnown, Held: done.held, HeldUnknown: done.heldUnknown, Bypassed: bypassed,
+	var moved, left []api.RefBypass
+	for _, b := range stored {
+		if b.Gone {
+			left = append(left, b.RefBypass)
+		} else {
+			moved = append(moved, b.RefBypass)
+		}
+	}
+	ref, gone := intentRefs(in.Branch)
+	updates := map[string]api.RefUpdate{ref: {
+		Old: in.OldCommit, New: in.NewCommit, Changed: done.Changed, ChangedKnown: done.ChangedKnown, Held: done.held, HeldUnknown: done.heldUnknown, Bypassed: moved,
 	}}
+	if gone != "" {
+		updates[gone] = api.RefUpdate{Old: in.NewCommit, New: strings.Repeat("0", len(in.NewCommit)), Held: done.held, HeldUnknown: done.heldUnknown, Bypassed: left}
+	}
 	if in.PullRequestID != nil {
 		// The merge is recorded before its push is told of, so that the pull request does not follow the push that merged it.
 		if err := recordMerge(ctx, u, in, done.settled); err != nil {
@@ -773,10 +894,10 @@ func (h *Hosting) recordIntent(ctx context.Context, u *work.Unit, in gitdb.GitCo
 		}
 		if in.DropBranch != nil {
 			head := valueOf(in.MergeHead)
-			moves[branchRefPrefix+*in.DropBranch] = api.RefUpdate{Old: head, New: strings.Repeat("0", len(head)), Held: done.held, HeldUnknown: done.heldUnknown}
+			updates[branchRefPrefix+*in.DropBranch] = api.RefUpdate{Old: head, New: strings.Repeat("0", len(head)), Held: done.held, HeldUnknown: done.heldUnknown}
 		}
 	}
-	return h.recordPush(ctx, u, in.RepositoryID, moves, by)
+	return h.recordPush(ctx, u, in.RepositoryID, updates, by)
 }
 
 // commitTask names a commit whose record is to be looked after. FirstAt is when the first job of the tries was queued.
@@ -859,7 +980,10 @@ func (h *Hosting) becameOf(ctx context.Context, who gitview.Caller, t commitTask
 	}
 	budget, cancel := context.WithTimeout(ctx, branchReadBudget)
 	defer cancel()
-	if held, err = b.Holds(budget, who, t.Branch, t.Commit); err != nil || !held || t.Source == "" {
+	// A rename is one step of Git: the new name holding the commit says it was made, and it is recorded even when somebody has made
+	// the old name again since.
+	ref, _ := intentRefs(t.Branch)
+	if held, err = b.Holds(budget, who, ref, t.Commit); err != nil || !held || t.Source == "" {
 		return held, false, err == nil
 	}
 	tip, err := branchTip(budget, b, who, t.Source)
@@ -904,7 +1028,34 @@ func (h *Hosting) settleCommitLater(repository, id uuid.UUID, t commitTask) jobs
 			return err
 		}
 		facts := map[string]any{"old": intent.OldCommit, "new": intent.NewCommit, "by_kind": intent.ActorKind, "by": intent.Actor}
-		putRefName(facts, branchRefPrefix+intent.Branch)
+		ref, _ := intentRefs(intent.Branch)
+		putRefName(facts, ref)
 		return u.Record(ctx, entry.Entry{Kind: KindCommitUnsettled, Target: target(repository), Facts: facts})
 	}
+}
+
+// uploadFile commits one file given as it is (gitUploadFile): the same commit as one of gitCommitFiles with one change. A file that
+// is there is a conflict unless replace is asked, and then it is replaced as it is now.
+func (h *Hosting) uploadFile(ctx context.Context, call *api.OrgCall, in api.Upload) (CommitMadeBody, error) {
+	branch, _ := call.Query("branch")
+	path, _ := call.Query("path")
+	replace, _ := call.Query("replace")
+	title := queryOr(call, "title", "Upload "+downloadName(path))
+	change := FileChangeBody{Action: gitview.ActionAdd, Path: path, Stream: &gitview.Stream{Size: in.Size, Open: in.Reader}}
+	made := CommitFilesBody{Branch: branch, NewBranch: queryOr(call, "new_branch", ""), Base: queryOr(call, "base", ""), Title: title}
+	if replace == "true" {
+		b, c, _, err := h.target(ctx, call)
+		if err != nil {
+			return CommitMadeBody{}, err
+		}
+		old, err := b.Blob(ctx, c, "refs/heads/"+branch, path)
+		switch {
+		case err == nil:
+			change.Action, change.Blob = gitview.ActionUpdate, old.ID
+		case !errors.Is(err, gitview.ErrNoPath):
+			return CommitMadeBody{}, browseProblem(err)
+		}
+	}
+	made.Changes = []FileChangeBody{change}
+	return h.commitFiles(ctx, call, made)
 }

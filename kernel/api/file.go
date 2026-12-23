@@ -10,6 +10,7 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/jk-magic-creations/launchway-kernel/kernel/api/contract"
 )
@@ -121,6 +122,14 @@ type opened struct {
 	rc     io.ReadCloser
 	info   FileInfo
 	status int
+	// ranges says the operation answers parts, and within is the time of a slow file.
+	ranges bool
+	within time.Duration
+}
+
+// Close gives back what the file holds.
+func (o *opened) Close() error {
+	return o.rc.Close()
 }
 
 var (
@@ -159,15 +168,16 @@ func (p *pipe) openFile(ctx context.Context, f File) (*opened, error) {
 	if err != nil {
 		return nil, err
 	}
+	o := &opened{rc: rc, info: info, status: http.StatusOK, within: p.rt.bind.within}
 	if why := refusedInfo(info); why != "" {
-		return nil, internal().WithCause(errors.Join(errBadFile, errors.New(why), rc.Close()))
+		return nil, internal().WithCause(errors.Join(errBadFile, errors.New(why), o.Close()))
 	}
-	status := http.StatusOK
-	if _, declared := p.rt.op.Responses[http.StatusPartialContent]; declared && info.Length > 0 && (info.Start != 0 || info.Length != info.Total) {
-		// A part with bytes in it is a 206; an empty one (a read at the end of a growing file) is a 200 that holds nothing.
-		status = http.StatusPartialContent
+	_, o.ranges = p.rt.op.Responses[http.StatusPartialContent]
+	// A part with bytes in it is a 206; an empty one (a read at the end of a growing file) is a 200 that holds nothing.
+	if o.ranges && info.Length > 0 && (info.Start != 0 || info.Length != info.Total) {
+		o.status = http.StatusPartialContent
 	}
-	return &opened{rc: rc, info: info, status: status}, nil
+	return o, nil
 }
 
 // NotSatisfiable is the refusal of a range that starts at or after the end of a file of total bytes (416); the answer says how long the
@@ -182,7 +192,7 @@ func NotSatisfiable(total int64) *Error {
 // nothing can change it, so a read that fails halfway ends the connection and the length the client was promised is never met.
 func (s *Server) sendFile(w http.ResponseWriter, rq *reqState, o *opened) *response {
 	defer func() {
-		if err := o.rc.Close(); err != nil {
+		if err := o.Close(); err != nil {
 			rq.writeFailed = true
 		}
 	}()
@@ -193,7 +203,9 @@ func (s *Server) sendFile(w http.ResponseWriter, rq *reqState, o *opened) *respo
 	if o.info.Media == "text/plain" {
 		h.Set("Content-Type", "text/plain; charset=utf-8")
 	}
-	h.Set("Accept-Ranges", "bytes")
+	if o.ranges {
+		h.Set("Accept-Ranges", "bytes")
+	}
 	h.Set("Content-Length", strconv.FormatInt(o.info.Length, 10))
 	if o.status == http.StatusPartialContent {
 		h.Set("Content-Range", fmt.Sprintf("bytes %d-%d/%d", o.info.Start, o.info.Start+o.info.Length-1, o.info.Total))
@@ -209,10 +221,61 @@ func (s *Server) sendFile(w http.ResponseWriter, rq *reqState, o *opened) *respo
 	if rq.method == http.MethodHead {
 		return resp
 	}
-	n, err := io.Copy(w, io.LimitReader(o.rc, o.info.Length))
+	n, err := s.copyFile(w, o)
 	resp.sent = n
 	if err != nil || n != o.info.Length {
 		rq.writeFailed = true
 	}
 	return resp
+}
+
+// The writing of a file that may take longer than its route: each piece of it must be taken within pieceTime, about 50 KiB a
+// second, and no route is given more than maxSlowFileTime.
+const (
+	piece           = 512 << 10
+	pieceTime       = 10 * time.Second
+	maxSlowFileTime = 10 * time.Minute
+)
+
+// HandleOrgSlowFile is HandleOrgFile for a file that is made when it is opened and may take longer to make and send than the time of
+// its route's class: the route is given within instead, and the answer is written as long as the client keeps taking it.
+func HandleOrgSlowFile[In any](r *Registry, operationID string, within time.Duration, fn func(ctx context.Context, call *OrgCall, in In) (File, error)) error {
+	if within <= 0 || within > maxSlowFileTime {
+		return fmt.Errorf("%w: operation %s asks %s for a slow file, and the server gives at most %s", ErrRegistry, operationID, within, maxSlowFileTime)
+	}
+	if err := HandleOrgFile(r, operationID, fn); err != nil {
+		return err
+	}
+	r.bindings[operationID].within = within
+	return nil
+}
+
+// copyFile writes the bytes of the part. A file with a time of its own moves the connection's time forward a piece at a time, so that
+// a client that takes nothing is let go and one that takes slowly is served, to the end of that time.
+func (s *Server) copyFile(w http.ResponseWriter, o *opened) (int64, error) {
+	body := io.LimitReader(o.rc, o.info.Length)
+	if o.within == 0 {
+		return io.Copy(w, body)
+	}
+	rc := http.NewResponseController(w)
+	end := s.cfg.Clock.Now().Add(o.within)
+	var sent int64
+	for sent < o.info.Length {
+		deadline := s.cfg.Clock.Now().Add(pieceTime)
+		if end.Before(deadline) {
+			deadline = end
+		}
+		if err := rc.SetWriteDeadline(deadline); err != nil && !errors.Is(err, http.ErrNotSupported) {
+			return sent, err
+		}
+		n, err := io.CopyN(w, body, piece)
+		sent += n
+		if errors.Is(err, io.EOF) {
+			return sent, nil
+		}
+		if err != nil {
+			return sent, err
+		}
+	}
+	return sent, nil
 }

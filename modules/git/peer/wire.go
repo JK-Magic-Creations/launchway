@@ -12,6 +12,7 @@ import (
 	"cmp"
 	"encoding/json"
 	"errors"
+	"io"
 	"slices"
 	"strings"
 
@@ -28,6 +29,7 @@ const (
 	opCommits = "commits"
 	opCommit  = "commit"
 	opRaw     = "raw"
+	opArchive = "archive"
 	opTree    = "tree"
 	opBlob    = "blob"
 	opCompare = "compare"
@@ -49,11 +51,15 @@ func encode(v any) ([]byte, error) {
 	return out.Bytes(), nil
 }
 
-// The bounds of a message: a commit of files is at most 5 MiB of text (gitview.MaxWriteText), and an answer is a file, a page or a pack.
+// The bounds of a message: a commit of files is at most gitview.MaxUpload of bytes and its pack little more, which base64 makes a
+// third longer, and an answer is a file, a page or a pack.
 const (
-	maxRequest = 16 << 20
+	maxRequest = 32 << 20
 	maxAnswer  = 64 << 20
 )
+
+// archiveType is the type of the answer that is the bytes of a snapshot.
+const archiveType = "application/octet-stream"
 
 // request is what every call sends: who reads and for which repository, and the operation's own arguments.
 type request[A any] struct {
@@ -162,4 +168,36 @@ func (f *failure) decode() error {
 		return &gitview.Refusal{Reason: matches[0], Detail: f.Detail}
 	}
 	return &remoteError{kinds: f.Kinds, matches: matches}
+}
+
+// apart takes the contents that are bytes out of a write, so that they follow the message as they are and are held in it neither
+// here nor there. What is left of each in the message is its size.
+func apart(w gitview.Write) (gitview.Write, []*gitview.Stream) {
+	var files []*gitview.Stream
+	changes := slices.Clone(w.Changes)
+	for i, c := range changes {
+		if c.Binary == nil && c.Stream == nil {
+			continue
+		}
+		content, size, ok := c.Content()
+		if !ok {
+			continue
+		}
+		file := &gitview.Stream{Size: size, Open: func() io.Reader { return content }}
+		changes[i].Binary, changes[i].Stream = nil, file
+		files = append(files, file)
+	}
+	w.Changes = changes
+	return w, files
+}
+
+// attach gives each content of a write that was read from a message its bytes, which follow it in rest. They are read once each, in
+// the order of the changes; a size that is none is left for the write's own check to refuse.
+func attach(w *gitview.Write, rest io.Reader) {
+	for _, c := range w.Changes {
+		if c.Stream != nil {
+			size := max(c.Stream.Size, 0)
+			c.Stream.Open = func() io.Reader { return io.LimitReader(rest, size) }
+		}
+	}
 }

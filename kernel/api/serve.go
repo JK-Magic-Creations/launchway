@@ -167,12 +167,30 @@ func (s *Server) respond(w http.ResponseWriter, r *http.Request, rq *reqState) *
 	ctx, cancel := context.WithTimeout(r.Context(), rt.timeout)
 	defer cancel()
 	s.setDeadlines(ctx, rc, rt, r.ContentLength != 0)
+	// The pipeline may end after its time is up and this request has stopped waiting: a file it opened then has nobody to take it,
+	// and whichever of the two comes second closes it.
 	var resp *response
+	var handed sync.Mutex
+	abandoned := false
 	task := spawn.Go(ctx, "api-request", func(ctx context.Context) error {
-		resp = s.pipeline(ctx, r, rq, values)
+		made := s.pipeline(ctx, r, rq, values)
+		handed.Lock()
+		defer handed.Unlock()
+		if abandoned {
+			s.discard(ctx, made)
+			return nil
+		}
+		resp = made
 		return nil
 	})
 	err := task.Wait(ctx)
+	if err != nil {
+		handed.Lock()
+		abandoned = true
+		s.discard(ctx, resp)
+		resp = nil
+		handed.Unlock()
+	}
 	var panicked *spawn.PanicError
 	switch {
 	case err == nil && resp.accepted != nil:
@@ -191,6 +209,16 @@ func (s *Server) respond(w http.ResponseWriter, r *http.Request, rq *reqState) *
 	// The connection ended before the request did (the client left, or the read deadline of a slow one passed): nobody is
 	// left to read the answer, and the log says what happened.
 	return s.problem(rq, NewError("request_timeout", "The request was not completed."))
+}
+
+// discard closes the file of an answer that nobody will write.
+func (s *Server) discard(ctx context.Context, resp *response) {
+	if resp == nil || resp.file == nil {
+		return
+	}
+	if err := resp.file.Close(); err != nil {
+		s.cfg.Logger.LogAttrs(ctx, slog.LevelWarn, "close a file nobody takes", slog.Any("error", err))
+	}
 }
 
 // admit does what is done before a request has its time: it names the client's address, counts it against the limit of that

@@ -10,6 +10,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/jk-magic-creations/launchway-kernel/kernel/clock"
 	git "github.com/jk-magic-creations/launchway-kernel/modules/git"
 	"github.com/jk-magic-creations/launchway-kernel/modules/git/gitview"
 	"github.com/jk-magic-creations/launchway-kernel/modules/git/peer"
@@ -90,7 +91,7 @@ func TestEveryReadReachesTheOtherServerWithItsCallerAndItsArguments(t *testing.T
 	}
 }
 
-// What is not a call is refused by the server.
+// What is not a call is refused by the server, and a server with no Git yet says so to a snapshot too.
 func TestACallThatIsNoneIsRefused(t *testing.T) {
 	_, s := behind(t, reads{asked: new([]string)})
 	for _, c := range []struct {
@@ -98,7 +99,8 @@ func TestACallThatIsNoneIsRefused(t *testing.T) {
 		want     int
 	}{
 		{"refs", "not json", http.StatusBadRequest},
-		{"tree", `{"args":"` + strings.Repeat("a", 17<<20) + `"}`, http.StatusRequestEntityTooLarge},
+		{"archive", "{", http.StatusBadRequest},
+		{"tree", `{"args":"` + strings.Repeat("a", 33<<20) + `"}`, http.StatusRequestEntityTooLarge},
 	} {
 		req, err := http.NewRequestWithContext(t.Context(), http.MethodPost, s.URL+"/v1/"+c.op, strings.NewReader(c.body))
 		if err != nil {
@@ -116,6 +118,10 @@ func TestACallThatIsNoneIsRefused(t *testing.T) {
 			t.Errorf("%s: %d, want %d", c.op, res.StatusCode, c.want)
 		}
 	}
+	empty, _ := behind(t, nil)
+	if _, _, err := empty.Archive(t.Context(), gitview.Caller{}, gitview.ArchiveQuery{}); !errors.Is(err, gitview.ErrNotReady) {
+		t.Errorf("a snapshot from a Git server with no Git: %v", err)
+	}
 }
 
 // An answer that is not the other server's is said for what it may have done: a read cannot be had, a publish that may have arrived is
@@ -130,7 +136,7 @@ func TestAnAnswerThatIsNotOneIsSaidForWhatItIs(t *testing.T) {
 		}), 4)
 		return c
 	}
-	who := gitview.Caller{}
+	who, q := gitview.Caller{}, gitview.ArchiveQuery{}
 	for name, c := range map[string]struct {
 		status int
 		body   string
@@ -144,29 +150,58 @@ func TestAnAnswerThatIsNotOneIsSaidForWhatItIs(t *testing.T) {
 		if _, err := client.Refs(t.Context(), who, gitview.RefQuery{}); !errors.Is(err, c.want) {
 			t.Errorf("%s, a read: %v", name, err)
 		}
+		if _, _, err := client.Archive(t.Context(), who, q); !errors.Is(err, gitview.ErrUnreachable) {
+			t.Errorf("%s, a snapshot: %v", name, err)
+		}
 	}
 	if _, err := answering(http.StatusOK, "<html>").PublishWrite(t.Context(), who, gitview.Prepared{}); !errors.Is(err, gitview.ErrUnknown) {
 		t.Errorf("a publish with an answer that cannot be read: %v", err)
 	}
 }
 
-// A client needs an address, a bound and a log, and one whose caller has gone says so.
+// A client needs an address, a bound and a log, and one that is not connected, whose places are taken or whose caller has gone says so.
 func TestAClientThatCannotCallSaysWhy(t *testing.T) {
 	quiet := slog.New(slog.DiscardHandler)
 	address := func(gitview.Caller) string { return "" }
 	for _, make := range []func() (*peer.Client, error){
-		func() (*peer.Client, error) { return peer.NewClient(nil, 1, quiet) },
-		func() (*peer.Client, error) { return peer.NewClient(address, 0, quiet) },
-		func() (*peer.Client, error) { return peer.NewClient(address, 1, nil) },
+		func() (*peer.Client, error) { return peer.NewClient(nil, 1, clock.Real(), quiet) },
+		func() (*peer.Client, error) { return peer.NewClient(address, 0, clock.Real(), quiet) },
+		func() (*peer.Client, error) { return peer.NewClient(address, 1, nil, quiet) },
+		func() (*peer.Client, error) { return peer.NewClient(address, 1, clock.Real(), nil) },
 	} {
 		if _, err := make(); err == nil {
 			t.Error("a client with something missing was made")
 		}
 	}
+	early, err := peer.NewClient(address, 1, clock.Real(), quiet)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err = early.Archive(t.Context(), gitview.Caller{}, gitview.ArchiveQuery{}); !errors.Is(err, gitview.ErrNotReady) {
+		t.Errorf("a snapshot before the client is connected: %v", err)
+	}
 	c, _ := behind(t, failing{})
 	gone, cancel := context.WithCancel(t.Context())
 	cancel()
-	if _, err := c.Refs(gone, gitview.Caller{}, gitview.RefQuery{}); !errors.Is(err, context.Canceled) {
+	if _, err = c.Refs(gone, gitview.Caller{}, gitview.RefQuery{}); !errors.Is(err, context.Canceled) {
 		t.Errorf("a caller that has gone: %v", err)
+	}
+	busy, _ := behind(t, failing{})
+	who := gitview.Caller{}
+	var held []io.ReadCloser
+	for range 1 { // an Organization holds one place of archives
+		rc, _, aerr := busy.Archive(t.Context(), who, gitview.ArchiveQuery{})
+		if aerr != nil {
+			t.Fatal(aerr)
+		}
+		held = append(held, rc)
+	}
+	if _, _, err = busy.Archive(t.Context(), who, gitview.ArchiveQuery{}); !errors.Is(err, gitview.ErrBusy) {
+		t.Errorf("a snapshot past the Organization's places: %v", err)
+	}
+	for _, rc := range held {
+		if err = rc.Close(); err != nil {
+			t.Error(err)
+		}
 	}
 }

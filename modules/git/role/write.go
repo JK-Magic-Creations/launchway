@@ -66,6 +66,9 @@ func (s *Server) PrepareWrite(ctx context.Context, c gitview.Caller, w gitview.W
 }
 
 func (w *writer) prepare(ctx context.Context) (gitview.Prepared, error) {
+	if w.w.Ref != nil {
+		return w.prepareRef(ctx)
+	}
 	if err := w.hash(ctx); err != nil {
 		return gitview.Prepared{}, err
 	}
@@ -175,10 +178,11 @@ func (w *writer) hash(ctx context.Context) error {
 	var in strings.Builder
 	var of []int
 	for i, c := range w.w.Changes {
-		if c.Text == nil {
+		content, size, ok := c.Content()
+		if !ok {
 			continue
 		}
-		p, err := w.area.put(i, *c.Text)
+		p, err := w.area.put(i, content, size)
 		if err != nil {
 			return err
 		}
@@ -240,7 +244,7 @@ func (w *writer) commitOnto(ctx context.Context) (gitview.Prepared, error) {
 	if out.Commit, err = w.make(ctx, e); err != nil {
 		return gitview.Prepared{}, err
 	}
-	out.Pack, err = w.pack(ctx, out.Commit)
+	out.Pack, out.Held, err = w.pack(ctx, out.Commit)
 	return out, err
 }
 
@@ -328,8 +332,8 @@ func (w *writer) took(ctx context.Context, want map[string]treeEntry) error {
 	return nil
 }
 
-// pack is the objects of the commit that its parent does not have.
-func (w *writer) pack(ctx context.Context, commit string) ([]byte, error) {
+// pack is the objects of the commit that its parent does not have, inline or held (see write_held.go).
+func (w *writer) pack(ctx context.Context, commit string) (pack []byte, held string, err error) {
 	if w.parent == "" {
 		return w.packWithout(ctx, commit)
 	}
@@ -337,16 +341,12 @@ func (w *writer) pack(ctx context.Context, commit string) ([]byte, error) {
 }
 
 // packWithout is the objects of a commit that none of the others has.
-func (w *writer) packWithout(ctx context.Context, commit string, others ...string) ([]byte, error) {
+func (w *writer) packWithout(ctx context.Context, commit string, others ...string) (pack []byte, held string, err error) {
 	in := commit + "\n"
 	for _, o := range others {
 		in += "^" + o + "\n"
 	}
-	out, cut, err := w.execute(ctx, maxWritePack, in, gitCommand{args: []string{"pack-objects", "--stdout", "--revs", "-q"}, work: w.area})
-	if err == nil && cut {
-		err = gitview.ErrTooLarge
-	}
-	return out, err
+	return w.packOf(ctx, in)
 }
 
 // repeated looks for the commit an earlier call for the same thing made: one of the newest of the branch, since the commit the caller read,
@@ -436,9 +436,17 @@ func (w *writer) did(ctx context.Context, parent, commit string) (bool, error) {
 // pack it is ended by its own time and the server's stop and not by the caller leaving. An error that is gitview.ErrUnknown says the ref
 // may have moved; any other says it did not.
 func (s *Server) PublishWrite(ctx context.Context, c gitview.Caller, p gitview.Prepared) (gitview.Published, error) {
+	if p.Abandon {
+		return gitview.Published{}, s.storage.dropHeld(c, p.Held)
+	}
 	start := s.clock.Now()
 	k := &call{req: request{org: c.Organization, repo: c.Repository, service: receivePack}, outcome: OutcomeError, caller: c.Key, verdict: Allow, denyForce: true}
-	k.in.Store(int64(len(p.Pack)))
+	pack, size, closePack, err := s.storage.openPack(c, p)
+	if err != nil {
+		return gitview.Published{}, err
+	}
+	defer closePack()
+	k.in.Store(size)
 	if s.observe != nil {
 		defer func() {
 			s.observe.Observe(Observation{Transport: TransportAPI, Service: strings.TrimPrefix(receivePack, "git-"), Outcome: k.outcome, Duration: s.clock.Since(start),
@@ -461,7 +469,7 @@ func (s *Server) PublishWrite(ctx context.Context, c gitview.Caller, p gitview.P
 		return gitview.Published{}, slotError(err)
 	}
 	defer release()
-	return s.publish(ctx, k, l, p)
+	return s.publish(ctx, k, l, p, pack)
 }
 
 // leaseError is why a repository could not be held, in the words of a read.
@@ -475,7 +483,7 @@ func leaseError(err error) error {
 	return err
 }
 
-func (s *Server) publish(ctx context.Context, k *call, l *lease, p gitview.Prepared) (gitview.Published, error) {
+func (s *Server) publish(ctx context.Context, k *call, l *lease, p gitview.Prepared, pack io.Reader) (gitview.Published, error) {
 	format := l.state.format.object
 	updates, err := movesOf(p, format)
 	if err != nil {
@@ -507,7 +515,7 @@ func (s *Server) publish(ctx context.Context, k *call, l *lease, p gitview.Prepa
 	req := pushRequest{format: format, updates: push.Updates, reportStatus: true, capabilities: []string{"report-status", "atomic", "object-format=" + string(format)}}
 	rep := newReport(false)
 	var stderr bytes.Buffer
-	in := io.MultiReader(bytes.NewReader(req.encode()), bytes.NewReader(p.Pack))
+	in := io.MultiReader(bytes.NewReader(req.encode()), pack)
 	runErr := s.storage.git.runner.Run(life, s.packProcess(k, l, "", s.limits.MaxPushBytes, req.updates, in, reportWriter{rep}, &stderr))
 	res := rep.result(req.updates)
 	k.push = res.State
@@ -603,17 +611,25 @@ func saysAbsent(err error) bool {
 // Holds says whether a branch holds a commit: it is at it, or at one that follows it. Where the branch is, is asked first and answers for its tip
 // without the object: a commit whose file was lost was made all the same.
 func (s *Server) Holds(ctx context.Context, c gitview.Caller, branch, commit string) (bool, error) {
-	if err := errors.Join(gitview.CheckRev(headBranch+branch), gitview.CheckCommitID(commit)); err != nil {
+	full := branch
+	if !strings.HasPrefix(full, "refs/") {
+		full = headBranch + full
+	}
+	if err := errors.Join(gitview.CheckRev(full), gitview.CheckCommitID(commit)); err != nil {
 		return false, err
 	}
 	held := false
 	err := s.read(ctx, c, func(ctx context.Context, r reader) error {
-		at, err := r.run(ctx, "", readTip(headBranch+branch)...)
+		at, err := r.run(ctx, "", readTip(full)...)
 		if err != nil {
 			return err
 		}
-		tip := tipIn(string(at), headBranch+branch)
-		if held = tip == commit; held || tip == "" {
+		tip := tipIn(string(at), full)
+		if isZeroID(commit) { // the commit of a deletion: held is that the ref is gone
+			held = tip == ""
+			return nil
+		}
+		if held = tip == commit; held || tip == "" || strings.HasPrefix(full, tagRefs) {
 			return nil
 		}
 		_, err = r.run(ctx, "", "rev-parse", "--verify", "--quiet", "--end-of-options", commit+"^{commit}")
@@ -623,8 +639,8 @@ func (s *Server) Holds(ctx context.Context, c gitview.Caller, branch, commit str
 		if err != nil {
 			return err
 		}
-		out, err := r.run(ctx, "", "for-each-ref", "--format=%(refname)", "--contains="+commit, "--", headBranch+branch)
-		held = slices.Contains(strings.Fields(string(out)), headBranch+branch)
+		out, err := r.run(ctx, "", "for-each-ref", "--format=%(refname)", "--contains="+commit, "--", full)
+		held = slices.Contains(strings.Fields(string(out)), full)
 		return err
 	})
 	return held, err

@@ -35,6 +35,7 @@ The `launchway` program makes one command of each operation a bearer token can r
 | `auth status` | Lists the profiles and marks the current one; prints no token. | `kernel/api/faces/cli/auth.go` |
 | `auth switch NAME` | Makes a profile the current one. | `kernel/api/faces/cli/auth.go` |
 | `auth logout` | Forgets the current profile, or the one `--profile` names. | `kernel/api/faces/cli/auth.go` |
+| `git import <source-url> <name>` | Brings a repository from another host to the Organization, from this machine with your Git (Linux only for now); see [Git hosting](../guide/git-hosting.md). | `kernel/api/faces/cli/gitimport/import.go` |
 | `version` | Prints the build's version. | `kernel/api/faces/cli/run.go` |
 
 ## Exit codes
@@ -150,10 +151,15 @@ The `launchway` program makes one command of each operation a bearer token can r
 | `git commit-files <repository>` | `gitCommitFiles` | Commit files to a branch | `git.push` |
 | `git compare <repository>` | `gitCompare` | Compare two refs | `git.read` |
 | `git compare-pull-revisions <repository> <number>` | `gitComparePullRevisions` | Compare two revisions of a pull request | `git.read` |
+| `git create-branch <repository>` | `gitCreateBranch` | Make a branch | `git.push` |
 | `git create-repository` | `gitCreateRepository` | Make a repository | `git.create` |
+| `git create-tag <repository>` | `gitCreateTag` | Make a tag | `git.push` |
+| `git delete-branch <repository>` | `gitDeleteBranch` | Delete a branch | `git.push` |
 | `git delete-pull-comment <repository> <number> <thread> <comment>` | `gitDeletePullComment` | Delete a comment | `git.review` |
 | `git delete-repository <repository>` | `gitDeleteRepository` | Move a repository to the trash | `git.admin` |
+| `git delete-tag <repository>` | `gitDeleteTag` | Delete a tag | `git.push` |
 | `git dismiss-pull-review <repository> <number> <review>` | `gitDismissPullReview` | Dismiss a review | `git.review` |
+| `git download-archive <repository>` | `gitDownloadArchive` | Download the files of a ref as one archive | `git.read` |
 | `git edit-pull-comment <repository> <number> <thread> <comment>` | `gitEditPullComment` | Change a comment | `git.review` |
 | `git get-blame <repository>` | `gitGetBlame` | Blame a file | `git.read` |
 | `git get-blob <repository>` | `gitGetBlob` | Read a file of a repository | `git.read` |
@@ -181,6 +187,7 @@ The `launchway` program makes one command of each operation a bearer token can r
 | `git prepare-repository <repository>` | `gitPrepareRepository` | Make a repository that was not made | `git.create` |
 | `git register-server` | `gitRegisterServer` | Register a Git server | `git.servers` |
 | `git release-old-name <repository>` | `gitReleaseOldName` | Release an old name of a repository | `git.admin` |
+| `git rename-branch <repository>` | `gitRenameBranch` | Rename a branch | `git.push` |
 | `git reopen-pull-request <repository> <number>` | `gitReopenPullRequest` | Reopen a pull request | `git.pull_write` |
 | `git reply-pull-thread <repository> <number> <thread>` | `gitReplyPullThread` | Reply in a thread of comments | `git.review` |
 | `git resolve-pull-thread <repository> <number> <thread>` | `gitResolvePullThread` | Resolve a thread of comments | `git.review` |
@@ -191,6 +198,7 @@ The `launchway` program makes one command of each operation a bearer token can r
 | `git unask-pull-reviewer <repository> <number> <reviewer>` | `gitUnaskPullReviewer` | Take back the asking of a review | `git.pull_unask` |
 | `git update-pull-request <repository> <number>` | `gitUpdatePullRequest` | Change a pull request | `git.pull_write` |
 | `git update-repository <repository>` | `gitUpdateRepository` | Change a repository | `git.admin` |
+| `git upload-file <repository>` | `gitUploadFile` | Upload a file to a branch | `git.push` |
 
 ### inventory
 

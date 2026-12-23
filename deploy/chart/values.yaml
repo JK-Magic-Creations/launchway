@@ -254,6 +254,8 @@ git:
   # The size in MiB a repository may reach on the Git disk: a push to one that is there, or that would pass it, is refused. 0 is no
   # limit.
   maxRepositoryMiB: 0
+  # The most the files of a zip or tar.gz of a ref may come to, in MiB before compression; 0 is 512.
+  maxArchiveMiB: 0
   resources:
     requests: {cpu: 250m, memory: 512Mi}
     limits: {cpu: "2", memory: 1Gi}

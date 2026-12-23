@@ -1,11 +1,15 @@
 package peer
 
 import (
+	"bufio"
 	"context"
 	"encoding/json"
 	"errors"
+	"io"
 	"log/slog"
 	"net/http"
+	"strconv"
+	"time"
 
 	git "github.com/jk-magic-creations/launchway-kernel/modules/git"
 	"github.com/jk-magic-creations/launchway-kernel/modules/git/gitview"
@@ -30,6 +34,7 @@ func Handler(source func() (git.Browser, bool), log *slog.Logger) http.Handler {
 	handle(mux, source, log, opRaw, func(ctx context.Context, b git.Browser, who gitview.Caller, a revPath) ([]byte, error) {
 		return b.Raw(ctx, who, a.Rev, a.Path)
 	})
+	mux.HandleFunc("POST "+pathPrefix+opArchive, archiveHandler(source, log))
 	handle(mux, source, log, opTree, func(ctx context.Context, b git.Browser, who gitview.Caller, q gitview.TreeQuery) (gitview.Tree, error) {
 		return b.Tree(ctx, who, q)
 	})
@@ -57,12 +62,57 @@ func Handler(source func() (git.Browser, bool), log *slog.Logger) http.Handler {
 	return mux
 }
 
+// archiveHandler answers a snapshot with its bytes and their length, and a failure as every call does.
+func archiveHandler(source func() (git.Browser, bool), log *slog.Logger) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		var in request[gitview.ArchiveQuery]
+		if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, maxRequest)).Decode(&in); err != nil {
+			http.Error(w, "the call cannot be read", http.StatusBadRequest)
+			return
+		}
+		log.LogAttrs(r.Context(), slog.LevelDebug, "a cell peer asks", slog.String("operation", opArchive), slog.String("for", in.Caller.Key),
+			slog.String("organization", in.Caller.Organization.String()), slog.String("repository", in.Caller.Repository.String()))
+		rc, size, err := io.ReadCloser(nil), int64(0), gitview.ErrNotReady
+		if b, ready := source(); ready {
+			rc, size, err = b.Archive(r.Context(), in.Caller, in.Args)
+		}
+		if err != nil {
+			log.Debug("a call of a cell peer failed", "operation", opArchive, "error", err)
+			w.Header().Set("Content-Type", "application/json")
+			if werr := json.NewEncoder(w).Encode(answer[struct{}]{Error: encodeError(err)}); werr != nil {
+				log.Warn("the answer to a cell peer could not be sent", "operation", opArchive, "error", werr)
+			}
+			return
+		}
+		defer func() {
+			if cerr := rc.Close(); cerr != nil {
+				log.Warn("close a snapshot", "error", cerr)
+			}
+		}()
+		// The server's time for an answer is that of a call; an archive is bounded by the time of the one who asks, who hangs up.
+		if derr := http.NewResponseController(w).SetWriteDeadline(time.Time{}); derr != nil && !errors.Is(derr, http.ErrNotSupported) {
+			log.Debug("the time of an archive's answer", "error", derr)
+		}
+		w.Header().Set("Content-Type", archiveType)
+		w.Header().Set("Content-Length", strconv.FormatInt(size, 10))
+		if _, err = io.Copy(w, rc); err != nil {
+			log.Warn("the answer to a cell peer could not be sent", "operation", opArchive, "error", err)
+		}
+	}
+}
+
 func handle[A, R any](mux *http.ServeMux, source func() (git.Browser, bool), log *slog.Logger, op string,
 	run func(ctx context.Context, b git.Browser, who gitview.Caller, args A) (R, error),
 ) {
 	mux.HandleFunc("POST "+pathPrefix+op, func(w http.ResponseWriter, r *http.Request) {
 		var in request[A]
-		if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, maxRequest)).Decode(&in); err != nil {
+		limit := int64(maxRequest)
+		if op == opPrepare {
+			limit += gitview.MaxUpload
+		}
+		body := http.MaxBytesReader(w, r.Body, limit)
+		dec := json.NewDecoder(body)
+		if err := dec.Decode(&in); err != nil {
 			status := http.StatusBadRequest
 			var large *http.MaxBytesError
 			if errors.As(err, &large) {
@@ -70,6 +120,15 @@ func handle[A, R any](mux *http.ServeMux, source func() (git.Browser, bool), log
 			}
 			http.Error(w, "the call cannot be read", status)
 			return
+		}
+		if write, ok := any(&in.Args).(*gitview.Write); ok {
+			// The contents follow the message's line.
+			rest := bufio.NewReader(io.MultiReader(dec.Buffered(), body))
+			if _, err := rest.ReadString('\n'); err != nil && !errors.Is(err, io.EOF) {
+				http.Error(w, "the call cannot be read", http.StatusBadRequest)
+				return
+			}
+			attach(write, rest)
 		}
 		level := slog.LevelDebug
 		if op == opPublish {

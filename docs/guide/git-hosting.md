@@ -41,6 +41,18 @@ flowchart LR
 
    The Git server makes a new repository just after you ask for it, usually within two seconds. Until then its `storage` is `preparing`: the page shows **Being made** and moves on by itself, and `launchway git create-repository` waits up to 30 seconds (`--no-wait` does not). A program reads the repository again until `storage` is `ready`.
 
+   **Bring one over from another host.** On your own machine:
+
+   ```sh
+   launchway git import git@old-host.example:team/payments.git payments
+   ```
+
+   You should see the number of refs, that both sides have the same names and ids, and the default branch. It reads the source with your own Git, so your SSH key or credential helper signs you in there; do not put a token in the address. Every ref is written, the old host's pull request refs too, except those under `refs/launchway/`, which only a Launchway server writes: it lists those. An agent's token writes branches, tags and notes only, and the import then names the refs that are missing. It says when the source stores large files with Git LFS, which are not carried yet, so keep the source then. Issues, pull requests and settings of the old host are not part of the repository and are not carried. If it stops, run it again: it goes on from what is written, moves branches forward when the source has moved, and keeps a default branch you chose here.
+
+   The command runs on Linux only for now. Git has no terminal in it, so for an SSH source connect to the host once with `ssh` first to accept its key, and load a key that has a passphrase into your agent (`ssh-add`). The copy goes into your cache folder (`XDG_CACHE_HOME`, or `~/.cache`), which needs at least 1 GiB free and more than the repository's size.
+
+   One push may be 2 GiB on the server unless its administrator set another limit, and 100 MB through a proxy such as Cloudflare. The command writes the default branch in parts when it must, older commits first, and the other refs in groups. When one commit with what it brings is more than a push may be, push that branch to the repository's SSH address yourself, which passes no such proxy, and run the command again.
+
 2. **Clone and push.** The clone address is the Organization and the repository:
 
    ```sh
@@ -69,6 +81,27 @@ flowchart LR
    ```
 
    You should see the commit and the number of the pull request. The commit names you by an id and an address that takes no mail. That name stays in the history of the repository for good, also after you leave.
+
+   **Branches, tags and files without a clone.** Each of these is a push: the same permission, rules, record and pipelines apply.
+
+   ```sh
+   echo '{"name": "release-2", "from": "main"}' > branch.json
+   launchway git create-branch payments --body branch.json
+   echo '{"name": "v2.0.0", "from": "release-2", "message": "Second release"}' > tag.json
+   launchway git create-tag payments --body tag.json
+   launchway git upload-file payments --branch main --path docs/runbook.pdf --in runbook.pdf
+   launchway git download-archive payments --ref v2.0.0 --format zip --out payments.zip
+   ```
+
+   `rename-branch`, `delete-branch` and `delete-tag` complete the set; a deletion answers the commit the name was at, so that it can be made again. The default branch is not deleted or renamed, and the two names of a rename come to at most 255 bytes together.
+
+   An uploaded file is at most 16 MiB, and one upload is one commit. A file that is there already is replaced only with `--replace true`. A larger file is pushed with a Git client; large file storage is not built yet.
+
+   An archive holds at most 512 MiB of files before compression, unless the administrator sets another bound, and is made within five minutes and sent within five more; clone a larger repository. An Organization makes or downloads one archive at a time, the server two, and a Git server makes one at a time: another is told to try again. A ref that holds a file of more than 32 MiB which Git keeps as a change to another version (or as the base of one) is not archived, since that takes more memory than a download is given, and nor is one of more than 500,000 files and folders or with more than 64 MiB of paths; clone the repository instead.
+
+   An upload must keep arriving at about 50 KiB a second, and an Organization has two uploads of 16 MiB in progress at once: another is told to try again.
+
+   An agent over the MCP server makes branches and tags with the same operations. It has no tool that sends or saves raw bytes: it commits a file with the commit operation (`content_base64` for a file that is not text), which takes about 700 KiB in one call, and it reads files one at a time instead of downloading an archive.
 
 3. **Open a pull request from the terminal** with push options:
 

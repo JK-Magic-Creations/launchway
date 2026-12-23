@@ -1,4 +1,4 @@
-import { memberCall } from "../access/operatorCall.ts";
+import { csrf, memberCall } from "../access/operatorCall.ts";
 import { operations, type Schemas } from "../api/contract.gen.ts";
 import { address } from "../api/http.ts";
 import type { BranchCore } from "./model.ts";
@@ -75,6 +75,16 @@ export function serverCode(organization: string, repository: string): CodeSource
           signal,
         )
       ).data,
+    upload: async (branch, file, data, replace) => {
+      const digest = new Uint8Array(await crypto.subtle.digest("SHA-256", data));
+      const hex = Array.from(digest, (b) => b.toString(16).padStart(2, "0")).join("");
+      await memberCall("gitUploadFile", {
+        path,
+        query: { branch, path: file, ...(replace ? { replace: "true" } : {}) },
+        headers: { ...csrf, "X-Content-SHA256": hex },
+        body: new Uint8Array(data),
+      });
+    },
     // The browser sends its session cookie to its own origin; nothing that authorizes the download is put in the address.
     rawAddress: (ref, file) => address(operations.gitGetRawFile.path, { path, query: { ref, path: file } }),
     compare: async (query, signal) => (await memberCall("gitCompare", { path, query }, signal)).data,

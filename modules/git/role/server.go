@@ -18,6 +18,8 @@ import (
 	"github.com/jk-magic-creations/launchway-kernel/kernel/clock"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/spawn"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/wait"
+
+	"github.com/jk-magic-creations/launchway-kernel/modules/git/gitview"
 )
 
 // The two services of the smart HTTP protocol, as they are named in an address and a content type.
@@ -90,7 +92,11 @@ type Server struct {
 	limits        Limits
 	realm         string
 	network       Network
-	slots         *limiter
+	// archives are the places of archives, held from making one until it is closed.
+	archives *gitview.Places
+	// making is the one place in which a snapshot is made.
+	making *gitview.Places
+	slots  *limiter
 	// reads is the share of the slots the read operations may take, and lasts holds what is known of the last commit of the entries of
 	// a directory.
 	reads    *limiter
@@ -122,7 +128,7 @@ func NewServer(c Config) (*Server, error) {
 		c.AuditContext = c.Context
 	}
 	s := &Server{pushes: make(chan *pushJob), life: c.Context, stopped: c.Context.Done(), auditLife: c.AuditContext, noticeTimeout: notifyTimeout, storage: c.Storage, auth: c.Authorizer, notify: c.Notifier, gate: c.Gate, observe: c.Observer, clock: c.Clock,
-		pacer: c.Pacer, log: c.Logger, limits: limits, realm: c.Realm, network: c.Network, slots: newLimiter(limits, c.Clock), reads: newReadLimiter(limits, c.Clock), orgReads: newOrgLimiter(limits, c.Clock), writes: newWriteLimiter(c.Clock), prepareTime: prepareTime, lasts: newLastCache()}
+		pacer: c.Pacer, log: c.Logger, limits: limits, realm: c.Realm, network: c.Network, slots: newLimiter(limits, c.Clock), reads: newReadLimiter(limits, c.Clock), orgReads: newOrgLimiter(limits, c.Clock), archives: gitview.NewPlaces(gitview.ArchivesAtOnce, gitview.ArchivesPerOrgAtOnce, c.Clock), making: gitview.NewPlaces(1, 1, c.Clock), writes: newWriteLimiter(c.Clock), prepareTime: prepareTime, lasts: newLastCache()}
 	for range limits.MaxConcurrent {
 		s.workers = append(s.workers, spawn.Go(c.Context, "git push worker", func(ctx context.Context) error { return s.worker(ctx) }))
 	}
