@@ -72,6 +72,11 @@ func (h *handlers) heldPlan(ctx context.Context, call *api.OrgCall, in PlanFence
 	if err != nil {
 		return PlanWorkBody{}, flightProblem(err)
 	}
+	if w.Refused {
+		// What ended the work is kept, and the Station is answered as for an item it does not hold.
+		api.KeepAndRefuse(call, flightProblem(ErrNotHeld))
+		return PlanWorkBody{}, nil
+	}
 	out := PlanWorkBody{RepositoryURL: w.RepositoryURL, Ref: w.Ref, DefinitionPath: w.DefinitionPath, FlightRef: w.FlightRef, RefKind: w.RefKind, Event: w.Event, CredentialWithheld: w.CredentialWithheld, CloneToken: w.CloneToken}
 	if w.Credential != nil {
 		out.Credential = &CredentialRefBody{Store: w.Credential.Store, Key: w.Credential.Key, Field: w.Credential.Field}
@@ -251,6 +256,11 @@ func (h *handlers) heldStep(ctx context.Context, call *api.OrgCall, in PlanFence
 	w, err := h.HeldStep(ctx, call.Unit, item, in.Fence)
 	if err != nil {
 		return StepWorkBody{}, flightProblem(err)
+	}
+	if w.Refused {
+		// What ended the work is kept, and the Station is answered as for an item it does not hold.
+		api.KeepAndRefuse(call, flightProblem(ErrNotHeld))
+		return StepWorkBody{}, nil
 	}
 	named, _ := call.Header("Launchway-Station-Runs")
 	return stepWorkBodyOf(w.For(strings.Split(named, ","))), nil

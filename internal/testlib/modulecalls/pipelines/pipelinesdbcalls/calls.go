@@ -14,7 +14,7 @@ import (
 // Calls is every query of github.com/jk-magic-creations/launchway-kernel/modules/pipelines/pipelinesdb.
 func Calls() call.Table[pipelinesdb.Queries] {
 	return call.Table[pipelinesdb.Queries]{
-		Names: []string{"ArtifactObjectsOfAttempts", "ArtifactsOfAttempt", "AttemptOfStep", "AttemptsOfFlightAfter", "AttemptsThatMayRun", "BeginPurge", "CancelStepAttempt", "ClearAccessOfRepository", "CountFlightHoldings", "CountOpenFlights", "CountWaitingPushes", "CreatePipeline", "DelayDefinitionRead", "DelayStepAttempt", "DeleteAttemptsByID", "DeleteFlightsByID", "DeleteGrant", "DeleteGrantsOfTarget", "DeletePushSkipsByID", "EndFlight", "EraseAttempts", "EraseBatch", "EraseCounts", "EraseDefinitions", "EraseFlightCounters", "EraseFlights", "EraseGrants", "FailStepAttempt", "FinishStepAttempt", "FlightBytes", "FlightsWaitingForOlder", "FlightsWithAttempts", "GetDefinition", "GetFlight", "GetFlightArtifact", "GetFlightByNumber", "GetOutput", "GetPipelineByID", "GetStepAttempt", "GetTestReport", "GrantsAround", "GrantsFor", "HasOpenOlderPush", "InsertArtifact", "InsertFlight", "InsertGrant", "InsertNextAttempt", "InsertOutput", "InsertPushSkip", "InsertRerun", "InsertStepAttempt", "InsertTestFailure", "InsertTestReport", "InsertTriggeredFlight", "KeepAttemptLog", "KeepDefinition", "LastDefinitionOf", "LatestAttempts", "ListFlightArtifacts", "ListFlightSteps", "ListFlightTestFailures", "ListFlights", "ListGrants", "ListLive", "ListTestFailures", "ListTestReports", "ListTrashed", "LiveByKey", "LivePipelinesOfRepository", "LockFlight", "LockLiveShared", "LockOlderPushes", "LockOverdueFlights", "LockPipeline", "LockPipelineForGrant", "LockPurging", "LockWaitingPushes", "LowestFlightFrom", "MarkFlakyTests", "MoveCleanUp", "NewerPushes", "OutputObjectsOfAttempts", "OutputsForSteps", "OutputsOfAttempt", "PinStepImage", "PipelinesOfRepository", "PlanFlight", "PurgePipeline", "PushSkipsAfter", "QueueDefinitionRead", "QueueStepAttempt", "ReleaseGrantSlots", "ReleaseSlot", "RequestCancel", "RerunsOf", "ReserveGrantSlot", "ReserveSlot", "RestorePipeline", "SetFlightProblems", "SetFlightWait", "SkipStepAttempt", "StartFlight", "StartStepAttempt", "TakeFlightNumber", "TakeOverArtifact", "TakeOverOutput", "TakeOverStep", "TakeOverTests", "TimeOfChange", "TrashPipeline", "TriggeredFlight", "UnlinkRepository", "UpdatePipeline"},
+		Names: []string{"ArtifactObjectsOfAttempts", "ArtifactsOfAttempt", "AttemptOfStep", "AttemptsOfFlightAfter", "AttemptsThatMayRun", "BeginPurge", "CancelStepAttempt", "ClearAccessOfRepository", "CountFlightHoldings", "CountOpenFlights", "CountWaitingPushes", "CreatePipeline", "DelayDefinitionRead", "DelayStepAttempt", "DeleteAttemptsByID", "DeleteFlightsByID", "DeleteGrant", "DeleteGrantsOfTarget", "DeletePushSkipsByID", "EndFlight", "EraseAttempts", "EraseBatch", "EraseCounts", "EraseDefinitions", "EraseFlightCounters", "EraseFlights", "EraseGrants", "FailStepAttempt", "FinishStepAttempt", "FlightBytes", "FlightsWaitingForOlder", "FlightsWithAttempts", "GetDefinition", "GetFlight", "GetFlightArtifact", "GetFlightByNumber", "GetOutput", "GetPipelineByID", "GetStepAttempt", "GetTestReport", "GrantsAround", "GrantsFor", "HasOpenOlderPush", "InsertArtifact", "InsertFlight", "InsertGrant", "InsertNextAttempt", "InsertOutput", "InsertPushSkip", "InsertRerun", "InsertStepAttempt", "InsertTestFailure", "InsertTestReport", "InsertTriggeredFlight", "KeepAttemptLog", "KeepDefinition", "LastDefinitionOf", "LatestAttempts", "ListFlightArtifacts", "ListFlightSteps", "ListFlightTestFailures", "ListFlights", "ListGrants", "ListLive", "ListTestFailures", "ListTestReports", "ListTrashed", "LiveByKey", "LivePipelinesOfRepository", "LockFlight", "LockLiveShared", "LockOlderPushes", "LockOverdueFlights", "LockPipeline", "LockPipelineForGrant", "LockPurging", "LockWaitingPushes", "LowestFlightFrom", "MarkFlakyTests", "MoveCleanUp", "NewerPushes", "OutputObjectsOfAttempts", "OutputsForSteps", "OutputsOfAttempt", "PinStepImage", "PipelinesOfRepository", "PlanFlight", "PurgePipeline", "PushSkipsAfter", "QueueDefinitionRead", "QueueStepAttempt", "RecordReadFrom", "ReleaseGrantSlots", "ReleaseSlot", "RequestCancel", "RerunsOf", "ReserveGrantSlot", "ReserveSlot", "RestorePipeline", "SetFlightProblems", "SetFlightWait", "SkipStepAttempt", "StartFlight", "StartStepAttempt", "TakeFlightNumber", "TakeOverArtifact", "TakeOverOutput", "TakeOverStep", "TakeOverTests", "TimeOfChange", "TrashPipeline", "TriggeredFlight", "UnlinkRepository", "UpdatePipeline"},
 		Calls: slices.Concat(calls1(), calls2(), calls3()),
 	}
 }
@@ -111,7 +111,7 @@ func calls2() []call.Call[pipelinesdb.Queries] {
 	}
 }
 
-// calls3 lists queries 81 to 113 of the package, in the order of their names.
+// calls3 lists queries 81 to 114 of the package, in the order of their names.
 func calls3() []call.Call[pipelinesdb.Queries] {
 	return []call.Call[pipelinesdb.Queries]{
 		{Name: "NewerPushes", Run: runNewerPushes},
@@ -125,6 +125,7 @@ func calls3() []call.Call[pipelinesdb.Queries] {
 		{Name: "PushSkipsAfter", Run: runPushSkipsAfter},
 		{Name: "QueueDefinitionRead", Run: runQueueDefinitionRead},
 		{Name: "QueueStepAttempt", Run: runQueueStepAttempt},
+		{Name: "RecordReadFrom", Run: runRecordReadFrom},
 		{Name: "ReleaseGrantSlots", Run: runReleaseGrantSlots},
 		{Name: "ReleaseSlot", Run: runReleaseSlot},
 		{Name: "RequestCancel", Run: runRequestCancel},
@@ -1150,6 +1151,17 @@ func runQueueStepAttempt(ctx context.Context, qr *pipelinesdb.Queries, v call.Va
 	return out
 }
 
+func runRecordReadFrom(ctx context.Context, qr *pipelinesdb.Queries, v call.Values, tune call.TuneFunc) call.Outcome {
+	var out call.Outcome
+	a1 := makepipelinesdbRecordReadFromParams(v)
+	call.Tune(tune, "RecordReadFrom", &a1)
+	collectpipelinesdbRecordReadFromParams(&out.Given, a1)
+	r0, err := qr.RecordReadFrom(ctx, a1)
+	out.Err = err
+	out.Number, out.HasNumber = r0, true
+	return out
+}
+
 func runReleaseGrantSlots(ctx context.Context, qr *pipelinesdb.Queries, v call.Values, tune call.TuneFunc) call.Outcome {
 	var out call.Outcome
 	a1 := makepipelinesdbReleaseGrantSlotsParams(v)
@@ -1456,6 +1468,7 @@ func collectpipelinesdbPipelinesStepAttempt(dst *[]string, v pipelinesdb.Pipelin
 	call.IDPtr(dst, v.TakenFrom)
 	call.TextPtr(dst, v.ImagePin)
 	call.TextPtr(dst, v.AfterFailure)
+	call.IDPtr(dst, v.PoolID)
 }
 
 func makepipelinesdbAttemptsOfFlightAfterParams(v call.Values) pipelinesdb.AttemptsOfFlightAfterParams {
@@ -1775,6 +1788,8 @@ func collectpipelinesdbPipelinesFlight(dst *[]string, v pipelinesdb.PipelinesFli
 	call.IDPtr(dst, v.RerunOf)
 	call.TextPtr(dst, v.SecretsWithheld)
 	call.IDPtr(dst, v.ReplacedBy)
+	call.TextPtr(dst, v.ReadSource)
+	call.IDPtr(dst, v.ReadRepository)
 }
 
 func makepipelinesdbEraseAttemptsParams(v call.Values) pipelinesdb.EraseAttemptsParams {
@@ -2916,6 +2931,7 @@ func collectpipelinesdbQueueDefinitionReadParams(dst *[]string, v pipelinesdb.Qu
 func makepipelinesdbQueueStepAttemptParams(v call.Values) pipelinesdb.QueueStepAttemptParams {
 	var out pipelinesdb.QueueStepAttemptParams
 	out.ItemID = call.Ptr(v.ID())
+	out.PoolID = call.Ptr(v.ID())
 	out.OrgID = v.OrgID()
 	out.ID = v.ID()
 	return out
@@ -2923,6 +2939,23 @@ func makepipelinesdbQueueStepAttemptParams(v call.Values) pipelinesdb.QueueStepA
 
 func collectpipelinesdbQueueStepAttemptParams(dst *[]string, v pipelinesdb.QueueStepAttemptParams) {
 	call.IDPtr(dst, v.ItemID)
+	call.IDPtr(dst, v.PoolID)
+	call.ID(dst, v.OrgID)
+	call.ID(dst, v.ID)
+}
+
+func makepipelinesdbRecordReadFromParams(v call.Values) pipelinesdb.RecordReadFromParams {
+	var out pipelinesdb.RecordReadFromParams
+	out.Source = v.Text()
+	out.Repository = call.Ptr(v.ID())
+	out.OrgID = v.OrgID()
+	out.ID = v.ID()
+	return out
+}
+
+func collectpipelinesdbRecordReadFromParams(dst *[]string, v pipelinesdb.RecordReadFromParams) {
+	call.Text(dst, v.Source)
+	call.IDPtr(dst, v.Repository)
 	call.ID(dst, v.OrgID)
 	call.ID(dst, v.ID)
 }

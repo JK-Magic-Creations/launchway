@@ -2,11 +2,13 @@ package stations
 
 import (
 	"context"
+	"slices"
 	"time"
 
 	"github.com/google/uuid"
 
 	"github.com/jk-magic-creations/launchway-kernel/kernel/access/internal/stationdb"
+	"github.com/jk-magic-creations/launchway-kernel/kernel/access/stationrule"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/access/stations/internal/itemdb"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/records/entry"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/tenancy"
@@ -75,6 +77,114 @@ func (*Units) OnlyPoolIn(ctx context.Context, u *work.Unit) (pool uuid.UUID, ok 
 		return uuid.Nil, false, err
 	}
 	return rows[0].ID, true, nil
+}
+
+// PoolInfo is a pool of Stations as a module needs it to place work: its name, and whose work it takes.
+type PoolInfo struct {
+	ID   uuid.UUID
+	Name string
+	// Limited is whether the pool takes only what it lists, which it stays when the list is emptied.
+	Limited bool
+	Listed  []stationrule.Listing
+	Events  []string
+}
+
+// The reasons a pool does not take work (PoolInfo.Refuses).
+const (
+	// PoolNotListed: the pool does not list what the work belongs to, and it is not the pool that chose for itself.
+	PoolNotListed = "not_listed"
+	// PoolChanged: the pool listed the pipeline as it was when it read from elsewhere, so that listing has ended.
+	PoolChanged = "changed"
+	// PoolNotEvent: the pool takes no work started this way.
+	PoolNotEvent = "event"
+)
+
+// Refuses says why the pool does not take a piece of work, "" when it does. It is the one rule of who may run on a pool. own says that
+// the pool is the one the work's owner was given by a member who may change it, not one that a file, which anyone who pushes a branch can
+// write, names; event is what started the work; belongs is what the work belongs to (the pipeline as it reads now, its repository). A pool that is
+// not limited takes only its own; a limited one takes what it lists and no other, its own included.
+func (p PoolInfo) Refuses(own bool, event string, belongs ...stationrule.Listing) string {
+	if len(p.Events) > 0 && !slices.Contains(p.Events, event) {
+		return PoolNotEvent
+	}
+	if !p.Limited && own {
+		return ""
+	}
+	if slices.ContainsFunc(belongs, func(w stationrule.Listing) bool { return slices.Contains(p.Listed, w) }) {
+		return ""
+	}
+	if slices.ContainsFunc(belongs, func(w stationrule.Listing) bool {
+		return slices.ContainsFunc(p.Listed, func(l stationrule.Listing) bool { return l.ID == w.ID })
+	}) {
+		return PoolChanged
+	}
+	return PoolNotListed
+}
+
+// ListedOf joins the two columns a pool keeps its list in.
+func ListedOf(ids []uuid.UUID, sources []string) []stationrule.Listing {
+	out := make([]stationrule.Listing, len(ids))
+	for i, id := range ids {
+		out[i] = stationrule.Listing{ID: id.String()}
+		if i < len(sources) {
+			out[i].Source = sources[i]
+		}
+	}
+	return out
+}
+
+// PoolIn reads a pool of the unit's Organization by its id; ok is false for one that is not there.
+func (x *Units) PoolIn(ctx context.Context, u *work.Unit, pool uuid.UUID) (PoolInfo, bool, error) {
+	if there, err := x.PoolExistsIn(ctx, u, pool); err != nil || !there {
+		return PoolInfo{}, false, err
+	}
+	ctx, k, err := work.KernelOf(ctx, u)
+	if err != nil {
+		return PoolInfo{}, false, err
+	}
+	p, err := stationdb.New(k.Tx).GetPool(ctx, stationdb.GetPoolParams{OrgID: k.Scope.Organization().ID(), ID: pool})
+	if tenancy.IsNoRows(err) {
+		return PoolInfo{}, false, nil
+	}
+	return PoolInfo{ID: p.ID, Name: p.Name, Limited: p.ServesLimited, Listed: ListedOf(p.Serves, p.ServesSources), Events: p.ServesEvents}, err == nil, err
+}
+
+// PoolByNameIn reads a pool of the unit's Organization by its name; ok is false for a name no pool of the Organization has.
+func (x *Units) PoolByNameIn(ctx context.Context, u *work.Unit, name string) (PoolInfo, bool, error) {
+	ctx, k, err := work.KernelOf(ctx, u)
+	if err != nil {
+		return PoolInfo{}, false, err
+	}
+	p, err := stationdb.New(k.Tx).GetPoolByName(ctx, stationdb.GetPoolByNameParams{OrgID: k.Scope.Organization().ID(), Name: name})
+	if tenancy.IsNoRows(err) {
+		return PoolInfo{}, false, nil
+	}
+	if err != nil {
+		return PoolInfo{}, false, err
+	}
+	return x.PoolIn(ctx, u, p.ID)
+}
+
+// The bounds of PresentIn: a Station counts as there for presentFor after it was last seen (a waiting Station asks at least every
+// minute), and at most presentMost Stations of a pool are read.
+const (
+	presentFor  = 5 * time.Minute
+	presentMost = 1000
+)
+
+// PresentIn lists the labels of each Station of the pool that is there to take work: not revoked, and seen lately or holding work.
+func (x *Units) PresentIn(ctx context.Context, u *work.Unit, pool uuid.UUID) ([][]string, error) {
+	if x == nil || x.q == nil {
+		return nil, ErrConfig
+	}
+	ctx, k, err := work.KernelOf(ctx, u)
+	if err != nil {
+		return nil, err
+	}
+	now := x.q.clock.Now()
+	return stationdb.New(k.Tx).PoolPresence(ctx, stationdb.PoolPresenceParams{
+		OrgID: k.Scope.Organization().ID(), PoolID: pool, SeenSince: now.Add(-presentFor), Now: now, RowLimit: presentMost,
+	})
 }
 
 // Held is an item a Station holds under a fence, as a module reads it.

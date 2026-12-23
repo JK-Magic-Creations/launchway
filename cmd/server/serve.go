@@ -786,7 +786,7 @@ func configuredModules(values map[string]string, g gitArgs, extra []module.Modul
 
 // loadInputs reads what the server is made from before it opens a connection: the modules with the cell's values of their
 // settings, the web application and the blob stores.
-func loadInputs(a *serveArgs, log *slog.Logger, clk clock.Clock) (*module.Set, *site, *blob.Stores, error) {
+func loadInputs(ctx context.Context, a *serveArgs, log *slog.Logger, clk clock.Clock) (*module.Set, *site, *blob.Stores, error) {
 	if err := a.more.git.makeLinks(log); err != nil {
 		return nil, nil, nil, err
 	}
@@ -801,7 +801,7 @@ func loadInputs(a *serveArgs, log *slog.Logger, clk clock.Clock) (*module.Set, *
 	if err != nil {
 		return nil, nil, nil, err
 	}
-	stores, err := openStores(a.more.store, log, clk)
+	stores, err := openStores(ctx, a.more.store, log, clk)
 	if err != nil {
 		return nil, nil, nil, err
 	}
@@ -813,7 +813,7 @@ func serve(ctx, base context.Context, log *slog.Logger, a serveArgs, w wiring, o
 	if clk == nil {
 		clk = clock.Real()
 	}
-	set, web, stores, err := loadInputs(&a, log, clk)
+	set, web, stores, err := loadInputs(base, &a, log, clk)
 	if err != nil {
 		return err
 	}

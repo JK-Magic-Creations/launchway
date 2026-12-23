@@ -20,7 +20,15 @@ const org = "/v1/organizations/acme";
 const poolId = "0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a72";
 const stationId = "0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a70";
 const secret = "lwj_SECRETCODE0123456789";
-const pool = { id: poolId, name: "builders", created_at: "2026-01-02T03:04:05Z" };
+const pool = {
+  id: poolId,
+  name: "builders",
+  created_at: "2026-01-02T03:04:05Z",
+  limited: false,
+  serves_repositories: [],
+  serves_pipelines: [],
+  serves_events: [],
+};
 const station = (id: string, extra: object = {}) => ({
   id,
   pool: poolId,
@@ -313,5 +321,102 @@ describe("commands", () => {
     expect(parseLabels("a, b a")).toEqual({ labels: ["a", "b"] });
     expect(parseLabels("")).toEqual({ labels: [] });
     expect(parseLabels(Array.from({ length: 33 }, (_, i) => `l${i}`).join(" "))).toHaveProperty("error");
+  });
+});
+
+describe("what a pool serves", () => {
+  const pipeline = "0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a80";
+  const repository = "0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a81";
+  const reads = {
+    repository_url: "https://git.example.com/acme/payments.git",
+    definition_path: "p.yaml",
+    default_branch: "main",
+  };
+  const payments = { id: pipeline, name: "payments", ...reads };
+  const listing = (more: object) => ({
+    ...withPool([]),
+    [`GET ${org}/station-pools?limit=50`]: {
+      status: 200,
+      body: { items: [{ ...pool, limited: true, ...more }] },
+    },
+  });
+  const put = `PUT ${org}/station-pools/${poolId}/serves`;
+  const change = async () => fireEvent.click(await screen.findByRole("button", { name: "Change what it serves" }));
+  const save = () => fireEvent.click(screen.getByRole("button", { name: "Save what the pool serves" }));
+
+  it("lists a pipeline with what it reads now, and keeps a listed repository", async () => {
+    const sent = await open({
+      ...listing({ serves_repositories: [repository] }),
+      [`GET ${org}/pipelines?limit=100`]: { status: 200, body: { items: [payments] } },
+      [put]: { status: 200, body: pool },
+    });
+    expect(await screen.findByText(/of the 1 listed here and of no other/)).toBeTruthy();
+    await change();
+    fireEvent.click(await screen.findByLabelText("payments"));
+    fireEvent.click(screen.getByLabelText("A push"));
+    save();
+    expect(await screen.findByText("What the pool builders serves was saved.")).toBeTruthy();
+    expect(sent.find((s) => s.route === put)?.body).toEqual({
+      serves_pipelines: [{ id: pipeline, ...reads }],
+      serves_repositories: [repository],
+      serves_events: ["push"],
+    });
+  });
+
+  it("says a listing has ended, keeps what it cannot show, and says why a save was refused", async () => {
+    const other = { id: "other", ...reads, repository_url: "https://git.example.com/acme/other.git" };
+    const sent = await open({
+      ...listing({
+        serves_pipelines: [{ id: pipeline, ...reads, definition_path: "old.yaml" }, other],
+        serves_events: ["push"],
+      }),
+      [`GET ${org}/pipelines?limit=100`]: { status: 200, body: { items: [payments], next_cursor: "more" } },
+      [put]: problem(422, "unprocessable"),
+    });
+    expect(await screen.findByText(/Only work started by: push/)).toBeTruthy();
+    await change();
+    expect(await screen.findByText(/Only the first 100 pipelines/)).toBeTruthy();
+    expect(screen.getByText(/changed since it was listed/)).toBeTruthy();
+    fireEvent.click(screen.getByRole("checkbox", { name: /acme\/other/ }));
+    fireEvent.click(screen.getByLabelText("A push"));
+    save();
+    expect(await screen.findByRole("alert")).toBeTruthy();
+    expect(sent.find((s) => s.route === put)?.body).toEqual({
+      serves_pipelines: [{ id: pipeline, ...reads, definition_path: "old.yaml" }],
+      serves_repositories: [],
+      serves_events: [],
+    });
+  });
+
+  it("keeps a pool closed when the last is taken off, unless it is opened on purpose", async () => {
+    const sent = await open({
+      ...listing({ serves_repositories: [repository] }),
+      [`GET ${org}/pipelines?limit=100`]: { status: 200, body: { items: [] } },
+      [put]: { status: 200, body: pool },
+    });
+    await change();
+    expect(await screen.findByText("There is no pipeline yet.")).toBeTruthy();
+    fireEvent.click(screen.getByRole("checkbox", { name: new RegExp(repository) }));
+    fireEvent.click(screen.getByRole("checkbox", { name: /Open the pool again/ }));
+    save();
+    await waitFor(() => expect(sent.some((s) => s.route === put)).toBe(true));
+    expect(sent.find((s) => s.route === put)?.body).toEqual({
+      serves_pipelines: [],
+      serves_repositories: [],
+      serves_events: [],
+      limited: false,
+    });
+  });
+
+  it("shows a list of pipelines that cannot be read", async () => {
+    await open({ ...listing({}), [`GET ${org}/pipelines?limit=100`]: problem(403, "forbidden") });
+    await change();
+    expect(await screen.findByRole("alert")).toBeTruthy();
+  });
+
+  it("is told to a viewer without a way to change it", async () => {
+    await open({ ...withPool([]), ...viewer });
+    expect(await screen.findByText(/No pipeline file can send a step here/)).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Change what it serves" })).toBeNull();
   });
 });

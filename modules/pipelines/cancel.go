@@ -582,7 +582,7 @@ func (f *Flights) settle(ctx context.Context, u *work.Unit, fl pipelinesdb.Pipel
 	if err != nil {
 		return fmt.Errorf("the pipeline of a Flight: %w", err)
 	}
-	return f.advance(ctx, u, fl, pr.PoolID, def)
+	return f.advance(ctx, u, fl, pr, def)
 }
 
 // cancelStep ends an attempt that has not ended as canceled, and lets go of what a Station wrote for it. why is the cause the attempt keeps

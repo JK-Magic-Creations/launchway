@@ -145,6 +145,10 @@ type PipelinesFlight struct {
 	FailedReads pgtype.Int4
 	// class=operational; note=until when the steps of a canceled Flight that run always may run, none for one that was not canceled
 	CleanUpEndsAt *time.Time
+	// class=operational; note=where the definition was read from: address, repository link, file and default branch
+	ReadSource *string
+	// class=operational; note=the hosted repository whose own address the definition was read from
+	ReadRepository *uuid.UUID
 }
 
 // class=operational; about=the number the next Flight of each pipeline takes
@@ -359,6 +363,8 @@ type PipelinesStepAttempt struct {
 	AfterFailure *string
 	// class=operational; note=until when a Station that could not be asked may still run the attempt, for one that ended without its word, before which the same step is not run again
 	MayRunUntilAt *time.Time
+	// class=operational; note=the pool of Stations the attempt was queued for
+	PoolID *uuid.UUID
 }
 
 // class=secret; about=the tests of the step attempts that did not simply pass

@@ -18497,6 +18497,10 @@ paths:
                   - name: builders
                     created_at: "2026-01-02T03:04:05Z"
                     id: 0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a72
+                    limited: false
+                    serves_events: []
+                    serves_pipelines: []
+                    serves_repositories: []
         "400":
           $ref: '#/components/responses/BadRequest'
         "401":
@@ -18549,6 +18553,10 @@ paths:
                 name: builders
                 created_at: "2026-01-02T03:04:05Z"
                 id: 0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a72
+                limited: false
+                serves_events: []
+                serves_pipelines: []
+                serves_repositories: []
         "400":
           $ref: '#/components/responses/BadRequest'
         "401":
@@ -18638,6 +18646,83 @@ paths:
         - access.station_code.issued
       x-launchway-safety: decision
       x-launchway-scope: organization
+  /v1/organizations/{organization}/station-pools/{pool}/serves:
+    put:
+      tags:
+        - access
+      operationId: setStationPoolServes
+      summary: Say whose work a pool of Stations takes
+      description: 'Replaces the lists of what a pool serves. A pipeline''s file may send a step to another pool than the pipeline''s own only when that pool lists the pipeline or the repository it reads: whoever may push a branch writes the file, and a pool''s Stations may reach things others cannot. A pool that lists something takes the work of what it lists and no other, and stays so when the last one is taken off: send limited false with empty lists to open it again. A pool that was never limited takes only the work of the pipelines that chose it as their own. A pipeline is listed with the address, repository link, file and default branch it has now, and the listing ends when one of them changes. Listing a pipeline also trusts the pipeline''s own pool, whose Station reads the file that sends the step here. Nothing limits the branch: whoever may push a branch of the repository can reach the pool. serves_events narrows what may have started the work. Changing this is a decision, which an agent may not make; a sign-in through an identity provider is not enough.'
+      parameters:
+        - $ref: '#/components/parameters/CSRFWithSession'
+        - $ref: '#/components/parameters/Organization'
+        - $ref: '#/components/parameters/Pool'
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/StationPoolServes'
+            example:
+              serves_events:
+                - push
+                - manual
+              serves_pipelines:
+                - default_branch: main
+                  definition_path: .launchway/pipeline.yaml
+                  id: 0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a75
+                  repository_url: https://git.example.com/acme/payments.git
+              serves_repositories: []
+      responses:
+        "200":
+          description: The pool as it now stands.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/StationPool'
+              example:
+                name: cloud
+                created_at: "2026-01-02T03:04:05Z"
+                id: 0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a72
+                limited: true
+                serves_events:
+                  - manual
+                  - push
+                serves_pipelines:
+                  - default_branch: main
+                    definition_path: .launchway/pipeline.yaml
+                    id: 0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a75
+                    repository_url: https://git.example.com/acme/payments.git
+                serves_repositories: []
+        "400":
+          $ref: '#/components/responses/BadRequest'
+        "401":
+          $ref: '#/components/responses/Unauthenticated'
+        "403":
+          $ref: '#/components/responses/Suspended'
+        "404":
+          $ref: '#/components/responses/NotFound'
+        "409":
+          $ref: '#/components/responses/Conflict'
+        "422":
+          $ref: '#/components/responses/Unprocessable'
+      x-launchway-auth: required
+      x-launchway-class: default
+      x-launchway-concurrency: none
+      x-launchway-error-codes:
+        - unprocessable
+        - organization_suspended
+        - idempotency_key_reuse
+        - not_found
+        - step_up_required
+      x-launchway-idempotency: optional
+      x-launchway-permission: stations.manage
+      x-launchway-records:
+        - access.station_pool.serves_changed
+      x-launchway-safety: decision
+      x-launchway-scope: organization
+      x-launchway-step-up: 300
   /v1/organizations/{organization}/station-pools/{pool}/stations:
     get:
       tags:
@@ -23820,6 +23905,13 @@ components:
         image_digest:
           description: The digest of the image the step ran in, as the Station pulled it.
           type: string
+        labels:
+          description: The labels a Station must have to take the step, as its file asks for them. Absent when it asks for none.
+          type: array
+          items:
+            type: string
+            maxLength: 63
+          maxItems: 16
         log_bytes:
           description: How long the attempt's log is, once its result was accepted; zero before, and while it runs the log is read to see how far it has come.
           type: integer
@@ -23840,6 +23932,9 @@ components:
           description: 'When an attempt that follows a failed one is queued, for a step that waits between its attempts. Also when an earlier run of the step may still be going on at a Station that does not answer: it is not run twice at once. Absent once it is queued.'
           type: string
           format: date-time
+        pool:
+          description: The name of the pool of Stations the attempt runs or ran on, or is to run on.
+          type: string
         skip_kind:
           description: Why a step was skipped.
           type: string
@@ -23878,6 +23973,9 @@ components:
           type: boolean
         taken_from:
           $ref: '#/components/schemas/FlightRef'
+        wait:
+          description: 'What a queued attempt is waiting for, in words: no Station of its pool is connected, or none has a label it asks for. Absent once a Station takes it.'
+          type: string
     FlightStepList:
       description: A page of the attempts of the steps of a Flight.
       required:
@@ -29930,6 +30028,10 @@ components:
         - id
         - name
         - created_at
+        - limited
+        - serves_repositories
+        - serves_pipelines
+        - serves_events
       type: object
       additionalProperties: false
       properties:
@@ -29949,6 +30051,30 @@ components:
           description: The pool.
           type: string
           format: uuid
+        limited:
+          description: 'Whether the pool takes only what it lists. false: the work of the pipelines that chose it as their own.'
+          type: boolean
+        serves_events:
+          description: 'What may have started the work the pool takes (push, manual). Empty: anything.'
+          type: array
+          items:
+            type: string
+            maxLength: 32
+            pattern: ^[a-z][a-z_]{0,31}$
+          maxItems: 7
+        serves_pipelines:
+          description: The pipelines whose work the pool takes, each with where it read from when it was listed.
+          type: array
+          items:
+            $ref: '#/components/schemas/StationPoolPipeline'
+          maxItems: 500
+        serves_repositories:
+          description: The hosted repositories whose pipelines' work the pool takes, by id.
+          type: array
+          items:
+            type: string
+            format: uuid
+          maxItems: 500
     StationPoolNew:
       description: A pool to make.
       required:
@@ -29978,6 +30104,69 @@ components:
           description: The cursor of the next page; left out on the last.
           type: string
           maxLength: 1024
+    StationPoolPipeline:
+      description: A pipeline a pool serves, with what it read from when it was listed. The listing ends when one of these changes.
+      required:
+        - id
+        - repository_url
+        - definition_path
+        - default_branch
+      type: object
+      additionalProperties: false
+      properties:
+        default_branch:
+          description: Its default branch.
+          type: string
+          maxLength: 255
+        definition_path:
+          description: Its file.
+          type: string
+          maxLength: 1024
+        id:
+          description: The pipeline.
+          type: string
+          format: uuid
+        repository_id:
+          description: The hosted repository it is linked to; left out for none.
+          type: string
+          format: uuid
+        repository_url:
+          description: The address it reads from.
+          type: string
+          maxLength: 2048
+    StationPoolServes:
+      description: 'What a pool of Stations is to serve: the whole of the lists.'
+      required:
+        - serves_repositories
+        - serves_pipelines
+        - serves_events
+      type: object
+      additionalProperties: false
+      properties:
+        limited:
+          description: Left out as a rule. false, with empty lists, opens the pool again to the pipelines that chose it as their own; true closes one that lists nothing.
+          type: boolean
+        serves_events:
+          description: 'What may have started the work the pool takes (push, manual). Empty: anything.'
+          type: array
+          items:
+            type: string
+            maxLength: 32
+            pattern: ^[a-z][a-z_]{0,31}$
+          maxItems: 7
+        serves_pipelines:
+          description: The pipelines whose work the pool takes, each with where it read from when it was listed.
+          type: array
+          items:
+            $ref: '#/components/schemas/StationPoolPipeline'
+          maxItems: 500
+        serves_repositories:
+          description: The hosted repositories whose pipelines' work the pool takes, by id.
+          type: array
+          items:
+            type: string
+            format: uuid
+          maxItems: 500
     StationResult:
       description: How an item ended.
       required:

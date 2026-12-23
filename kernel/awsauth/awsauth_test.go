@@ -112,14 +112,14 @@ func TestEachIdentityIsRefreshedBeforeItEnds(t *testing.T) {
 				fake.clock.Advance(after)
 				within, cancel := context.WithTimeout(t.Context(), 5*time.Second)
 				defer cancel()
-				got, err := source.Credentials(t.Context())
+				got, gerr := source.Credentials(t.Context())
 				// New ones are asked for beside the callers: the old ones are handed out until they are in.
-				for err == nil && got.AccessKeyID != key && within.Err() == nil {
+				for gerr == nil && got.AccessKeyID != key && within.Err() == nil {
 					runtime.Gosched()
-					got, err = source.Credentials(t.Context())
+					got, gerr = source.Credentials(t.Context())
 				}
-				if err != nil || got.AccessKeyID != key || got.SecretAccessKey != secret || got.SessionToken != "T" {
-					t.Fatalf("after %s: key %q (%v), want %q", after, got.AccessKeyID, err, key)
+				if gerr != nil || got.AccessKeyID != key || got.SecretAccessKey != secret || got.SessionToken != "T" {
+					t.Fatalf("after %s: key %q (%v), want %q", after, got.AccessKeyID, gerr, key)
 				}
 			}
 			want(0, "KEY1")
@@ -140,23 +140,27 @@ func TestEachIdentityIsRefreshedBeforeItEnds(t *testing.T) {
 
 func TestTheIdentityIsPickedFromTheEnvironment(t *testing.T) {
 	for name, c := range map[string]struct {
-		env  map[string]string
+		env  string // NAME=value, with a space between
 		kind string
 	}{
-		"nothing set takes no identity":   {nil, ""},
-		"the instance profile, asked for": {map[string]string{"INSTANCE": "1"}, awsauth.Instance},
-		"a role and no token":             {map[string]string{"AWS_ROLE_ARN": "arn", "INSTANCE": "1"}, ""},
-		"a pod token and no address":      {map[string]string{"AWS_CONTAINER_AUTHORIZATION_TOKEN_FILE": "/t", "INSTANCE": "1"}, ""},
-		"https to a public host":          {map[string]string{"AWS_CONTAINER_CREDENTIALS_FULL_URI": "https://example.com/creds"}, ""},
-		"web identity first": {map[string]string{"AWS_WEB_IDENTITY_TOKEN_FILE": "/t", "AWS_ROLE_ARN": "arn", "AWS_REGION": "eu-west-1",
-			"AWS_CONTAINER_CREDENTIALS_FULL_URI": "http://169.254.170.23/v1/credentials"}, awsauth.WebIdentity},
-		"pod identity":                    {map[string]string{"AWS_CONTAINER_CREDENTIALS_FULL_URI": "http://169.254.170.23/v1/credentials"}, awsauth.PodIdentity},
-		"a token sent to another host":    {map[string]string{"AWS_CONTAINER_CREDENTIALS_FULL_URI": "http://example.com/creds"}, ""},
-		"a web identity with no role":     {map[string]string{"AWS_WEB_IDENTITY_TOKEN_FILE": "/t", "AWS_REGION": "eu-west-1"}, ""},
-		"a region that would name a host": {map[string]string{"AWS_WEB_IDENTITY_TOKEN_FILE": "/t", "AWS_ROLE_ARN": "arn", "AWS_REGION": "x.evil.test/"}, ""},
+		"nothing set takes no identity":   {"", ""},
+		"the instance profile, asked for": {"INSTANCE=1", awsauth.Instance},
+		"a role and no token":             {"AWS_ROLE_ARN=arn INSTANCE=1", ""},
+		"a pod token and no address":      {"AWS_CONTAINER_AUTHORIZATION_TOKEN_FILE=/t INSTANCE=1", ""},
+		"https to a public host":          {"AWS_CONTAINER_CREDENTIALS_FULL_URI=https://example.com/creds", ""},
+		"web identity first":              {"AWS_WEB_IDENTITY_TOKEN_FILE=/t AWS_ROLE_ARN=arn AWS_REGION=eu-west-1 AWS_CONTAINER_CREDENTIALS_FULL_URI=http://169.254.170.23/v1/credentials", awsauth.WebIdentity},
+		"pod identity":                    {"AWS_CONTAINER_CREDENTIALS_FULL_URI=http://169.254.170.23/v1/credentials", awsauth.PodIdentity},
+		"a token sent to another host":    {"AWS_CONTAINER_CREDENTIALS_FULL_URI=http://example.com/creds", ""},
+		"a web identity with no role":     {"AWS_WEB_IDENTITY_TOKEN_FILE=/t AWS_REGION=eu-west-1", ""},
+		"a region that would name a host": {"AWS_WEB_IDENTITY_TOKEN_FILE=/t AWS_ROLE_ARN=arn AWS_REGION=x.evil.test/", ""},
 	} {
-		cfg := awsauth.Env(func(k string) string { return c.env[k] }, clock.NewFake(start))
-		cfg.Instance = c.env["INSTANCE"] != ""
+		env := map[string]string{}
+		for _, pair := range strings.Fields(c.env) {
+			name, value, _ := strings.Cut(pair, "=")
+			env[name] = value
+		}
+		cfg := awsauth.Env(func(k string) string { return env[k] }, clock.NewFake(start))
+		cfg.Instance = env["INSTANCE"] != ""
 		source, err := awsauth.New(t.Context(), cfg)
 		switch {
 		case c.kind == "":
@@ -173,14 +177,13 @@ func TestTheIdentityIsPickedFromTheEnvironment(t *testing.T) {
 // only as long as its own context lasts, and the service is asked once for all of them.
 func TestNobodyWaitsBehindAnotherForCredentials(t *testing.T) {
 	fake := &aws{clock: clock.NewFake(start)}
-	var hang sync.Mutex
+	gate := make(chan struct{})
 	asked := make(chan struct{}, 100)
-	held := false
+	var held atomic.Bool
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if held {
+		if held.Load() {
 			asked <- struct{}{}
-			hang.Lock()
-			hang.Unlock()
+			<-gate
 		}
 		fake.ServeHTTP(w, r)
 	}))
@@ -192,9 +195,8 @@ func TestNobodyWaitsBehindAnotherForCredentials(t *testing.T) {
 	if _, err = source.Credentials(t.Context()); err != nil {
 		t.Fatal(err)
 	}
-	hang.Lock()
-	held = true
-	release := sync.OnceFunc(hang.Unlock)
+	held.Store(true)
+	release := sync.OnceFunc(func() { close(gate) })
 	defer release()
 	get := func(ctx context.Context) <-chan error {
 		done := make(chan error, 1)
