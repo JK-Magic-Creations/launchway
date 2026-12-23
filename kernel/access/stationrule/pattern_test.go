@@ -16,10 +16,14 @@ func TestEveryCopyOfTheLabelPatternIsTheRule(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(func() { _ = repository.Close() })
+	t.Cleanup(func() {
+		if cerr := repository.Close(); cerr != nil {
+			t.Error(cerr)
+		}
+	})
 	for file, find := range map[string]*regexp.Regexp{
-		"kernel/access/contract.yaml":                          regexp.MustCompile(`"A label:[^"]*", pattern: "([^"]+)"`),
-		"api/openapi.yaml":                 regexp.MustCompile(`A label:[^\n]*\n(?:\s+\w+:[^\n]*\n)*?\s+pattern: (\S+)`),
+		"kernel/access/contract.yaml":        regexp.MustCompile(`"A label:[^"]*", pattern: "([^"]+)"`),
+		"api/openapi.yaml":                   regexp.MustCompile(`A label:[^\n]*\n(?:\s+\w+:[^\n]*\n)*?\s+pattern: (\S+)`),
 		"web/src/pages/stations/commands.ts": regexp.MustCompile(`const labelPattern = /(.+)/;`),
 	} {
 		text, err := repository.ReadFile(file)
