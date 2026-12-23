@@ -188,7 +188,11 @@ func (r *Restore) Repository(ctx context.Context, e BundleEntry, path string) er
 			return fmt.Errorf("role: the repository on the disk is left as it is, since its bundle cannot replace it: %w", err)
 		}
 		if aside, err = r.s.setAside(ctx, e.Organization, e.Repository); err != nil {
-			return fmt.Errorf("role: move the half restored repository aside: %w", err)
+			err = fmt.Errorf("role: move the half restored repository aside: %w", err)
+			if aside != "" {
+				err = &movedAsideError{At: aside, Err: err}
+			}
+			return err
 		}
 	}
 	if err = r.s.RestoreBundle(ctx, e, path); err != nil {
