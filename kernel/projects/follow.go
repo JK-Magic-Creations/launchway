@@ -87,12 +87,12 @@ func (*Service) leaderProject(ctx context.Context, q *projectsdb.Queries, org, l
 	return project, err
 }
 
-func (*Service) setFollows(ctx context.Context, q *projectsdb.Queries, org, id, leader uuid.UUID, following bool) error {
+func (s *Service) setFollows(ctx context.Context, q *projectsdb.Queries, org, id, leader uuid.UUID, following bool) error {
 	var follows *uuid.UUID
 	if leader != uuid.Nil {
 		follows = &leader
 	}
-	return q.SetFollows(ctx, projectsdb.SetFollowsParams{FollowsID: follows, IsFollowing: following, OrgID: org, ID: id})
+	return q.SetFollows(ctx, projectsdb.SetFollowsParams{FollowsID: follows, IsFollowing: following, Now: s.now(), OrgID: org, ID: id})
 }
 
 // takeAlong moves the resources that follow one that was moved to the Project to. One that is frozen where it is stays there.

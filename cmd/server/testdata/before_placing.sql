@@ -16,10 +16,3 @@ FROM generate_series(1, 59) AS i;
 
 UPDATE pipelines.pipelines SET repository_id = ('0192a3b4-0001-7000-8000-' || right(id::text, 12))::uuid
 WHERE right(id::text, 12)::bigint <= 50;
-
--- The first pipeline ran: a failed run of the default branch, then one of another branch that succeeded, and one going on.
-INSERT INTO pipelines.flights (org_id, id, pipeline_id, number, status, ref, ref_kind, started_by_kind, started_by, deadline_at, finished_at)
-SELECT current_setting('launchway.org')::uuid, ('0192a3b4-0003-7000-8000-' || lpad(i::text, 12, '0'))::uuid, '0192a3b4-0002-7000-8000-000000000001', i,
-       CASE i WHEN 1 THEN 'failed' WHEN 2 THEN 'succeeded' ELSE 'running' END, CASE i WHEN 2 THEN 'topic' ELSE 'main' END, 'branch', 'person',
-       '0192a3b4-aaaa-7000-8000-000000000001', now() + interval '1 day', CASE WHEN i < 3 THEN now() - interval '1 hour' END
-FROM generate_series(1, 3) AS i;

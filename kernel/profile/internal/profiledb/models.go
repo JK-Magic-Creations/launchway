@@ -3543,70 +3543,10 @@ type KernelResource struct {
 	UpdatedAt time.Time
 	// class=operational; note=the id of the resource this one follows, none when it follows nothing
 	FollowsID pgtype.UUID
-	// class=operational; note=whether it goes where the one it follows is moved, and a person who moved it elsewhere stopped that
-	IsFollowing bool
-	// class=operational; note=whether the module leaves it out of its own lists, and so a Project list leaves it out
-	IsHidden bool
-}
-
-// class=operational; about=how many runs of each resource ended on each day and how many failed
-type KernelResourceDay struct {
-	// class=operational
-	OrgID uuid.UUID
-	// class=operational
-	ID uuid.UUID
-	// class=operational
-	ResourceID uuid.UUID
-	// class=operational; note=the day in UTC, as days since 1970-01-01
-	Day int32
-	// class=operational
-	Runs int64
-	// class=operational
-	Failed int64
-}
-
-// class=operational; about=reports of runs of a resource that are not yet added into its sums
-type KernelResourceReport struct {
-	// class=operational
-	OrgID uuid.UUID
-	// class=operational; note=ordered by the time it was made
-	ID uuid.UUID
-	// class=operational
-	ResourceID uuid.UUID
-	// class=operational; note=the id the module gives the run
-	RunID uuid.UUID
-	// class=operational
-	RunNumber int64
-	// class=operational; note=empty while the run goes on
-	Status string
-	// class=operational; note=whether it ran at the default branch
-	OnDefault bool
-	// class=operational; note=whether a step failed that the run goes on after
-	Tolerated bool
-	// class=operational
-	At time.Time
-}
-
-// class=operational; about=the newest run of each resource and whether its default branch is failing
-type KernelResourceWork struct {
-	// class=operational
-	OrgID uuid.UUID
-	// class=operational; note=the id of the resource
-	ID uuid.UUID
-	// class=operational
-	LastRunID uuid.UUID
-	// class=operational
-	LastRunNumber int64
-	// class=operational
-	LastRunStatus string
-	// class=operational
-	LastRunAt time.Time
-	// class=operational; note=the number of the run that last said whether it is failing
-	DecidedNumber int64
-	// class=operational
-	IsFailing bool
-	// class=operational
-	HasTolerated bool
+	// class=operational; note=when a person moved it elsewhere than the one it follows, none while it goes where that one is moved
+	FollowStoppedAt pgtype.Timestamptz
+	// class=operational; note=when the module left it out of its own lists, and so a Project list does, none while it is in them
+	HiddenAt pgtype.Timestamptz
 }
 
 // class=secret; about=join code verifiers for replicas of one server

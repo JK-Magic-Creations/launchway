@@ -2,7 +2,7 @@
 -- too. A person who moves it elsewhere stops that, and moving it back beside the one it follows starts it again. A build from before
 -- reads and writes neither column: what it places follows nothing.
 ALTER TABLE kernel.resources ADD COLUMN follows_id uuid;
-ALTER TABLE kernel.resources ADD COLUMN is_following boolean NOT NULL DEFAULT true;
+ALTER TABLE kernel.resources ADD COLUMN follow_stopped_at timestamptz;
 
 COMMENT ON COLUMN kernel.resources.follows_id IS 'class=operational; note=the id of the resource this one follows, none when it follows nothing';
-COMMENT ON COLUMN kernel.resources.is_following IS 'class=operational; note=whether it goes where the one it follows is moved, and a person who moved it elsewhere stopped that';
+COMMENT ON COLUMN kernel.resources.follow_stopped_at IS 'class=operational; note=when a person moved it elsewhere than the one it follows, none while it goes where that one is moved';

@@ -1,14 +1,15 @@
 package testlib
 
 import (
+	"context"
 	"slices"
-	"strings"
 	"testing"
 	"time"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 
+	"github.com/jk-magic-creations/launchway-kernel/internal/testlib/wall/walldb"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/clock"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/data"
 )
@@ -55,13 +56,20 @@ func Seed(t testing.TB, appURL string, org uuid.UUID, script string) {
 			t.Errorf("close: %v", cerr)
 		}
 	}()
-	bind, err := fill("bind_org.sql", strings.TrimSpace(ddlText("bind_org.sql")), map[string]string{"Org": org.String()})
+	tx, err := conn.Begin(t.Context())
 	if err != nil {
-		t.Fatalf("bind the Organization: %v", err)
+		t.Fatalf("seed: %v", err)
 	}
-	for _, text := range []string{bind, script} {
-		if _, err = conn.Exec(t.Context(), text, pgx.QueryExecModeSimpleProtocol); err != nil {
-			t.Fatalf("seed: %v", err)
+	if err = walldb.New(tx).BindOrganization(t.Context(), org.String()); err == nil {
+		_, err = tx.Exec(t.Context(), script, pgx.QueryExecModeSimpleProtocol)
+	}
+	if err == nil {
+		err = tx.Commit(t.Context())
+	}
+	if err != nil {
+		if rerr := tx.Rollback(context.WithoutCancel(t.Context())); rerr != nil {
+			t.Errorf("seed: roll back: %v", rerr)
 		}
+		t.Fatalf("seed: %v", err)
 	}
 }
