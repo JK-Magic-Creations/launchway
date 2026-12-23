@@ -246,7 +246,7 @@ steps:
 - **What counts as a failure.** Any step before it that ended `failed`, however far before, also with `on_failure: continue`, and only after its last attempt.
 - **What comes after it.** A step below it that waits for success runs only when everything above succeeded: a clean-up that succeeds opens nothing behind a failure. A `when: failed` step that had nothing to do is skipped and stops nothing.
 - **What it can read.** `LAUNCHWAY_FLIGHT_STATE` and `LAUNCHWAY_FAILED_STEPS`, with [what every step reads](#what-a-step-can-read).
-- **After a cancel.** `always` still runs, for at most 15 minutes after the cancel, or after the time in which a Station that does not answer may still run a step before it; `failed` does not.
+- **After a cancel.** `always` still runs, for at most 15 minutes after the cancel, or after the time in which a Station that does not answer may still run a step before it; `failed` does not. It does not run when no step of the Flight had begun. A person who cancels the Flight a second time stops it too.
 
 ### A secret reference (`secrets.<NAME>`)
 
@@ -334,8 +334,8 @@ Every step has these variables in its environment. One that has no value in this
 | `LAUNCHWAY_BRANCH` | The branch, such as `main`. Empty for a tag and for a commit. |
 | `LAUNCHWAY_TAG` | The tag, such as `v1`. Empty for a branch and for a commit. |
 | `LAUNCHWAY_COMMIT` | The full id of the commit. |
-| `LAUNCHWAY_COMMIT_TIME` | When the commit was made, as `2026-11-20T12:46:16Z`. Only in a step that has a checkout. |
-| `SOURCE_DATE_EPOCH` | The same time in seconds, which many build tools read to give the same bytes each time. Only in a step that has a checkout. A file may write its own value. |
+| `LAUNCHWAY_COMMIT_TIME` | When the commit was made, as `2026-11-20T12:46:16Z`. Only in a step that has a checkout, and not for a commit whose date cannot be read. |
+| `SOURCE_DATE_EPOCH` | The same time in seconds, which many build tools read to give the same bytes each time. There when `LAUNCHWAY_COMMIT_TIME` is. A file may write its own value. |
 | `LAUNCHWAY_FLIGHT_STATE` | Only in a step with `when: failed` or `when: always`: `succeeded`, `failed` or `canceled`, as things stand when it starts. |
 | `LAUNCHWAY_FAILED_STEPS` | Only in such a step: the names of the steps that failed, at most 20, with commas between. |
 

@@ -530,6 +530,31 @@ func commitIn2(t *testing.T, origin, msg string) {
 	gitIn(t, work, "push", "--quiet", origin, "HEAD:refs/heads/main")
 }
 
+// A repository that was imported from elsewhere may have a commit with a date Git writes in a way nothing else reads. It is checked out, and its time is not told.
+func TestACommitWhoseDateCannotBeReadIsCheckedOut(t *testing.T) {
+	origin := newOrigin(t, map[string]string{"a.txt": "one\n"})
+	tree := strings.TrimSpace(gitIn(t, origin, "rev-parse", "main^{tree}"))
+	for name, date := range map[string]string{"a year of five digits": "253402300800 +0000", "a zone of no place": "1000000000 +5900"} {
+		t.Run(name, func(t *testing.T) {
+			raw := filepath.Join(t.TempDir(), "commit")
+			if err := os.WriteFile(raw, []byte("tree "+tree+"\nauthor A <a@example.invalid> "+date+"\ncommitter A <a@example.invalid> "+date+"\n\nold\n"), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			sha := strings.TrimSpace(gitIn(t, origin, "hash-object", "-t", "commit", "-w", "--literally", raw))
+			gitIn(t, origin, "update-ref", "refs/heads/old", sha)
+			dir := filepath.Join(t.TempDir(), "ws")
+			var made time.Time
+			got, err := newClient(t, execRunner{}, nil).Clone(context.Background(), Source{URL: fileURL(origin), Ref: "old"}, dir, Checkout{CommittedAt: &made})
+			if err != nil || got != sha || mustRead(t, filepath.Join(dir, "a.txt")) != "one\n" {
+				t.Fatalf("the checkout: %s, %v", got, err)
+			}
+			if !made.IsZero() {
+				t.Errorf("the commit is said to be made at %s", made)
+			}
+		})
+	}
+}
+
 func TestAMissingRefIsNamed(t *testing.T) {
 	origin := newOrigin(t, map[string]string{"a.txt": "one\n"})
 	c := newClient(t, execRunner{}, nil)

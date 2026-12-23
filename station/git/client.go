@@ -254,7 +254,8 @@ type Checkout struct {
 	// Note receives one line when a commit id was checked out by fetching the whole history, because the origin would not serve that
 	// commit alone. Nil discards it.
 	Note io.Writer
-	// CommittedAt receives when the commit checked out was committed. Nil discards it.
+	// CommittedAt receives when the commit checked out was committed, and stays as it is when that cannot be read: a repository that was
+	// imported from elsewhere may hold commits of a year or a time zone there is not. Nil discards it.
 	CommittedAt *time.Time
 }
 
@@ -312,20 +313,22 @@ func (c *Client) Clone(ctx context.Context, src Source, dir string, co Checkout)
 			return "", err
 		}
 	}
-	return t.sha, s.committedAt(ctx, dir, t.sha, co.CommittedAt)
+	s.committedAt(ctx, dir, t.sha, co.CommittedAt)
+	return t.sha, ctx.Err()
 }
 
-// committedAt reads when a commit was committed, for a caller that asked.
-func (s *session) committedAt(ctx context.Context, dir, sha string, into *time.Time) error {
+// committedAt reads when a commit was committed, for a caller that asked. A date that cannot be read is no reason to refuse the checkout.
+func (s *session) committedAt(ctx context.Context, dir, sha string, into *time.Time) {
 	if into == nil {
-		return nil
+		return
 	}
 	out, err := s.git(ctx, dir, localTimeout, "show", "--no-patch", "--format=%cI", sha)
 	if err != nil {
-		return err
+		return
 	}
-	*into, err = time.Parse(time.RFC3339, strings.TrimSpace(string(out)))
-	return err
+	if at, perr := time.Parse(time.RFC3339, strings.TrimSpace(string(out))); perr == nil && at.Unix() > 0 { // Git reads a number that is too large as 1970
+		*into = at
+	}
 }
 
 // materialize gets the commit into dir: a commit id is fetched alone where the history allows it, and anything else is cloned.
