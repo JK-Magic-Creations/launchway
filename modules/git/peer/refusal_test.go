@@ -124,7 +124,9 @@ func TestAnAnswerThatIsNotOneIsSaidForWhatItIs(t *testing.T) {
 	answering := func(status int, body string) *peer.Client {
 		c, _ := serve(t, http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 			w.WriteHeader(status)
-			_, _ = io.WriteString(w, body) //nolint:errcheck // the client's error is what is tested
+			if _, err := io.WriteString(w, body); err != nil {
+				t.Errorf("the answer could not be written: %v", err)
+			}
 		}), 4)
 		return c
 	}
