@@ -34,7 +34,6 @@ func (h *StepHandler) sweepLeft(w agent.Work) {
 		return
 	}
 	var logs []leftLog
-	var total int64
 	for _, e := range entries {
 		info, ierr := e.Info()
 		if ierr != nil || !info.Mode().IsRegular() {
@@ -43,15 +42,34 @@ func (h *StepHandler) sweepLeft(w agent.Work) {
 		isOld := w.Clock != nil && w.Clock.Now().Sub(info.ModTime()) >= leftFor
 		item, isLog := strings.CutSuffix(e.Name(), logSuffix)
 		switch {
-		case isLog && isOld:
-			h.dropLeft(item)
+		case isOld:
+			h.dropOld(e.Name())
 		case isLog && !h.isLive(item) && !h.isKeptAs(item):
-			logs, total = append(logs, leftLog{item: item, at: info.ModTime(), size: info.Size()}), total+info.Size()
-		case isOld && isUnfinished(e.Name()):
-			if rerr := removeFile(filepath.Join(h.logDir, e.Name())); rerr != nil {
-				h.logger().Warn("an old file could not be removed", "file", e.Name(), "error", rerr)
-			}
+			logs = append(logs, leftLog{item: item, at: info.ModTime(), size: info.Size()})
 		}
+	}
+	h.boundLeft(logs)
+}
+
+// dropOld removes a file that stayed for longer than leftFor, if it is one the sweep removes.
+func (h *StepHandler) dropOld(name string) {
+	if item, isLog := strings.CutSuffix(name, logSuffix); isLog {
+		h.dropLeft(item)
+		return
+	}
+	if !isUnfinished(name) {
+		return
+	}
+	if err := removeFile(filepath.Join(h.logDir, name)); err != nil {
+		h.logger().Warn("an old file could not be removed", "file", name, "error", err)
+	}
+}
+
+// boundLeft removes the oldest of the logs until the rest hold no more than leftMax.
+func (h *StepHandler) boundLeft(logs []leftLog) {
+	var total int64
+	for _, l := range logs {
+		total += l.size
 	}
 	slices.SortFunc(logs, func(a, b leftLog) int { return a.at.Compare(b.at) })
 	for _, l := range logs {

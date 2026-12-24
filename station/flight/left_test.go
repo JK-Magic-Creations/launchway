@@ -72,7 +72,7 @@ func (l leftRig) file(name string, age time.Duration, size int64) string {
 
 func (l leftRig) wantLeft(want ...string) {
 	l.t.Helper()
-	slices.Sort(want)
+	want = slices.Sorted(slices.Values(want))
 	if left := leftIn(l.t, l.dirs.logs); !slices.Equal(left, want) {
 		l.t.Errorf("left %v, want %v", left, want)
 	}
