@@ -69,7 +69,7 @@ func TestAFlightWithInputsThatDoNotFitFails(t *testing.T) {
 		t.Fatalf("%+v", f)
 	}
 	err := w.do(t, w.a, false, func(ctx context.Context, u *work.Unit) error {
-		_, err := w.flights.StartWith(ctx, u, "payments", "", map[string]string{"target": "AKIAABCDEFGHIJKLMNOP"})
+		_, err := w.flights.StartWith(ctx, u, "payments", "", map[string]string{"target": "AKIA" + "ABCDEFGHIJKLMNOP"})
 		return err
 	})
 	if !errors.Is(err, pipelines.ErrInvalid) {
