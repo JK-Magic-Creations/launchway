@@ -125,6 +125,10 @@ func (resp *response) write(w http.ResponseWriter, rq *reqState, fixed []contrac
 			h.Set(name, value)
 		}
 	}
+	// An answer that names a version also asks the proxies on the way not to transform it, which would weaken its tag.
+	if resp.etag != "" {
+		h.Set("Cache-Control", h.Get("Cache-Control")+", no-transform")
+	}
 	for _, c := range resp.cookies {
 		h.Add("Set-Cookie", c)
 	}

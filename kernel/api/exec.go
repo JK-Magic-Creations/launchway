@@ -299,7 +299,7 @@ func (p *pipe) success(call *Call, value any) (*response, error) {
 			return nil, cerr
 		}
 	}
-	if op.Method == http.MethodGet && resp.etag != "" && matchesETag(p.r.Header.Get("If-None-Match"), resp.etag, true) {
+	if op.Method == http.MethodGet && resp.etag != "" && matchesETag(p.r.Header.Get("If-None-Match"), resp.etag) {
 		return &response{status: http.StatusNotModified, etag: resp.etag}, nil
 	}
 	return resp, nil

@@ -200,7 +200,7 @@ A universal code may be answered by any operation without declaring it. Any othe
 | Header | Set when | Source |
 |---|---|---|
 | `X-Request-Id` | Always | `kernel/api/respond.go` |
-| `Cache-Control: no-store` | Always | `kernel/api/respond.go` |
+| `Cache-Control: no-store` | Always; `no-store, no-transform` when the answer has an `ETag` | `kernel/api/respond.go` |
 | `X-Content-Type-Options: nosniff` | Always | `kernel/api/respond.go` |
 | `Retry-After` | The error carries `WithRetryAfter`: limiter refusals, in-flight caps, refused credentials, an unavailable authenticator or authorizer, a busy database, readiness failure | `kernel/api/errors.go` |
 | `Allow` | `method_not_allowed` | `kernel/api/serve.go` |

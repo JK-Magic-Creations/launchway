@@ -149,7 +149,7 @@ The committed contract adds the operations of `modules/ping`.
 | `ETag`, `Location` | Response | Set by the handler with `SetETag` and `SetLocation` | `kernel/api/exec.go`, `etag.go` |
 | `Retry-After` | Response | Whole seconds, on `rate_limited` and `unavailable` | `kernel/api/serve.go`, `respond.go` |
 | `Allow` | Response | On `method_not_allowed` | `kernel/api/serve.go`, `respond.go` |
-| `Cache-Control: no-store`, `X-Content-Type-Options: nosniff` | Response | On every answer | `kernel/api/serve.go`, `respond.go` |
+| `Cache-Control: no-store`, `X-Content-Type-Options: nosniff` | Response | On every answer; `Cache-Control` adds `no-transform` when the answer has an `ETag` | `kernel/api/serve.go`, `respond.go` |
 | `X-Forwarded-For` | Request | Read only from `Config.TrustedProxies` | `kernel/api/pressure.go` |
 
 ## Compatibility rules
