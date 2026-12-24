@@ -303,6 +303,21 @@ func TestTheQuotaIsCountedAsTheObjectGrowsAndRefusedAtTheLimit(t *testing.T) {
 	}
 }
 
+// An object that has as many parts as it may have takes no more, and says so apart from any other argument that is not allowed.
+func TestAGrowingObjectTakesNoMorePartsThanItMay(t *testing.T) {
+	w := buildWorld(t, worldOptions{Config: func(c *blob.Config) { c.Grow.MaxSegments = 2 }})
+	w.PlaceAll(w.A, FSStore)
+	gr := w.startGrowing(w.A)
+	for n := range 3 {
+		part := content(100)
+		_, err := gr.appendAt(gr.lease.Token, int64(len(gr.sent)), part)
+		if n < 2 && err != nil || n == 2 && (!errors.Is(err, blob.ErrTooManyParts) || !errors.Is(err, blob.ErrInvalid)) {
+			t.Fatalf("part %d: %v", n+1, err)
+		}
+		gr.sent = append(gr.sent, part...)
+	}
+}
+
 func TestCommitMakesAnOrdinaryObjectOfTheContentAndGivesBackWhatItDoesNotUse(t *testing.T) {
 	w := newWorld(t)
 	limit := int64(1 << 30)

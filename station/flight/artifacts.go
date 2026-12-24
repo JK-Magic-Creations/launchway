@@ -168,7 +168,7 @@ func startRetried(ctx context.Context, obj Objects, w agent.Work, name, what str
 		return serr
 	}
 	if err = retried(ctx, w, what+" to start", start); errors.Is(err, client.ErrRejected) {
-		return 0, 0, fmt.Errorf("%w or the storage of the Organization is used up: %w", errLimit, err)
+		return 0, 0, fmt.Errorf("%w: %s: %w", errLimit, limitText(refusalOf(err)), err)
 	} else if err != nil {
 		return 0, 0, err
 	}
@@ -176,6 +176,18 @@ func startRetried(ctx context.Context, obj Objects, w agent.Work, name, what str
 		return 0, 0, fmt.Errorf("the server's parts do not hold %s", what)
 	}
 	return partSize, parts, nil
+}
+
+// limitText says which limit of the server a set of files passes, by the word for the refusal. A server from before the codes were made has one
+// answer for all.
+func limitText(refused string) string {
+	switch refused {
+	case refusedQuota:
+		return refusalText(refused)
+	case refusedSize:
+		return "larger than the server allows"
+	}
+	return "too large, or the storage of the Organization is used up"
 }
 
 // retried makes a call through the item's retry, which sends it again while the server cannot be reached.

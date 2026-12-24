@@ -96,6 +96,17 @@ func authOf(cred *credentialRef, token, repoURL string, run secrets.Request) (gi
 // errCredentialField is the refusal of a credential the Station cannot send as a Git credential.
 var errCredentialField = errors.New("flight: the credential of a repository is a whole value of a store, with no field, and the address must be a plain one")
 
+// reportStep reports the result of a step. A server from before the cause of a refused log was a field of the result refuses the field: the result
+// goes to it once more without, and says only that the log is not whole.
+func reportStep(ctx context.Context, c Caller, w agent.Work, r stepResult) error {
+	err := report(ctx, c, w, "step-result", r)
+	if r.LogRefused == "" || !errors.Is(err, client.ErrRejected) {
+		return err
+	}
+	r.LogRefused = ""
+	return report(ctx, c, w, "step-result", r)
+}
+
 // report sends a result to a module route through the agent's retry (w.Retry), which sends it again while the server cannot be reached or
 // is in trouble, until it is taken, the server gives a final answer, or the lease is lost. The server replays the same result under the
 // same fence, so a try that did arrive and was lost on the way back does no harm. Without a Retry the result is sent once.

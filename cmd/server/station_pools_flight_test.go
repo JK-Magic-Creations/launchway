@@ -37,8 +37,8 @@ steps:
     station: { pool: cloud, labels: [arm] }
 `
 
-// startStationOf runs a real Station with a work directory and a log directory of its own until the test ends, and returns the latter.
-func startStationOf(t *testing.T, f flightsWorld, st *stationProgram, origin, gitProgram string) string {
+// startStationOf runs a real Station with a work directory of its own until the test ends, and returns its executor, which says what its steps wrote.
+func startStationOf(t *testing.T, f flightsWorld, st *stationProgram, origin, gitProgram string) *heardExecutor {
 	t.Helper()
 	dir := t.TempDir()
 	gc, err := git.New(t.Context(), git.Config{Runner: localOrigin{path: origin}, Program: gitProgram, Scratch: filepath.Join(dir, "git"), AllowLocal: true})
@@ -46,10 +46,11 @@ func startStationOf(t *testing.T, f flightsWorld, st *stationProgram, origin, gi
 		t.Fatal(err)
 	}
 	rt, sock := realRuntime(t)
-	ex, err := stepcontainer.New(stepcontainer.Config{Runtime: rt, Socket: sock, MemoryBytes: 64 << 20, CPUs: 0.5, MaxTimeout: time.Minute})
+	containers, err := stepcontainer.New(stepcontainer.Config{Runtime: rt, Socket: sock, MemoryBytes: 64 << 20, CPUs: 0.5, MaxTimeout: time.Minute})
 	if err != nil {
 		t.Fatal(err)
 	}
+	ex := &heardExecutor{Executor: containers}
 	logs := filepath.Join(dir, "logs")
 	if err = os.Mkdir(logs, 0o700); err != nil {
 		t.Fatal(err)
@@ -69,23 +70,7 @@ func startStationOf(t *testing.T, f flightsWorld, st *stationProgram, origin, gi
 			t.Errorf("a Station ended with %v", rerr)
 		}
 	})
-	return logs
-}
-
-func logsIn(t *testing.T, dir string) (all string) {
-	t.Helper()
-	files, err := filepath.Glob(filepath.Join(dir, "*.log"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	for _, name := range files {
-		raw, rerr := os.ReadFile(name)
-		if rerr != nil {
-			t.Fatal(rerr)
-		}
-		all += string(raw)
-	}
-	return all
+	return ex
 }
 
 // Two real Stations in two pools: the first step of a pipeline runs on the Station of the pipeline's pool and the second on the one of the
@@ -128,15 +113,15 @@ func TestTwoStationsInTwoPoolsRunOnePipelineOnTheRealServer(t *testing.T) {
 		t.Fatal(err)
 	}
 	origin := makeOrigin(t, gitProgram, twoPoolsDefinition)
-	officeLogs := startStationOf(t, f, first, origin, gitProgram)
-	cloudLogs := startStationOf(t, f, second, origin, gitProgram)
+	onOffice := startStationOf(t, f, first, origin, gitProgram)
+	onCloud := startStationOf(t, f, second, origin, gitProgram)
 
 	status, text := f.start(developer, "start-pools-1", ``)
 	if status != 201 {
 		t.Fatalf("start: %d %s", status, text)
 	}
 	id := f.decode(text).ID
-	eventually(t, "the second step to write its log", func() bool { return strings.Contains(logsIn(t, cloudLogs), "hello from the commit") })
+	eventually(t, "the second step to write", func() bool { return onCloud.hears("hello from the commit") })
 	var last string
 	for range 40 {
 		_, last, _ = f.r.call("GET", "/v1/organizations/acme/flights/"+id, viewer, "")
@@ -169,7 +154,10 @@ func TestTwoStationsInTwoPoolsRunOnePipelineOnTheRealServer(t *testing.T) {
 	if pools["office"] != "builders" || pools["cloud"] != "cloud" || stationsOf["office"] == stationsOf["cloud"] {
 		t.Errorf("the steps: %s", steps)
 	}
-	if a, b := logsIn(t, officeLogs), logsIn(t, cloudLogs); !strings.Contains(a, "ran office") || strings.Contains(a, "ran cloud") || !strings.Contains(b, "ran cloud") || !strings.Contains(b, "made in the office") || strings.Contains(b, "ran office") {
-		t.Errorf("the log of the first Station %q and of the second %q", a, b)
+	if a, b := strings.Join(onOffice.heard(), ""), strings.Join(onCloud.heard(), ""); !strings.Contains(a, "ran office") || strings.Contains(a, "ran cloud") || !strings.Contains(b, "ran cloud") || !strings.Contains(b, "made in the office") || strings.Contains(b, "ran office") {
+		t.Errorf("the steps of the first Station wrote %q and of the second %q", a, b)
+	}
+	if a, b := f.stepLog(id, "office"), f.stepLog(id, "cloud"); !strings.Contains(a, "ran office") || !strings.Contains(b, "ran cloud") || !strings.Contains(b, "made in the office") {
+		t.Errorf("the server's log of the first step is %q and of the second %q", a, b)
 	}
 }

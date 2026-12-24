@@ -370,7 +370,7 @@ func fromStepRow(r pipelinesdb.PipelinesStepAttempt) (Step, error) {
 	s.HasLog, s.Artifacts = r.LogObjectID != nil, int(r.ArtifactCount.Int32)
 	s.LogBytes, s.LogComplete = r.LogBytes.Int64, r.LogObjectID != nil && r.LogCutAt == nil
 	if r.LogCutAt != nil {
-		s.LogBytes += int64(len(cutNote)) // as a read of it says
+		s.LogBytes += int64(len(cutNoteOf(r))) // as a read of it says
 	}
 	if r.Cause != nil {
 		s.Cause = *r.Cause

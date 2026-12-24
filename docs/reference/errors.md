@@ -165,6 +165,10 @@ A universal code may be answered by any operation without declaring it. Any othe
 | `range_not_satisfiable` | 416 | no | The `Range` header of a request for a file starts at or after its end (`api.NotSatisfiable`); `Content-Range: bytes */length` says how long the file is. |
 | `unsupported_media_type` | 415 | yes | The `Content-Type` of a body is not `application/json`, with at most `charset=utf-8`. |
 | `idempotency_key_reuse` | 422 | yes | The key is held for another operation, path, query or body. |
+| `storage_full` | 422 | no | The storage limit of the Organization leaves no room for what a Station writes (`blob.ErrQuotaExceeded`). |
+| `object_too_large` | 422 | no | What a Station writes would be larger than the module's setting for it, or than any object may be (`stations.ErrTooBig`, `blob.ErrTooLarge`). |
+| `object_too_many_parts` | 422 | no | A growing object has as many parts as it may have (`blob.ErrTooManyParts`). |
+| `digest_mismatch` | 400 | yes | The body of an operation of bytes is not what its `X-Content-SHA256` was made of. |
 | `unprocessable` | 422 | no | A rule of the object refuses the values (`tenancy.IsRefusedValue`). |
 | `precondition_required` | 428 | no | An operation declared `x-launchway-concurrency: etag` receives no `If-Match` header. |
 | `rate_limited` | 429 | yes | The limiter refuses the address, the refused-credential counts, the caller or the Organization; a stream cap is reached. |

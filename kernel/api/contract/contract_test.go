@@ -141,7 +141,7 @@ func TestTheDocumentAnswersWhatItSays(t *testing.T) {
 	if e, found := doc.ErrorCode("not_found"); !found || e.Status != 404 || !e.Universal {
 		t.Errorf("error code: %+v", e)
 	}
-	if n := len(doc.ErrorCodes()); n != 26 {
+	if n := len(doc.ErrorCodes()); n != 30 {
 		t.Errorf("the catalogue has %d codes", n)
 	}
 	if _, found := doc.Schema("#/components/schemas/Thing"); !found {

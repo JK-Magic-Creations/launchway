@@ -183,6 +183,31 @@ x-launchway-errors:
     description: >-
       The request is well formed and a rule of the object refuses it.
 
+  storage_full:
+    status: 422
+    title: The storage of the Organization is used up
+    description: >-
+      The Organization has no room for the bytes. Remove what is not needed, or raise the limit of its storage.
+
+  object_too_large:
+    status: 422
+    title: The object is larger than it may be
+    description: >-
+      The object would be larger than the Organization allows for its kind.
+
+  object_too_many_parts:
+    status: 422
+    title: The object has too many parts
+    description: >-
+      The object has as many parts as an object may have, and takes no more.
+
+  digest_mismatch:
+    status: 400
+    title: The bytes do not match their digest
+    description: >-
+      The bytes that arrived are not the ones the declared SHA-256 was made of: they were changed on the way. Send them again.
+    universal: true
+
   idempotency_key_reuse:
     status: 422
     title: The idempotency key was used for another request

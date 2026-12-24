@@ -94,9 +94,12 @@ func (f *Flights) noteProblems(ctx context.Context, u *work.Unit, s stepOf, in S
 		}
 		problems = append(problems, why)
 	}
-	if in.LogUnfinished {
+	if in.LogRefused != "" {
 		problems = append(problems, definition.Problem{Severity: definition.SeverityWarning, Code: codeLogNotKept,
-			Message: fmt.Sprintf("The log of step %q was not kept: the server did not store it. The Station that ran the step has it in its work directory.", s.attempt.Step)})
+			Message: fmt.Sprintf("The log of step %q was not kept whole: %s. The Station that ran the step has all of it in its work directory, for up to seven days.", s.attempt.Step, refusedBecause(in.LogRefused))})
+	} else if in.LogUnfinished {
+		problems = append(problems, definition.Problem{Severity: definition.SeverityWarning, Code: codeLogNotKept,
+			Message: fmt.Sprintf("The log of step %q was not kept: the server did not store it. The Station that ran the step has it in its work directory, for up to seven days.", s.attempt.Step)})
 	}
 	if why, ok := outputProblem(s, in); ok {
 		problems = append(problems, why)

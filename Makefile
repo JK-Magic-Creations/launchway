@@ -38,6 +38,7 @@ GOIMPORTS_VERSION := v0.54.0
 MISSPELL_VERSION := v0.8.0
 SHELLCHECK_VERSION := v0.11.0
 SQLC_VERSION := v1.31.1
+CRANE_VERSION := v0.22.1
 
 # The tests that need PostgreSQL run against a throwaway server. In the pipeline it is the step's service (the address comes from
 # scripts/ci/go-env.sh); on a laptop scripts/ci/test-postgres.sh starts one with Podman. A test that needs the server fails
@@ -185,6 +186,7 @@ $(eval $(call go-tool,go-licenses,$(GO_LICENSES_VERSION),github.com/google/go-li
 $(eval $(call go-tool,gitleaks,$(GITLEAKS_VERSION),github.com/zricethezav/gitleaks/v8))
 $(eval $(call go-tool,goimports,$(GOIMPORTS_VERSION),golang.org/x/tools/cmd/goimports))
 $(eval $(call go-tool,sqlc,$(SQLC_VERSION),github.com/sqlc-dev/sqlc/cmd/sqlc))
+$(eval $(call go-tool,crane,$(CRANE_VERSION),github.com/google/go-containerregistry/cmd/crane))
 $(eval $(call go-tool,misspell,$(MISSPELL_VERSION),github.com/golangci/misspell/cmd/misspell))
 
 $(STAMPS)/shellcheck-$(SHELLCHECK_VERSION):
@@ -401,7 +403,7 @@ fuzz-crypt: tools
 # run a Station's own program in a container, which is built for them here, static, as the released one is. A step writes to its
 # workspace only where the root of its container is the Station's user, so they want rootless Podman or Docker.
 TEST_STATION := $(CURDIR)/bin/launchway-station-test
-test-runtime: tools
+test-runtime: tools $(STAMPS)/crane-$(CRANE_VERSION)-$(GOTOOLCHAIN)
 	CGO_ENABLED=0 go build -trimpath -o $(TEST_STATION) ./cmd/station
 	$(PG) LAUNCHWAY_TEST_STATION_BINARY=$(TEST_STATION) go test -timeout $(GO_TEST_TIMEOUT) -tags runtime -count=1 -race ./station/container ./cmd/server -run '^TestReal|^TestAStationRuns|^TestTwoStations'
 

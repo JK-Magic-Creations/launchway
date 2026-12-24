@@ -37,8 +37,10 @@ const (
 	// keptFor is how long a step that ended may stay on the disk, with its checkout of a customer's code, for a server that has not
 	// answered. By then the server has long given the item up.
 	keptFor = 24 * time.Hour
-	// leftFor is how long a log that the server did not take, or that no result was kept for, stays for the operator to read.
+	// leftFor is how long a log that the server did not take, or that no result was kept for, stays for the operator to read, at the most.
 	leftFor = 7 * 24 * time.Hour
+	// leftMax is the most the logs that stay for the operator hold together: past it the oldest go.
+	leftMax = 2 << 30
 	// logWait is how long after its end a result waits for the log and the artifacts of its step.
 	logWait = time.Hour
 )
@@ -101,7 +103,12 @@ func (k *keptResult) at(w agent.Work) *keptResult {
 
 // isKept says whether a result of the item is kept. A disk that cannot say keeps one, so that nothing of it is removed.
 func (h *StepHandler) isKept(item uuid.UUID) bool {
-	_, err := os.Stat(h.keptPath(item))
+	return h.isKeptAs(item.String())
+}
+
+// isKeptAs is isKept by the name the item's files have.
+func (h *StepHandler) isKeptAs(item string) bool {
+	_, err := os.Stat(filepath.Join(h.logDir, item+keptSuffix))
 	return !errors.Is(err, os.ErrNotExist)
 }
 
@@ -125,14 +132,14 @@ func (h *StepHandler) keep(k *keptResult) {
 	}
 }
 
-// forgetUnreadable removes a kept result that cannot be read and, when its name is an item's, that item's checkout and log: nothing
-// will ever send them.
+// forgetUnreadable removes a kept result that cannot be read and, when its name is an item's, that item's checkout: nothing will ever send
+// them. Nothing says whether the server has the log, so it stays for leftFor.
 func (h *StepHandler) forgetUnreadable(name string) error {
 	item, err := uuid.Parse(strings.TrimSuffix(filepath.Base(name), keptSuffix))
 	if err != nil || item.String()+keptSuffix != filepath.Base(name) {
 		return removeFile(name) // no item's result, whatever its name reads as
 	}
-	return h.forget(item, true)
+	return h.forget(item, false)
 }
 
 // isRefusedForGood says whether the server answered that it does not take this, now or later: the run is gone, the item is another's
@@ -376,7 +383,7 @@ func (h *StepHandler) giveUpLog(k *keptResult, why error) {
 func (h *StepHandler) sendKeptResult(ctx context.Context, w agent.Work, c Caller, k *keptResult, gaveUp func() bool, log *slog.Logger) {
 	// A server that cannot be reached, or answers that it is in trouble, is asked for the send limit or as long as the lease lasts; then the
 	// result waits for the next call.
-	err := report(ctx, c, limited(w, h.SendLimit), "step-result", k.Result)
+	err := reportStep(ctx, c, limited(w, h.SendLimit), k.Result)
 	switch {
 	case ctx.Err() != nil && err != nil:
 		return // the program stops: it is sent at the next start
@@ -388,7 +395,7 @@ func (h *StepHandler) sendKeptResult(ctx context.Context, w agent.Work, c Caller
 	default:
 		log.Info("the kept result of a step was sent", "ended_at", k.EndedAt, "code", k.Result.Code)
 	}
-	if err = h.forget(k.Item, err != nil || k.isLogTaken()); err != nil {
+	if err = h.forget(k.Item, k.isLogTaken()); err != nil {
 		log.Warn("what was kept of a step could not be removed", "error", err)
 	}
 }
@@ -427,6 +434,10 @@ func (h *StepHandler) sendRest(ctx context.Context, w agent.Work, stream *runnin
 			log.Warn("the log of the step was not kept", "error", err)
 			h.giveUpLog(k, hide(err))
 		}
+		if stream.refused != "" {
+			k.Result.LogUnfinished, k.Result.LogRefused = true, stream.refused
+			h.noteRefused(k)
+		}
 		k.Result.LogUnfinished = k.Result.LogUnfinished || stream.lost
 		k.IsLogEnded = true
 		h.keep(k)
@@ -451,29 +462,6 @@ func (h *StepHandler) sendRest(ctx context.Context, w agent.Work, stream *runnin
 		h.keep(k)
 	}
 	return false
-}
-
-// sweepLeft removes the logs and the unfinished files that stayed for longer than leftFor. It leaves the log of a step that runs here; no file of a
-// step that runs is there.
-func (h *StepHandler) sweepLeft(w agent.Work) {
-	entries, err := os.ReadDir(h.logDir)
-	if err != nil {
-		if !errors.Is(err, os.ErrNotExist) {
-			h.logger().Warn("the directory of the logs could not be read", "error", err)
-		}
-		return
-	}
-	for _, e := range entries {
-		info, ierr := e.Info()
-		if ierr != nil || !info.Mode().IsRegular() || w.Clock.Now().Sub(info.ModTime()) < leftFor {
-			continue
-		}
-		if name := e.Name(); strings.HasSuffix(name, logSuffix) && !h.isLive(strings.TrimSuffix(name, logSuffix)) || strings.Contains(name, keptSuffix+".tmp-") || strings.HasPrefix(name, "artifact-") {
-			if rerr := removeFile(filepath.Join(h.logDir, name)); rerr != nil {
-				h.logger().Warn("an old log could not be removed", "file", name, "error", rerr)
-			}
-		}
-	}
 }
 
 func hour(t time.Time) string { return t.UTC().Format("15:04:05 UTC") }

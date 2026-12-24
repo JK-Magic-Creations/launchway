@@ -283,6 +283,12 @@ func (*watchingExecutor) EndLeft(context.Context, string) error          { retur
 // runStation runs a Station with no secret store, as the default install does, until the test ends.
 func (w *cloneWorld) runStation(t *testing.T, cl *client.Client, g *stationGit, during func(agent.Step)) (logs string, stationLog *lockedBuffer) {
 	t.Helper()
+	return w.runStationWith(t, cl, g, &watchingExecutor{during: during})
+}
+
+// runStationWith is runStation with the executor given.
+func (w *cloneWorld) runStationWith(t *testing.T, cl *client.Client, g *stationGit, exec agent.Executor) (logs string, stationLog *lockedBuffer) {
+	t.Helper()
 	dir := t.TempDir()
 	gc, err := git.New(t.Context(), git.Config{Runner: g, Program: w.binary, Scratch: filepath.Join(dir, "git"), CAFile: w.caFile})
 	if err != nil {
@@ -304,7 +310,7 @@ func (w *cloneWorld) runStation(t *testing.T, cl *client.Client, g *stationGit, 
 		t.Fatal(err)
 	}
 	a.Register("pipelines.plan", &flight.PlanHandler{Git: gc, Log: log})
-	steps := flight.NewStepHandler(&watchingExecutor{during: during}, gc, nil, filepath.Join(dir, "work"), logs)
+	steps := flight.NewStepHandler(exec, gc, nil, filepath.Join(dir, "work"), logs)
 	steps.Log = log
 	a.Register("pipelines.step", steps)
 	done := make(chan error, 1)
@@ -347,6 +353,33 @@ func lookUntil(t *testing.T, what string, is func() bool) {
 			return
 		}
 	}
+}
+
+// stepLog is the log of a step as the server gives it to a viewer: the Station removes its own when the server has it. It is empty when
+// the server says there is none.
+func (w *cloneWorld) stepLog(t *testing.T, id, step string) string {
+	t.Helper()
+	req, err := http.NewRequestWithContext(t.Context(), http.MethodGet, w.base+flightsOfAcme+id+"/steps/"+step+"/log", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	req.Header.Set("Authorization", "Bearer "+w.viewer.Text)
+	res, err := w.client.Do(t.Context(), req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	raw, err := io.ReadAll(res.Body)
+	if err = errors.Join(err, res.Body.Close()); err != nil {
+		t.Fatal(err)
+	}
+	switch res.StatusCode {
+	case http.StatusOK:
+		return string(raw)
+	case http.StatusNotFound:
+		return ""
+	}
+	t.Fatalf("the log of %s: %d %s", step, res.StatusCode, raw)
+	return ""
 }
 
 // ended waits for the Flight to end and returns it.
@@ -403,6 +436,7 @@ func (w *cloneWorld) fetches(t *testing.T, org, repository, service, token strin
 	return res.StatusCode
 }
 
+// treeHolds says whether a file under dir holds the text. A file that goes while it looks holds nothing any more.
 func treeHolds(t *testing.T, dir, text string) bool {
 	t.Helper()
 	root, err := os.OpenRoot(dir)
@@ -416,11 +450,17 @@ func treeHolds(t *testing.T, dir, text string) bool {
 	}()
 	found := false
 	if err = fs.WalkDir(root.FS(), ".", func(path string, d fs.DirEntry, werr error) error {
-		if werr != nil || d.IsDir() {
+		if errors.Is(werr, fs.ErrNotExist) || werr == nil && d.IsDir() {
+			return nil
+		}
+		if werr != nil {
 			return werr
 		}
 		raw, rerr := fs.ReadFile(root.FS(), path)
 		found = found || strings.Contains(string(raw), text)
+		if errors.Is(rerr, fs.ErrNotExist) {
+			return nil
+		}
 		return rerr
 	}); err != nil {
 		t.Fatal(err)

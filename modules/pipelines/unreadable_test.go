@@ -74,7 +74,8 @@ func TestAStepWhoseLogWasNotKeptSaysSoOnTheFlight(t *testing.T) {
 	in.LogUnfinished = true
 	w.mustEnd(t, h, in)
 	got := w.flightOf(t, f.ID)
-	if len(got.Problems) != 1 || got.Problems[0].Code != "log_not_kept" || !strings.Contains(got.Problems[0].Message, `"build"`) {
+	if len(got.Problems) != 1 || got.Problems[0].Code != "log_not_kept" || !strings.Contains(got.Problems[0].Message, `"build"`) ||
+		!strings.Contains(got.Problems[0].Message, "for up to seven days") {
 		t.Errorf("the problems of the Flight: %+v", got.Problems)
 	}
 }

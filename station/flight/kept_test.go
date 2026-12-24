@@ -314,7 +314,7 @@ func onDisk(t *testing.T, disk []string) []string {
 }
 
 // A result the server takes no more, because the run is gone, the item is another's or the Station is revoked, is said in the Station's log
-// and removed with the checkout and the log of the step.
+// and removed with the checkout of the step. The log, which the server did not take either, stays for the operator.
 func TestAKeptResultTheServerRefusesIsSaidAndRemoved(t *testing.T) {
 	for _, status := range []int{http.StatusNotFound, http.StatusConflict, http.StatusUnauthorized, http.StatusForbidden} {
 		r, objs, w, disk := endedRun(t, 1, 0)
@@ -329,7 +329,7 @@ func TestAKeptResultTheServerRefusesIsSaidAndRemoved(t *testing.T) {
 		if err := h.Deliver(t.Context(), agent.Work{Clock: w.Clock}); err != nil {
 			t.Fatal(err)
 		}
-		if hasKept(h) || len(onDisk(t, disk)) != 0 || !strings.Contains(said.String(), "does not take the kept result") {
+		if hasKept(h) || !slices.Equal(onDisk(t, disk), []string{w.Item.String() + logSuffix}) || !strings.Contains(said.String(), "does not take the kept result") {
 			t.Errorf("%d: left %v; said %s", status, onDisk(t, disk), said.String())
 		}
 	}
@@ -356,7 +356,7 @@ func TestTheLogOfAResultTheServerDidNotTakeStaysUntilItIsOld(t *testing.T) {
 }
 
 // No checkout stays for longer than keptFor: a result that is older is sent once, and removed if the server does not take it; a
-// Station that cannot reach its server gives it up.
+// Station that cannot reach its server gives it up. Only a log that the server did not take is left.
 func TestAKeptResultIsNotKeptForEver(t *testing.T) {
 	r, objs, w, disk := endedRun(t, 1, 0)
 	r.m.failure = map[string]error{"step-result": &client.Error{Status: http.StatusServiceUnavailable}}
@@ -380,7 +380,7 @@ func TestAKeptResultIsNotKeptForEver(t *testing.T) {
 	if err := h.Deliver(t.Context(), agent.Work{Clock: later}); err != nil {
 		t.Fatal(err)
 	}
-	if left := onDisk(t, disk); len(left) != 0 || hasKept(h) {
+	if left := onDisk(t, disk); !slices.Equal(left, []string{w.Item.String() + logSuffix}) || hasKept(h) {
 		t.Errorf("a day without a server leaves %v (%v)", left, w.Item)
 	}
 }
@@ -427,8 +427,8 @@ func TestTheTestResultsOfAKilledStationAreNotReadLater(t *testing.T) {
 	}
 }
 
-// A file that is no kept result, or one that was made for another item, stops nothing: it goes, with the checkout and the log of the item
-// it is named after.
+// A file that is no kept result, or one that was made for another item, stops nothing: it goes, with the checkout of the item
+// it is named after. Nothing says whether the server has the log, so that stays.
 func TestAKeptResultThatCannotBeReadIsRemoved(t *testing.T) {
 	r := newRig(t, nil, nil)
 	broken := uuid.NewString()
@@ -437,7 +437,7 @@ func TestAKeptResultThatCannotBeReadIsRemoved(t *testing.T) {
 	var said bytes.Buffer
 	disk := []string{r.dirs.ws, r.dirs.logs}
 	h := r.startedAgain(disk, newFakeObjects(), &said)
-	if err := h.Deliver(t.Context(), agent.Work{Clock: clock.NewFake(endedAt)}); err != nil || len(onDisk(t, disk)) != 0 || strings.Count(said.String(), "could not be read") != 2 {
+	if err := h.Deliver(t.Context(), agent.Work{Clock: clock.NewFake(endedAt)}); err != nil || !slices.Equal(onDisk(t, disk), []string{broken + logSuffix}) || strings.Count(said.String(), "could not be read") != 2 {
 		t.Errorf("%v; left %v; said %s", err, onDisk(t, disk), said.String())
 	}
 }

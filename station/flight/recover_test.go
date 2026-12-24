@@ -11,7 +11,7 @@ import (
 )
 
 // A Station that was killed in the middle of a step leaves the step's checkout. It need not get that step again, so the start
-// removes it and the step's log, and leaves what is no item's.
+// removes it, and leaves the step's log, which the server may not have to its end, and what is no item's.
 func TestTheStartRemovesTheCheckoutsAnEarlierRunLeft(t *testing.T) {
 	r := newRig(t, nil, nil)
 	left := filepath.Join(r.dirs.ws, uuid.NewString(), "src")
@@ -39,12 +39,9 @@ func TestTheStartRemovesTheCheckoutsAnEarlierRunLeft(t *testing.T) {
 	if _, err := os.Stat(filepath.Dir(left)); !os.IsNotExist(err) {
 		t.Errorf("the checkout stayed: %v", err)
 	}
-	if _, err := os.Stat(log); !os.IsNotExist(err) {
-		t.Errorf("the step's log stayed: %v", err)
-	}
-	for _, stays := range []string{other, keep} {
+	for _, stays := range []string{log, other, keep} {
 		if _, err := os.Stat(stays); err != nil {
-			t.Errorf("what is no item's: %v", err)
+			t.Errorf("the step's log or what is no item's: %v", err)
 		}
 	}
 }

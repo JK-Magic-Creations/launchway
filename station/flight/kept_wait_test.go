@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"slices"
 	"testing"
 	"time"
 
@@ -102,7 +103,7 @@ func TestAKeptResultWithNoEndTimeIsAgedFromItsFile(t *testing.T) {
 	if err = h.Deliver(t.Context(), agent.Work{Clock: clock.NewFake(endedAt.Add(keptFor)), Retry: pastLimit}); err != nil {
 		t.Fatal(err)
 	}
-	if hasKept(h) || len(onDisk(t, disk)) != 0 {
+	if hasKept(h) || !slices.Equal(onDisk(t, disk), []string{w.Item.String() + logSuffix}) { // the server did not take the log
 		t.Errorf("a day after its file was written: left %v", onDisk(t, disk))
 	}
 }

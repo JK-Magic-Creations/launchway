@@ -50,10 +50,12 @@ func TestRealDatabaseIsReadyWhenTheStepStarts(t *testing.T) {
 		r.Every, r.Within = time.Second, time.Minute
 		return &r
 	}
+	// The server reads the whole request before it answers: one that ends with bytes unread resets the connection, and the answer may be lost.
+	const answering = `sleep 1; printf 'while IFS= read -r l && [ ${#l} -gt 1 ]; do :; done\nprintf "HTTP/1.0 200 OK\\r\\n\\r\\nok"' > /answer; exec nc -lk -p 8080 -e sh /answer`
 	s := realStep(t, e, []agent.Service{
 		{Name: "db", Image: postgres, Env: []string{"POSTGRES_PASSWORD=test"}, Ready: within(agent.Ready{Run: "pg_isready -h 127.0.0.1 -U postgres"})},
 		{Name: "echo", Command: []string{"sh", "-c", "sleep 2; exec nc -lk -p 7777 -e echo pong"}, Ready: within(agent.Ready{TCP: 7777})},
-		{Name: "web", Command: []string{"sh", "-c", `sleep 1; printf 'printf "HTTP/1.0 200 OK\\r\\n\\r\\nok"' > /answer; exec nc -lk -p 8080 -e sh /answer`}, Ready: within(agent.Ready{HTTP: 8080, Path: "/health"})},
+		{Name: "web", Command: []string{"sh", "-c", answering}, Ready: within(agent.Ready{HTTP: 8080, Path: "/health"})},
 	}, "nc -z 127.0.0.1 5432", "nc 127.0.0.1 7777 < /dev/null", "ls /workspace | wc -l")
 	var stdout, stderr bytes.Buffer
 	out, err := e.Run(t.Context(), &stdout, &stderr, s)

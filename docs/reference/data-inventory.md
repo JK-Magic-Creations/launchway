@@ -15,14 +15,14 @@ This page is generated from the declarations in the migrations (`make data-inven
 
 ## Summary
 
-169 tables and 1741 columns.
+169 tables and 1742 columns.
 
 | Class | Columns |
 |---|---|
 | secret | 23 |
 | personal | 18 |
 | customer-content | 14 |
-| operational | 1680 |
+| operational | 1681 |
 | public | 6 |
 
 ## Tables
@@ -1790,6 +1790,7 @@ This page is generated from the declarations in the migrations (`make data-inven
 | `pipelines.step_attempts` | `may_run_until_at` | operational | clear | - | - | until when a Station that could not be asked may still run the attempt, for one that ended without its word, before which the same step is not run again |
 | `pipelines.step_attempts` | `pool_id` | operational | clear | - | - | the pool of Stations the attempt was queued for |
 | `pipelines.step_attempts` | `log_cut_at` | operational | clear | - | - | when the server ended the log because its Station was lost, so that its end may be missing, and none for a log its Station ended |
+| `pipelines.step_attempts` | `log_cut_cause` | operational | clear | - | - | why the server took no more of a log its Station still sent: quota, size, parts, checksum or other, and none for a log that is whole or whose Station was lost |
 | `pipelines.step_splits` | `org_id` | operational | clear | - | - | - |
 | `pipelines.step_splits` | `id` | operational | clear | - | - | - |
 | `pipelines.step_splits` | `pipeline_id` | operational | clear | - | - | - |

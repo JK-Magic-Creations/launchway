@@ -21470,6 +21470,9 @@ paths:
       x-launchway-error-codes:
         - conflict
         - unprocessable
+        - storage_full
+        - object_too_large
+        - object_too_many_parts
         - organization_suspended
         - not_found
       x-launchway-idempotency: none
@@ -21544,6 +21547,9 @@ paths:
       x-launchway-error-codes:
         - conflict
         - unprocessable
+        - storage_full
+        - object_too_large
+        - object_too_many_parts
         - organization_suspended
         - not_found
       x-launchway-idempotency: none
@@ -21610,6 +21616,9 @@ paths:
       x-launchway-error-codes:
         - conflict
         - unprocessable
+        - storage_full
+        - object_too_large
+        - object_too_many_parts
         - organization_suspended
         - not_found
       x-launchway-idempotency: none
@@ -21667,6 +21676,9 @@ paths:
       x-launchway-error-codes:
         - conflict
         - unprocessable
+        - storage_full
+        - object_too_large
+        - object_too_many_parts
         - organization_suspended
         - not_found
       x-launchway-idempotency: none
@@ -36183,6 +36195,15 @@ components:
             maximum: 9.007199254740991e+15
             minimum: -1
           maxItems: 10000
+        log_refused:
+          description: 'Why the server took no more of a log that is unfinished: the storage of the Organization is used up (quota), the log is larger than the Organization allows (size), it has as many parts as an object may have (parts), a part arrived damaged twice (checksum), or another refusal (other). What the server had taken is then kept, ends with a line that says that the rest is missing, and is not complete.'
+          type: string
+          enum:
+            - quota
+            - size
+            - parts
+            - checksum
+            - other
         log_unfinished:
           description: The server did not take all of the step's log within the Station's limit, so the log is not kept; the Flight says so in its problems.
           type: boolean
@@ -38032,6 +38053,11 @@ x-launchway-errors:
     description: A part that keeps something of the Organization refused its deletion now; the detail says which and why. Nothing changed.
     title: The deletion was refused
     status: 409
+  digest_mismatch:
+    description: 'The bytes that arrived are not the ones the declared SHA-256 was made of: they were changed on the way. Send them again.'
+    title: The bytes do not match their digest
+    status: 400
+    universal: true
   forbidden:
     description: 'The caller is known and is not allowed to call this operation. A route inside an Organization never answers this: a caller who may not use an Organization is told it does not exist.'
     title: The caller may not do this
@@ -38078,6 +38104,14 @@ x-launchway-errors:
     title: Not found
     status: 404
     universal: true
+  object_too_large:
+    description: The object would be larger than the Organization allows for its kind.
+    title: The object is larger than it may be
+    status: 422
+  object_too_many_parts:
+    description: The object has as many parts as an object may have, and takes no more.
+    title: The object has too many parts
+    status: 422
   organization_suspended:
     description: The Organization can be read and cannot be changed while it is suspended.
     title: The Organization is suspended
@@ -38144,6 +38178,10 @@ x-launchway-errors:
     description: The operation changes something that needs the caller to have used their passkey recently, and they have not. Use the passkey again (the step-up ceremony) and repeat the request.
     title: A recent passkey is required
     status: 401
+  storage_full:
+    description: The Organization has no room for the bytes. Remove what is not needed, or raise the limit of its storage.
+    title: The storage of the Organization is used up
+    status: 422
   timeout:
     description: The server did not finish within the time the route class allows, or a statement ran past its limit. A change may still complete; a read (GET or HEAD) changed nothing, and is narrowed or tried again.
     title: The request took too long to answer

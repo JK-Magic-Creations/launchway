@@ -4,6 +4,7 @@ package main
 
 import (
 	"context"
+	"io"
 	"log/slog"
 	"os"
 	"os/exec"
@@ -11,6 +12,7 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -82,39 +84,66 @@ steps:
 
 const flightSecret = "test-only-not-a-secret-value"
 
+// heardExecutor is the real executor, which also keeps what the containers of its steps wrote, one text for each run in the order they
+// began. The Station removes the log of a step once the server has it, so this is what is left on the Station's side of what a step did.
+type heardExecutor struct {
+	*stepcontainer.Executor
+	mu   sync.Mutex
+	runs []*lockedBuffer
+}
+
+func (e *heardExecutor) Run(ctx context.Context, stdout, stderr io.Writer, s agent.Step) (agent.Outcome, error) {
+	said := &lockedBuffer{}
+	e.mu.Lock()
+	e.runs = append(e.runs, said)
+	e.mu.Unlock()
+	return e.Executor.Run(ctx, io.MultiWriter(said, stdout), io.MultiWriter(said, stderr), s)
+}
+
+// heard is what each run of a step wrote so far.
+func (e *heardExecutor) heard() []string {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	out := make([]string, len(e.runs))
+	for i, said := range e.runs {
+		out[i] = said.String()
+	}
+	return out
+}
+
+// hears says whether a run of a step wrote the text by now.
+func (e *heardExecutor) hears(text string) bool {
+	return strings.Contains(strings.Join(e.heard(), ""), text)
+}
+
+// stepLog is the log of a step as the server gives it to a viewer.
+func (f flightsWorld) stepLog(id, step string) string {
+	f.t.Helper()
+	status, text, _ := f.r.call("GET", "/v1/organizations/acme/flights/"+id+"/steps/"+step+"/log", viewer, "")
+	if status != 200 {
+		f.t.Fatalf("the log of %s: %d %s", step, status, text)
+	}
+	return text
+}
+
 // stampsOf finds "<name> start N" and "<name> end N" in the logs of the steps and returns the two numbers of each step.
-func stampsOf(t *testing.T, logs string) (map[string][2]int, string) {
-	t.Helper()
-	files, err := filepath.Glob(filepath.Join(logs, "*.log"))
-	if err != nil || len(files) != 3 {
-		t.Fatalf("the logs are %v, %v; want three", files, err)
-	}
-	all := ""
+func stampsOf(logs string) map[string][2]int {
 	out := map[string][2]int{}
-	pattern := regexp.MustCompile(`(one|two|three) (start|end) (\d+)`)
-	for _, f := range files {
-		raw, rerr := os.ReadFile(f)
-		if rerr != nil {
-			t.Fatal(rerr)
+	for _, m := range regexp.MustCompile(`(one|two|three) (start|end) (\d+)`).FindAllStringSubmatch(logs, -1) {
+		n, _ := strconv.Atoi(m[3])
+		v := out[m[1]]
+		if m[2] == "start" {
+			v[0] = n
+		} else {
+			v[1] = n
 		}
-		all += string(raw)
-		for _, m := range pattern.FindAllStringSubmatch(string(raw), -1) {
-			n, _ := strconv.Atoi(m[3])
-			v := out[m[1]]
-			if m[2] == "start" {
-				v[0] = n
-			} else {
-				v[1] = n
-			}
-			out[m[1]] = v
-		}
+		out[m[1]] = v
 	}
-	return out, all
+	return out
 }
 
 // A Flight of three steps runs on the real server with a real Station: the plan is read from the commit, two steps run at once in
-// containers, the third starts when both have ended, its secret is read on the Station and masked in the log, and the server records the
-// Flight as succeeded with each step's exit status and image digest.
+// containers, the third starts when both have ended, the secret nobody granted it is withheld, and the server records the Flight as succeeded with each step's exit status and image digest. The Station keeps no log then.
 func TestAStationRunsAPipelineOfThreeStepsParallelThenSerialOnTheRealServer(t *testing.T) {
 	f := startFlights(t)
 	pool, code := f.pool(f.r, "acme", "builders", 1)
@@ -132,10 +161,11 @@ func TestAStationRunsAPipelineOfThreeStepsParallelThenSerialOnTheRealServer(t *t
 		t.Fatal(err)
 	}
 	rt, sock := realRuntime(t)
-	ex, err := stepcontainer.New(stepcontainer.Config{Runtime: rt, Socket: sock, MemoryBytes: 64 << 20, CPUs: 0.5, MaxTimeout: time.Minute})
+	containers, err := stepcontainer.New(stepcontainer.Config{Runtime: rt, Socket: sock, MemoryBytes: 64 << 20, CPUs: 0.5, MaxTimeout: time.Minute})
 	if err != nil {
 		t.Fatal(err)
 	}
+	ex := &heardExecutor{Executor: containers}
 	logs := filepath.Join(dir, "logs")
 	if err = os.Mkdir(logs, 0o700); err != nil {
 		t.Fatal(err)
@@ -184,15 +214,7 @@ func TestAStationRunsAPipelineOfThreeStepsParallelThenSerialOnTheRealServer(t *t
 	}()
 	// The server limits how fast a caller reads, by a clock that stands still here, so the Flight is read when the work has ended and a
 	// few times at a real pace after it.
-	eventually(t, "the last step to write its log", func() bool {
-		files, _ := filepath.Glob(filepath.Join(logs, "*.log"))
-		for _, name := range files {
-			if raw, rerr := os.ReadFile(name); rerr == nil && strings.Contains(string(raw), "token=") {
-				return true
-			}
-		}
-		return false
-	})
+	eventually(t, "the last step to write", func() bool { return ex.hears("token=") })
 	for range 20 {
 		_, body, _ := f.r.call("GET", "/v1/organizations/acme/flights/"+id, viewer, "")
 		if strings.Contains(body, `"status":"succeeded"`) || strings.Contains(body, `"status":"failed"`) {
@@ -216,7 +238,8 @@ func TestAStationRunsAPipelineOfThreeStepsParallelThenSerialOnTheRealServer(t *t
 		t.Fatalf("the program ended with %v", err)
 	}
 
-	stamps, all := stampsOf(t, logs)
+	all := f.stepLog(id, "one") + f.stepLog(id, "two") + f.stepLog(id, "three")
+	stamps := stampsOf(all)
 	one, two, three := stamps["one"], stamps["two"], stamps["three"]
 	if !(one[0] < two[1] && two[0] < one[1]) {
 		t.Errorf("steps one %v and two %v did not run at once", one, two)
@@ -227,8 +250,13 @@ func TestAStationRunsAPipelineOfThreeStepsParallelThenSerialOnTheRealServer(t *t
 	if !strings.Contains(all, "hello from the commit") {
 		t.Errorf("a step did not see the checkout: %q", all)
 	}
-	if strings.Contains(all, flightSecret) || !strings.Contains(all, "token=") {
-		t.Errorf("the secret reached a log, or the step did not run: %q", all)
+	// The pipeline is not linked to a repository and has no grant, so the server withholds the secret, though the Station's store and ceiling
+	// would give it: the step runs without. TestRealContainerIsGivenAGrantedSecret has one that is handed out.
+	if ex.hears(flightSecret) || strings.Contains(all, flightSecret) || !ex.hears("token=\n") || !strings.Contains(all, "secrets withheld by the server (unlinked): 1") {
+		t.Errorf("a secret nobody granted reached the step, or its log does not say that it was withheld: %q", all)
+	}
+	if left, gerr := filepath.Glob(filepath.Join(logs, "*")); gerr != nil || len(left) != 0 {
+		t.Errorf("the Station still has %v (%v) of steps whose logs the server took", left, gerr)
 	}
 	f.r.stop()
 	<-f.r.done

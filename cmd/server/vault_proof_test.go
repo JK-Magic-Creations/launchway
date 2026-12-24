@@ -7,9 +7,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
-	"log/slog"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"strings"
 	"sync"
@@ -23,64 +21,23 @@ import (
 	"github.com/jk-magic-creations/launchway-kernel/kernel/access"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/api"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/clock"
-	"github.com/jk-magic-creations/launchway-kernel/kernel/proc"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/tenancy"
-	"github.com/jk-magic-creations/launchway-kernel/kernel/wait"
 	"github.com/jk-magic-creations/launchway-kernel/station/agent"
-	"github.com/jk-magic-creations/launchway-kernel/station/flight"
-	"github.com/jk-magic-creations/launchway-kernel/station/git"
+	stepcontainer "github.com/jk-magic-creations/launchway-kernel/station/container"
 	"github.com/jk-magic-creations/launchway-kernel/station/secrets"
 )
 
-// The proof of the hand-out of a secret, joined end to end: a real server with its Git module, a pipeline linked to a hosted repository,
-// a grant made through the API (which asks for a passkey of the last five minutes of the server's clock), a Flight, and a real Station
-// (agent, plan and step handlers, Git client, store layer and ceiling) whose only fake is the executor, which records what the step was
-// given and prints it. What is proved: the step is given the value only when the server hands it out and the Station's ceiling allows it,
-// the log shows the mask and not the value, and the value is in no table of the server's database.
+// The proof of the hand-out of a secret, joined end to end: a real server with its Git module, a pipeline linked to a hosted repository
+// that holds the pipeline's file, a grant made in the Owner's browser with a fresh passkey, a Flight, and a real Station (agent, plan and
+// step handlers, Git client, store layer and ceiling) that clones over HTTPS with the credential of the item it holds. Its only fake is the
+// executor, which records what the step was given and prints it. What is proved: the step is given the value only when the server hands it
+// out and the Station's ceiling allows it, the log the server keeps shows the mask and not the value, and the value is in no table of the
+// server's database.
 
 // proofSecret is the planted value. It has the shape of no credential a pipeline file refuses; it is only ever in the Station's store.
 const proofSecret = "planted-proof-value-7f3c91ab-d2e4"
 
-const (
-	proofAddress = publicGitURL + "/acme/payments.git"
-	proofDef     = "defaults: {image: 'docker.io/library/alpine:3.25'}\nsteps:\n  deploy:\n    run: 'echo deploying'\n    secrets:\n      DB_PASSWORD: {store: local, key: db}\n"
-)
-
-// proofOrigin makes the local repository the Station reads in place of the pipeline's address, with the branches main and feature.
-func proofOrigin(t *testing.T) string {
-	t.Helper()
-	program := testlib.NeedTool(t, "git")
-	dir := filepath.Join(t.TempDir(), "origin")
-	if err := os.MkdirAll(filepath.Join(dir, ".launchway"), 0o700); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(dir, ".launchway", "pipeline.yaml"), []byte(proofDef), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	for _, args := range [][]string{{"init", "-q", "-b", "main"}, {"add", "-A"},
-		{"-c", "user.name=t", "-c", "user.email=t@example.com", "commit", "-q", "-m", "pipeline"}, {"branch", "feature"}} {
-		cmd := exec.CommandContext(t.Context(), program, append([]string{"-C", dir}, args...)...)
-		if out, err := cmd.CombinedOutput(); err != nil {
-			t.Fatalf("git %v: %v: %s", args, err, out)
-		}
-	}
-	return dir
-}
-
-// proofRunner runs the real git program with the pipeline's address read from the local repository.
-type proofRunner struct{ path string }
-
-func (l proofRunner) Run(ctx context.Context, c git.Command) error {
-	args := make([]string, len(c.Args))
-	for i, a := range c.Args {
-		args[i] = strings.ReplaceAll(a, proofAddress, l.path)
-	}
-	res, err := proc.Stream(ctx, proc.StreamCommand{Program: c.Program, Args: args, Env: c.Env, Dir: c.Dir, Stdout: c.Stdout, Timeout: c.Timeout, MaxTimeout: c.Timeout})
-	if c.Stderr != nil {
-		_, _ = c.Stderr.Write(res.Stderr)
-	}
-	return err
-}
+const proofDef = "defaults: {image: 'docker.io/library/alpine:3.25'}\nsteps:\n  deploy:\n    run: 'echo deploying'\n    secrets:\n      DB_PASSWORD: {store: local, key: db}\n"
 
 // proofExec is an executor that records what each step was given and prints the value of DB_PASSWORD, as a careless step would.
 type proofExec struct {
@@ -110,8 +67,8 @@ func (*proofExec) Cleanup(context.Context, agent.Step) error      { return nil }
 func (*proofExec) ForceCleanup(context.Context, agent.Step) error { return nil }
 func (*proofExec) EndLeft(context.Context, string) error          { return nil }
 
-// startVaultProof is startFlights with the Git module's transport on, so a repository can be hosted and a pipeline linked to it, and with
-// the permissions to grant a secret and to name the refs it may be used on.
+// startVaultProof is startFlights with the Git module on and the permissions to read and write the entries of the vault and to grant a
+// secret. Its Git server runs no Git, so nothing is pushed to it: what reads a repository uses a cloneWorld.
 func startVaultProof(t *testing.T) flightsWorld {
 	t.Helper()
 	s := newSetup(t)
@@ -157,136 +114,48 @@ const allowEnvCeiling = `{"rules":[{"stores":["local"],"keys":["db"],"uses":["en
 type proofRun struct {
 	flight   string   // the status of the Flight
 	steps    string   // the answer of the steps route
-	log      string   // every log of the Station
+	log      string   // the log of the step, as the server gives it; empty when there is none
 	given    []string // the environments of the steps the executor ran
 	ran      int      // how many steps the executor ran
 	entries  func(topic string) []string
 	database func(needle string) []string // the tables, and the columns, of the server's database that hold the needle
-	f        flightsWorld
 }
 
 // runProof runs the whole path for the case and waits for the Flight to end.
 func runProof(t *testing.T, c proofCase) proofRun {
 	t.Helper()
-	f := startVaultProof(t)
-	pool, code := f.pool(f.r, "acme", "builders", 1)
-	st := joinProgram(t, f.stationWorld, f.r, "acme", code)
-
-	status, text, _ := f.r.call("POST", "/v1/organizations/acme/git/repositories", alice, `{"name":"payments"}`, "Idempotency-Key", "make-repo-1")
-	var repo struct {
-		ID string `json:"id"`
-	}
-	if err := json.Unmarshal([]byte(text), &repo); status != 201 || err != nil {
-		t.Fatalf("host the repository: %d %s %v", status, text, err)
-	}
-	body := fmt.Sprintf(`{"name":"payments","repository_url":%q,"repository_id":%q,"pool_id":%q}`, proofAddress, repo.ID, pool)
-	var made struct {
-		ID string `json:"id"`
-	}
-	status, text, _ = f.r.call("POST", pipelinesPath, alice, body, "Idempotency-Key", "make-payments-key")
-	if err := json.Unmarshal([]byte(text), &made); status != 201 || err != nil {
-		t.Fatalf("make the pipeline: %d %s %v", status, text, err)
-	}
+	w := newCloneWorld(t)
+	repo := w.hosted(t, "payments", proofDef)
+	clone := t.TempDir()
+	w.must(t, clone, w.owner.Text, "clone", "-q", w.url("acme", "payments"), ".")
+	w.must(t, clone, w.owner.Text, "push", "-q", w.url("acme", "payments"), "HEAD:refs/heads/feature")
+	cl, _ := w.station(t, "")
+	made := w.register(t, repo)
 	if len(c.secretRefs) > 0 {
-		refs, _ := json.Marshal(map[string]any{"repository_url": proofAddress, "refs": c.secretRefs})
-		if status, text, _ = f.r.call("PUT", pipelinesPath+"/payments/secret-refs", alice, string(refs)); status != 200 {
-			t.Fatalf("name the refs: %d %s", status, text)
-		}
+		w.secretRefs(t, "payments", c.secretRefs...)
 	}
 	if c.grant {
-		grant := fmt.Sprintf(`{"store":"local","key":%q,"use":"secret","target":{"kind":"pipeline","id":%q},"repository_url":%q,"definition_path":".launchway/pipeline.yaml"}`, cmpOr(c.grantKey, "db"), made.ID, proofAddress)
-		var g struct {
-			ID string `json:"id"`
-		}
-		status, text, _ = f.r.call("POST", "/v1/organizations/acme/secret-grants", alice, grant, "Idempotency-Key", "grant-proof-1")
-		if err := json.Unmarshal([]byte(text), &g); status != 201 || err != nil {
-			t.Fatalf("grant the secret: %d %s %v", status, text, err)
-		}
-		if c.revoke {
-			if status, text, _ = f.r.call("DELETE", "/v1/organizations/acme/secret-grants/"+g.ID, alice, ""); status != 204 {
-				t.Fatalf("revoke the grant: %d %s", status, text)
-			}
-		}
+		w.grantProof(t, made, cmpOr(c.grantKey, "db"), c.revoke)
 	}
-
-	dir := t.TempDir()
-	gitProgram := testlib.NeedTool(t, "git")
-	gc, err := git.New(t.Context(), git.Config{Runner: proofRunner{path: proofOrigin(t)}, Program: gitProgram, Scratch: filepath.Join(dir, "git"), AllowLocal: true})
-	if err != nil {
-		t.Fatal(err)
-	}
-	logs := filepath.Join(dir, "logs")
-	if err = os.Mkdir(logs, 0o700); err != nil {
-		t.Fatal(err)
-	}
-	stores, ceiling := filepath.Join(dir, "stores.json"), filepath.Join(dir, "ceiling.json")
-	for path, content := range map[string]string{
-		stores:  `{"stores":[{"name":"local","kind":"inline","values":{"db":"` + proofSecret + `"}}]}`,
-		ceiling: cmpOr(c.ceiling, allowEnvCeiling),
-	} {
-		if err = os.WriteFile(path, []byte(content), 0o600); err != nil {
-			t.Fatal(err)
-		}
-	}
-	readers, err := secrets.LoadStores(stores, secrets.StoreOptions{Clock: f.clk})
-	if err != nil {
-		t.Fatal(err)
-	}
-	limits, err := secrets.LoadCeiling(ceiling)
-	if err != nil {
-		t.Fatal(err)
-	}
+	w.secrets = proofStore(t, cmpOr(c.ceiling, allowEnvCeiling))
 	ex := &proofExec{}
-	a, err := agent.New(agent.Config{Server: &programServer{Client: st.cl}, Client: st.cl, Secrets: secrets.NewLayer(readers, limits), Clock: f.clk, Slots: 1,
-		Grace: 5 * time.Second, Log: slog.New(slog.NewTextHandler(testLog{t}, nil))})
-	if err != nil {
-		t.Fatal(err)
-	}
-	a.Register("pipelines.plan", &flight.PlanHandler{Git: gc})
-	a.Register("pipelines.step", flight.NewStepHandler(ex, gc, nil, filepath.Join(dir, "work"), logs))
-	ctx, cancel := context.WithCancel(t.Context())
-	done := make(chan error, 1)
-	go func() { done <- a.Run(ctx) }()
-	defer func() {
-		cancel()
-		<-done
-	}()
+	logs, stationLog := w.runStationWith(t, cl, &stationGit{}, ex)
 
-	startBody := `{}`
-	if c.ref != "" {
-		startBody = fmt.Sprintf(`{"ref":%q}`, c.ref)
-	}
-	status, text = f.start(developer, "start-proof-1", startBody)
+	status, started := w.callAs(t, w.owner.Text, "POST", paymentsFlights, fmt.Sprintf(`{"ref":%q}`, c.ref), "start-proof-1")
 	if status != 201 {
-		t.Fatalf("start: %d %s", status, text)
+		t.Fatalf("start: %d %v", status, started)
 	}
-	id := f.decode(text).ID
-	out := proofRun{f: f}
-	for range 80 {
-		_, body, _ := f.r.call("GET", "/v1/organizations/acme/flights/"+id, viewer, "")
-		flat := strings.ReplaceAll(body, " ", "")
-		if strings.Contains(flat, `"status":"succeeded"`) || strings.Contains(flat, `"status":"failed"`) {
-			out.flight = "succeeded"
-			if strings.Contains(flat, `"status":"failed"`) {
-				out.flight = "failed"
-			}
-			break
-		}
-		if err = wait.For(t.Context(), "the Flight to end", 250*time.Millisecond); err != nil {
-			t.Fatal(err)
-		}
+	id := textOf(t, started, "id")
+	out := proofRun{flight: fmt.Sprint(w.ended(t, w.viewer.Text, id)["status"])}
+	status, steps := w.callAs(t, w.viewer.Text, "GET", flightsOfAcme+id+"/steps", "", "")
+	raw, err := json.Marshal(steps)
+	if status != 200 || err != nil {
+		t.Fatalf("the steps: %d %v %v", status, steps, err)
 	}
-	if out.flight == "" {
-		t.Fatal("the Flight did not end")
-	}
-	_, out.steps, _ = f.r.call("GET", "/v1/organizations/acme/flights/"+id+"/steps", viewer, "")
-	files, _ := filepath.Glob(filepath.Join(logs, "*.log"))
-	for _, name := range files {
-		raw, rerr := os.ReadFile(name)
-		if rerr != nil {
-			t.Fatal(rerr)
-		}
-		out.log += string(raw)
+	out.steps, out.log = string(raw), w.stepLog(t, id, "deploy")
+	// The Station removes the file of a log the server took, and what it sent of it is what the server holds: the same bytes, by their digest.
+	if strings.Contains(out.log, proofSecret) || strings.Contains(stationLog.String(), proofSecret) || treeHolds(t, logs, proofSecret) {
+		t.Error("the value is in what the Station sent or keeps of the step, or in its own log")
 	}
 	ex.mu.Lock()
 	out.ran = len(ex.steps)
@@ -294,8 +163,80 @@ func runProof(t *testing.T, c proofCase) proofRun {
 		out.given = append(out.given, strings.Join(s.Env, "\n"))
 	}
 	ex.mu.Unlock()
-	out.entries, out.database = databaseOf(t, f.setup.url, f.scopes)
+	out.entries, out.database = databaseOf(t, w.dbURL, map[string]tenancy.Scope{"acme": w.acme, "beta": w.beta})
 	return out
+}
+
+// A granted secret reaches the container of a real step, which prints it, and the log the server keeps shows the mask in its place.
+func TestRealContainerIsGivenAGrantedSecret(t *testing.T) {
+	w := newCloneWorld(t)
+	repo := w.hosted(t, "payments", strings.ReplaceAll(proofDef, "echo deploying", `echo "token=$DB_PASSWORD."`))
+	cl, _ := w.station(t, "")
+	w.grantProof(t, w.register(t, repo), "db", false)
+	w.secrets = proofStore(t, allowEnvCeiling)
+	rt, sock := realRuntime(t)
+	containers, err := stepcontainer.New(stepcontainer.Config{Runtime: rt, Socket: sock, MemoryBytes: 64 << 20, CPUs: 0.5, MaxTimeout: time.Minute})
+	if err != nil {
+		t.Fatal(err)
+	}
+	ex := &heardExecutor{Executor: containers}
+	_, stationLog := w.runStationWith(t, cl, &stationGit{}, ex)
+	id := w.start(t)
+	if status := w.ended(t, w.owner.Text, id)["status"]; status != "succeeded" {
+		t.Errorf("the Flight is %v", status)
+	}
+	if !ex.hears("token=" + proofSecret + ".") {
+		t.Errorf("the container was not given the secret: it wrote %q", ex.heard())
+	}
+	log := w.stepLog(t, id, "deploy")
+	if strings.Contains(log, proofSecret) || strings.Contains(stationLog.String(), proofSecret) || !strings.Contains(log, "token=") || strings.Contains(log, "token=.") {
+		t.Errorf("the log does not show the mask in place of the secret: %q", log)
+	}
+}
+
+// grantProof grants the key of the Station's store to the pipeline in the Owner's browser, and takes the grant away again when asked.
+func (w *cloneWorld) grantProof(t *testing.T, pipeline map[string]any, key string, revoke bool) {
+	t.Helper()
+	w.session.stepUp(t, w.r)
+	const at = "/v1/organizations/acme/secret-grants"
+	status, body := w.r.browse(w.session.cookies, "POST", at, map[string]any{"store": "local", "key": key, "use": "secret", "target": map[string]any{"kind": "pipeline", "id": pipeline["id"]},
+		"repository_url": pipeline["repository_url"], "definition_path": pipeline["definition_path"]}, "Idempotency-Key", "grant-proof-1")
+	var g struct {
+		ID string `json:"id"`
+	}
+	decodeInto(t, body, &g)
+	if status != 201 {
+		t.Fatalf("grant the secret: %d %s", status, body)
+	}
+	if revoke {
+		if status, body = w.r.browse(w.session.cookies, "DELETE", at+"/"+g.ID, nil); status != 204 {
+			t.Fatalf("revoke the grant: %d %s", status, body)
+		}
+	}
+}
+
+// proofStore is the Station's store with the planted value, behind the ceiling given.
+func proofStore(t *testing.T, ceiling string) *secrets.Layer {
+	t.Helper()
+	dir := t.TempDir()
+	stores, limits := filepath.Join(dir, "stores.json"), filepath.Join(dir, "ceiling.json")
+	for path, content := range map[string]string{
+		stores: `{"stores":[{"name":"local","kind":"inline","values":{"db":"` + proofSecret + `"}}]}`,
+		limits: ceiling,
+	} {
+		if err := os.WriteFile(path, []byte(content), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	readers, err := secrets.LoadStores(stores, secrets.StoreOptions{Clock: gitDoorClock{}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	allowed, err := secrets.LoadCeiling(limits)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return secrets.NewLayer(readers, allowed)
 }
 
 func cmpOr(a, b string) string {
@@ -399,7 +340,7 @@ func TestRealVaultNamingARefLetsAGrantReachThatBranch(t *testing.T) {
 	if r.flight != "succeeded" || r.ran != 1 || !strings.Contains(r.given[0], "DB_PASSWORD="+proofSecret) {
 		t.Fatalf("the Flight %s, ran %d, given %q; steps %s", r.flight, r.ran, r.given, r.steps)
 	}
-	if strings.Contains(r.log, proofSecret) {
+	if strings.Contains(r.log, proofSecret) || !strings.Contains(r.log, "the password is ***") {
 		t.Errorf("the log is not masked: %q", r.log)
 	}
 }

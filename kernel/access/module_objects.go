@@ -90,7 +90,8 @@ func (s *Service) planObject(ctx context.Context, call *api.PartCall, fence int6
 }
 
 // objectAnswer turns the refusals of an object write into the API's. An object the kind does not declare is not found, as an item of
-// another Organization is; a part not where the object ends says where it ends, so the Station sends again from there.
+// another Organization is; a part not where the object ends says where it ends, so the Station sends again from there. What a Station tells its
+// operator and the Flight apart (no room, too large, too many parts, bytes that were damaged) has a code of its own.
 func objectAnswer(err error) error {
 	var at *blob.OffsetError
 	switch {
@@ -102,8 +103,15 @@ func objectAnswer(err error) error {
 		return api.NewError("not_found", "There is no such object.")
 	case errors.Is(err, blob.ErrFenced), errors.Is(err, blob.ErrNotGrowing), errors.Is(err, blob.ErrSessionClosed), errors.Is(err, stations.ErrObjectKind):
 		return api.NewError("conflict", "The object cannot take this write now.")
-	case errors.Is(err, stations.ErrTooBig), errors.Is(err, stations.ErrNoObject), errors.Is(err, blob.ErrIntegrity),
-		errors.Is(err, blob.ErrInvalid), errors.Is(err, blob.ErrIncomplete), errors.Is(err, blob.ErrQuotaExceeded):
+	case errors.Is(err, blob.ErrQuotaExceeded):
+		return api.NewError("storage_full", "The storage of the Organization is used up.")
+	case errors.Is(err, stations.ErrTooBig), errors.Is(err, blob.ErrTooLarge):
+		return api.NewError("object_too_large", "The object would be larger than the Organization allows.")
+	case errors.Is(err, blob.ErrTooManyParts):
+		return api.NewError("object_too_many_parts", "The object has as many parts as an object may have.")
+	case errors.Is(err, blob.ErrIntegrity):
+		return api.NewError("digest_mismatch", "The bytes do not match their SHA-256.")
+	case errors.Is(err, stations.ErrNoObject), errors.Is(err, blob.ErrInvalid), errors.Is(err, blob.ErrIncomplete):
 		return api.NewError("unprocessable", "The write cannot be applied: "+objectReason(err))
 	}
 	return stationAnswer(err)
@@ -111,14 +119,8 @@ func objectAnswer(err error) error {
 
 func objectReason(err error) string {
 	switch {
-	case errors.Is(err, stations.ErrTooBig):
-		return "the object would be larger than the Organization allows."
 	case errors.Is(err, stations.ErrNoObject):
 		return "no part was sent for the object under this fence."
-	case errors.Is(err, blob.ErrIntegrity):
-		return "the bytes do not match their SHA-256."
-	case errors.Is(err, blob.ErrQuotaExceeded):
-		return "the storage of the Organization is used up."
 	case errors.Is(err, blob.ErrIncomplete):
 		return "the upload is not complete."
 	}
