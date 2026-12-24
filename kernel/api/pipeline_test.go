@@ -188,6 +188,20 @@ func TestAnUpdateNeedsTheVersionItChanges(t *testing.T) {
 	}
 }
 
+// A CDN that transforms an answer makes its ETag weak, and the page sends back what it was given.
+func TestAnUpdateAcceptsTheWeakFormOfTheTagItWasGiven(t *testing.T) {
+	w := newWorld(t, options{})
+	path := "/v1/organizations/acme/things/0192f6c2-7c4a-7b1e-9d1a-3f8f0e2a4b10"
+	body := `{"name":"renamed"}`
+	tag := w.do("PUT", path, "alice", body, "If-Match", "*").header.Get("ETag")
+	if got := w.do("PUT", path, "alice", body, "If-Match", "W/"+tag); got.status != 200 {
+		t.Errorf("weak form of the current tag: %d %s", got.status, got.body)
+	}
+	if got := w.do("PUT", path, "alice", body, "If-Match", `W/"stale"`); got.status != 412 || got.code(t) != "precondition_failed" {
+		t.Errorf("weak form of another tag: %d %s", got.status, got.body)
+	}
+}
+
 func TestACreateAnswersWithItsStatusAndLocation(t *testing.T) {
 	w := newWorld(t, options{})
 	got := w.do("POST", thingsPath, "alice", `{"name":"made"}`)

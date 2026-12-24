@@ -102,7 +102,7 @@ A cursor is `base64url(payload) "." base64url(signature)`. The payload is JSON `
 
 ### ETags
 
-`ETagOf(parts...)` is `"` + the first 32 hexadecimal digits of the SHA-256 of the parts + `"`. `CheckIfMatch(current)` accepts `*` or a strong match of any listed tag; a missing header passes, because the operation's `x-launchway-concurrency: etag` already refused it with `precondition_required` before the handler. A `GET` that sets an ETag is answered `304` when `If-None-Match` matches, weakly.
+`ETagOf(parts...)` is `"` + the first 32 hexadecimal digits of the SHA-256 of the parts + `"`. `CheckIfMatch(current)` accepts `*` or any listed tag with the current value, strong or weak (`W/"..."`, which a proxy that transforms an answer makes of a tag); a missing header passes, because the operation's `x-launchway-concurrency: etag` already refused it with `precondition_required` before the handler. A `GET` that sets an ETag is answered `304` when `If-None-Match` matches the same way.
 
 ## State machine
 

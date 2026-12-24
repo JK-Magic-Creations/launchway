@@ -199,7 +199,7 @@ The permission of the request stands for the third step and is not asked for aga
 
 ### Optimistic concurrency
 
-A resource that can be updated carries an ETag, set with `call.SetETag(api.ETagOf(parts...))`: a quoted prefix of 32 hexadecimal digits of a SHA-256 over the parts. An operation declared `x-launchway-concurrency: etag` is answered `precondition_required` without `If-Match`, and its handler calls `call.CheckIfMatch(current)`, which answers `precondition_failed` for a stale version. `If-Match` compares strongly and accepts `*`. A `GET` that sets an ETag is answered `304` without a body when `If-None-Match` names it, with a weak comparison.
+A resource that can be updated carries an ETag, set with `call.SetETag(api.ETagOf(parts...))`: a quoted prefix of 32 hexadecimal digits of a SHA-256 over the parts. An operation declared `x-launchway-concurrency: etag` is answered `precondition_required` without `If-Match`, and its handler calls `call.CheckIfMatch(current)`, which answers `precondition_failed` for a stale version. `If-Match` accepts `*`, the current tag, and its weak form (`W/"..."`): a tag names a version of the object, not the bytes of an answer, and a proxy that transforms an answer marks its tag weak. A `GET` that sets an ETag is answered `304` without a body when `If-None-Match` names it, compared the same way.
 
 ### What the caller may do
 
