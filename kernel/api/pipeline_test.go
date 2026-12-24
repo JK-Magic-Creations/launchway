@@ -46,7 +46,7 @@ func TestAnOrganizationRouteIsServedToAMemberInsideTheBoundTransaction(t *testin
 	if got.status != 200 || !strings.Contains(string(got.body), `"slug":"acme"`) || !strings.Contains(string(got.body), `"principal":"alice"`) {
 		t.Fatalf("whoami: %d %s", got.status, got.body)
 	}
-	if got.header.Get("X-Request-Id") == "" || got.header.Get("Cache-Control") != "no-store" || got.header.Get("X-Content-Type-Options") != "nosniff" {
+	if got.header.Get("X-Request-Id") == "" || got.header.Get("Cache-Control") != versionedCacheControl || got.header.Get("X-Content-Type-Options") != "nosniff" {
 		t.Errorf("headers: %v", got.header)
 	}
 }

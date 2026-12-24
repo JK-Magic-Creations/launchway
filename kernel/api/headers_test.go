@@ -60,10 +60,29 @@ func TestEveryAnswerCarriesTheFixedHeaders(t *testing.T) {
 			t.Errorf("%s: status %d, want %d", c.name, got.status, c.status)
 		}
 		for name, want := range fixedHeaders {
+			if name == "Cache-Control" && got.header.Get("ETag") != "" {
+				want = versionedCacheControl
+			}
 			if v := got.header.Get(name); v != want {
 				t.Errorf("%s: %s is %q, want %q", c.name, name, v, want)
 			}
 		}
+	}
+}
+
+// versionedCacheControl is the Cache-Control of an answer that names a version: a proxy that transformed it would weaken
+// the tag.
+const versionedCacheControl = "no-store, no-transform"
+
+func TestAnAnswerWithAnETagAsksNotToBeTransformed(t *testing.T) {
+	w := newWorld(t, options{})
+	read := w.do("GET", whoamiPath, "alice", "")
+	tag := read.header.Get("ETag")
+	if v := read.header.Get("Cache-Control"); tag == "" || v != versionedCacheControl {
+		t.Errorf("a read: ETag %q, Cache-Control %q", tag, v)
+	}
+	if v := w.do("GET", whoamiPath, "alice", "", "If-None-Match", tag).header.Get("Cache-Control"); v != versionedCacheControl {
+		t.Errorf("not modified: Cache-Control %q", v)
 	}
 }
 
