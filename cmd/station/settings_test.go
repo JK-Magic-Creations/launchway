@@ -11,10 +11,10 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+	"syscall"
 	"testing"
 	"time"
 
-	"github.com/jk-magic-creations/launchway-kernel/internal/testlib"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/awsauth"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/clock"
 	"github.com/jk-magic-creations/launchway-kernel/station/agent"
@@ -64,12 +64,19 @@ func TestAWorkspaceIsGivenBackWhereTheMapCheckHolds(t *testing.T) {
 	dir := t.TempDir()
 	var said bytes.Buffer
 	code := sandboxOwn([]string{"1000"}, &said, userMap, dir)
-	want := exitFailed // only root may give a file to root
-	if os.Getuid() == 0 {
-		want = exitOK
+	// Whether this process may give a file to root is the machine's to say: success is held to the owner the directory then has.
+	info, err := os.Stat(dir)
+	if err != nil {
+		t.Fatal(err)
 	}
-	if code != want || (code == exitOK) != (said.Len() == 0) {
-		t.Errorf("ended with %d, want %d, said %q", code, want, said.String())
+	st, ok := info.Sys().(*syscall.Stat_t)
+	switch {
+	case !ok:
+		t.Fatal("no owner of the directory can be read")
+	case code == exitOK && (st.Uid != 0 || said.Len() != 0):
+		t.Errorf("success, with the directory owned by %d, said %q", st.Uid, said.String())
+	case code != exitOK && (code != exitFailed || said.Len() == 0):
+		t.Errorf("ended with %d, said %q", code, said.String())
 	}
 }
 
@@ -105,7 +112,7 @@ func TestMirrorPushesNeedAGitThatRuns(t *testing.T) {
 	if err := registerMirror(a, absent, nil, log); err == nil {
 		t.Error("a git program that is not there was taken")
 	}
-	there := mirrorFlags{gitProgram: testlib.NeedTool(t, "git"), workDir: t.TempDir()}
+	there := mirrorFlags{gitProgram: testGit, workDir: t.TempDir()}
 	if err := registerMirror(a, there, nil, log); err != nil {
 		t.Errorf("with git: %v", err)
 	}

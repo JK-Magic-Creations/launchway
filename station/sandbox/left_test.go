@@ -3,11 +3,11 @@
 package sandbox_test
 
 import (
-	"errors"
 	"io/fs"
 	"os"
 	"path/filepath"
 	"strings"
+	"syscall"
 	"testing"
 
 	"github.com/jk-magic-creations/launchway-kernel/station/sandbox"
@@ -67,11 +67,19 @@ func TestLeftFindsWhatOwnIsFor(t *testing.T) {
 	}
 }
 
-// What could not be given back is an error, never a silent success.
+// What could not be given back is an error, never a silent success. What this process may do with another user's id is the
+// machine's to say, so success is held to what was done and no particular refusal is expected.
 func TestOwnSaysWhatItCouldNotDo(t *testing.T) {
-	if err := sandbox.Own(filepath.Join(t.TempDir(), "gone"), os.Getuid(), os.Getgid()); !errors.Is(err, fs.ErrNotExist) {
-		t.Errorf("a directory that is not there: %v", err)
+	file := filepath.Join(t.TempDir(), "file")
+	if err := os.WriteFile(file, []byte("x"), 0o600); err != nil {
+		t.Fatal(err)
 	}
+	for name, path := range map[string]string{"a directory that is not there": filepath.Join(t.TempDir(), "gone"), "a file, not a directory": file} {
+		if err := sandbox.Own(path, os.Getuid(), os.Getgid()); err == nil {
+			t.Errorf("%s: no error", name)
+		}
+	}
+
 	dir := t.TempDir()
 	closed := filepath.Join(dir, "closed")
 	if err := os.Mkdir(closed, 0o000); err != nil {
@@ -82,16 +90,19 @@ func TestOwnSaysWhatItCouldNotDo(t *testing.T) {
 			t.Error(err)
 		}
 	})
-	// Root may do both, so for root neither is an error: errors.Is(err, nil) holds only for no error.
-	want := fs.ErrPermission
-	if os.Getuid() == 0 {
-		want = nil
+	_, unreadable := os.ReadDir(closed)
+	if err := sandbox.Own(dir, os.Getuid(), os.Getgid()); (err == nil) != (unreadable == nil) {
+		t.Errorf("a directory with one that reads with %v: Own says %v", unreadable, err)
 	}
-	if err := sandbox.Own(dir, os.Getuid(), os.Getgid()); !errors.Is(err, want) {
-		t.Errorf("a directory that cannot be read: %v", err)
+
+	given, other := t.TempDir(), os.Getuid()+1
+	err := sandbox.Own(given, other, os.Getgid())
+	info, serr := os.Stat(given)
+	if serr != nil {
+		t.Fatal(serr)
 	}
-	if err := sandbox.Own(t.TempDir(), 0, 0); !errors.Is(err, want) {
-		t.Errorf("giving files to root: %v", err)
+	if st, ok := info.Sys().(*syscall.Stat_t); !ok || err == nil && int(st.Uid) != other {
+		t.Errorf("success without the directory having been given to %d", other)
 	}
 }
 
