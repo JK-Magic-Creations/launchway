@@ -114,7 +114,7 @@ func (h *StepHandler) Recover(ctx context.Context) error {
 	}
 	// Nothing of an earlier run runs any more. Its checkouts are customers' code, and a step this Station does not get again would leave its
 	// own for good. That of a step that ended and whose result waits for the server stays: Deliver, which comes next, sends from it and removes
-	// it. The logs stay as well: one that is here was not taken by the server, and Deliver removes it when it is older than leftFor.
+	// it. The logs stay as well: one that is here was not taken by the server, and sweepLeft bounds how long and how much of them stays.
 	if err := removeOfItems(h.Workspaces, h.isKept); err != nil {
 		h.logger().Warn("workspaces of an earlier run of the program were not removed: remove them by hand", "error", err)
 	}
@@ -173,6 +173,7 @@ func (h *StepHandler) Handle(ctx context.Context, w agent.Work) (res agent.Resul
 	if err = h.begins(ctx, w.Item); err != nil {
 		return agent.Result{}, err
 	}
+	defer h.sweepLeft(w) // after the item has ended, so that its own log counts
 	defer h.ends(w.Item)
 	if err = h.voidKept(w.Item); err != nil {
 		return agent.Result{Release: true}, err

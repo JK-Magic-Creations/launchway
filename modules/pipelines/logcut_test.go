@@ -41,13 +41,13 @@ func cutLogSays(t *testing.T, cause, says, sent string) {
 		t.Errorf("the step: %+v", step)
 	}
 	got := b.flightOf(t, b.flight.ID).Problems
-	if len(got) != 1 || got[0].Code != "log_not_kept" || !strings.Contains(got[0].Message, says) || !strings.Contains(got[0].Message, "in its work directory") {
+	if len(got) != 1 || got[0].Code != "log_not_kept" || !strings.Contains(got[0].Message, says) || !strings.Contains(got[0].Message, "in its work directory, for up to seven days.") {
 		t.Errorf("the problems of the Flight: %+v", got)
 	}
 	if sent == "" {
 		return
 	}
-	want := sent + "\n[the rest of the log was not kept: " + says + "; the Station that ran the step has all of it in its work directory, for seven days]\n"
+	want := sent + "\n[the rest of the log was not kept: " + says + "; the Station that ran the step has all of it in its work directory, for up to seven days]\n"
 	if step.LogBytes != int64(len(want)) {
 		t.Errorf("the log has %d bytes, want %d", step.LogBytes, len(want))
 	}

@@ -57,7 +57,7 @@ func cutNoteOf(a pipelinesdb.PipelinesStepAttempt) string {
 	if a.LogCutCause == nil {
 		return lostNote
 	}
-	return "\n[the rest of the log was not kept: " + refusedBecause(*a.LogCutCause) + "; the Station that ran the step has all of it in its work directory, for seven days]\n"
+	return "\n[the rest of the log was not kept: " + refusedBecause(*a.LogCutCause) + "; the Station that ran the step has all of it in its work directory, for up to seven days]\n"
 }
 
 // cutLog is a log that the server ended: what was received, and then the note.
