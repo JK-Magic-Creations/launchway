@@ -142,6 +142,7 @@ const guideItems = [{
     { text: "Using the command line", link: '/guide/command-line' },
     { text: "Install on Kubernetes", link: '/guide/install-on-kubernetes' },
     { text: "Using pipelines", link: '/guide/pipelines' },
+    { text: "Variables", link: '/guide/variables' },
     { text: "Using the shared library", link: '/guide/library' },
     { text: "Using Git hosting", link: '/guide/git-hosting' },
     { text: "Using the registry", link: '/guide/registry' },

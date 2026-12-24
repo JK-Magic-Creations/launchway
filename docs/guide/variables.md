@@ -1,7 +1,7 @@
 ---
 title: "Variables"
 level: how-to
-status: partial
+status: in-development
 question: "How do I give runs a value by name, for an Organization or a Project?"
 ---
 

@@ -427,6 +427,10 @@
           "title": "Using pipelines"
         },
         {
+          "slug": "guide/variables",
+          "title": "Variables"
+        },
+        {
           "slug": "guide/git-hosting",
           "title": "Using Git hosting"
         },

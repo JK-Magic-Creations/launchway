@@ -203,7 +203,7 @@ The one setting that is not a restriction is that SELinux labelling is turned of
 
 ### Each step has a network of its own
 
-The Station makes a bridge network for each step before anything of the step runs, and removes it after the step, also when the step fails or is cancelled. Only the step and its services are on it. If the runtime gives no network, the step is not run and says why. A network left by a Station that stopped mid-step is removed with its containers when the Station starts again.
+The Station makes a bridge network for each step before anything of the step runs, and removes it after the step, also when the step fails or is canceled. Only the step and its services are on it. If the runtime gives no network, the step is not run and says why. A network left by a Station that stopped mid-step is removed with its containers when the Station starts again.
 
 **What keeps steps apart.** A step cannot reach another step that is on the machine at the same time, or its services. Two things see to that:
 
