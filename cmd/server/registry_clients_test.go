@@ -4,7 +4,6 @@ package main
 
 import (
 	"context"
-	"errors"
 	"io"
 	"maps"
 	"net/http"
@@ -74,17 +73,10 @@ func (c *registryClients) archive(name string) string {
 }
 
 // docker pushes an image to one server and pulls it from the other. A docker daemon takes a certificate it cannot check only for the
-// addresses its own configuration names, so a daemon that does not name the loopback fails the test with what to set. A machine that has no docker
-// at all has nothing to ask: these tests need rootless Podman or Docker, not both.
+// addresses its own configuration names, so a daemon that does not name the loopback fails the test with what to set, and so does a machine
+// that has no docker.
 func TestRealDockerPushesAndPullsAcrossTwoServers(t *testing.T) {
-	docker, err := exec.LookPath("docker")
-	if errors.Is(err, exec.ErrNotFound) {
-		t.Log("docker is not installed on this machine: only podman is asked")
-		return
-	}
-	if err != nil {
-		t.Fatal(err)
-	}
+	docker := testlib.NeedTool(t, "docker")
 	c := newRegistryClients(t)
 	if trusted := c.run("", docker, "info", "--format", "{{json .RegistryConfig.InsecureRegistryCIDRs}}"); !strings.Contains(trusted, `"127.0.0.0/8"`) {
 		t.Fatalf(`this machine's docker daemon does not take the test's certificate from the loopback (it names %s): add "127.0.0.0/8" to "insecure-registries" in /etc/docker/daemon.json and restart the daemon`,
