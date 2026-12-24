@@ -28,20 +28,7 @@ func TestWhatAPoolIsGivenIsWhatAModuleReadsOfIt(t *testing.T) {
 	pool := fx.NewPool(t, "deployers")
 	repository := uuid.New()
 	units := worktest.Units{Module: "example", Recorder: recordtest.Memory(), Checker: wall.Checker(t, cell)}
-	read := func() (info stations.PoolInfo, present [][]string) {
-		t.Helper()
-		if err := units.Do(t.Context(), scope, true, func(ctx context.Context, u *work.Unit) (err error) {
-			var ok bool
-			if info, ok, err = fx.Units().PoolIn(ctx, u, pool); err != nil || !ok {
-				t.Fatalf("the pool: %t, %v", ok, err)
-			}
-			present, err = fx.Units().PresentIn(ctx, u, pool)
-			return err
-		}); err != nil {
-			t.Fatal(err)
-		}
-		return info, present
-	}
+	read := func() (stations.PoolInfo, [][]string) { t.Helper(); return readPool(t, units, scope, fx, pool) }
 	if info, present := read(); info.Name != "deployers" || info.Limited || len(info.Listed) != 0 || len(present) != 0 {
 		t.Errorf("a new pool: %+v with %d Stations there", info, len(present))
 	}
@@ -62,6 +49,22 @@ func TestWhatAPoolIsGivenIsWhatAModuleReadsOfIt(t *testing.T) {
 	if _, present := read(); len(present) != 1 || len(present[0]) != 1 || present[0][0] != "gpu" {
 		t.Errorf("the Stations there: %v", present)
 	}
+}
+
+// readPool reads the pool and who is there as a module does, in a unit of its own.
+func readPool(t *testing.T, units worktest.Units, scope tenancy.Scope, fx *stationsfix.Fixture, pool uuid.UUID) (info stations.PoolInfo, present [][]string) {
+	t.Helper()
+	if err := units.Do(t.Context(), scope, true, func(ctx context.Context, u *work.Unit) (err error) {
+		var ok bool
+		if info, ok, err = fx.Units().PoolIn(ctx, u, pool); err != nil || !ok {
+			t.Fatalf("the pool: %t, %v", ok, err)
+		}
+		present, err = fx.Units().PresentIn(ctx, u, pool)
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+	return info, present
 }
 
 // TryClaim says whether there was an item, and gives the item with its fence when there was.

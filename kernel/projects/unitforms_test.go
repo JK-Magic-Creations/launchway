@@ -18,10 +18,26 @@ import (
 	"github.com/jk-magic-creations/launchway-kernel/kernel/work"
 )
 
-// What a module does in its unit of work with a resource that follows another, and with who may read it: a follower goes where its
-// leader is, what the module holds of its readers is carried to the register, an Organization that had public resources keeps them
-// public, and the module finds the places of its own kind and no others.
-func TestAModulesUnitFormsKeepFollowersReadersAndPlaces(t *testing.T) {
+// formsWorld is an Organization with the units of the ping and pong modules, and two things of ping's in a folder: a leader and
+// one that follows it. Pong has a ball in the default Project.
+type formsWorld struct {
+	t                *testing.T
+	ctx              context.Context
+	scope            tenancy.Scope
+	x                *projects.Units
+	ping             worktest.Units
+	leader, follower uuid.UUID
+}
+
+func (w *formsWorld) do(units worktest.Units, fn func(ctx context.Context, u *work.Unit) error) {
+	w.t.Helper()
+	if err := units.Do(w.ctx, w.scope, false, fn); err != nil {
+		w.t.Fatal(err)
+	}
+}
+
+func newFormsWorld(t *testing.T) *formsWorld {
+	t.Helper()
 	cell := wall.NewCell(t)
 	mem := recordtest.Memory(entry.WithClock(clock.NewFake(start())))
 	if err := projects.DeclareKinds(mem.Registry()); err != nil {
@@ -33,70 +49,70 @@ func TestAModulesUnitFormsKeepFollowersReadersAndPlaces(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	scope := wall.NewOrganization(t, cell, "projects-forms")
-	ctx := actortest.User(context.Background(), person, uuid.New())
-	ping := worktest.Units{Module: pingModule, Recorder: mem, Checker: wall.Checker(t, cell)}
-	pong := worktest.Units{Module: otherModule, Recorder: mem, Checker: ping.Checker}
-	x := svc.Units()
-	do := func(units worktest.Units, fn func(ctx context.Context, u *work.Unit) error) {
-		t.Helper()
-		if err := units.Do(ctx, scope, false, fn); err != nil {
-			t.Fatal(err)
-		}
-	}
+	w := &formsWorld{t: t, scope: wall.NewOrganization(t, cell, "projects-forms"), ctx: actortest.User(context.Background(), person, uuid.New()),
+		x: svc.Units(), ping: worktest.Units{Module: pingModule, Recorder: mem, Checker: wall.Checker(t, cell)}, leader: uuid.New(), follower: uuid.New()}
 	var folder projects.Project
-	if err := mem.InOrg(ctx, scope, tenancy.Options{}, func(ctx context.Context, tx tenancy.Tx) (err error) {
-		folder, err = svc.Create(ctx, tx, scope, uuid.Nil, "folder")
-		return err
+	if err := mem.InOrg(w.ctx, w.scope, tenancy.Options{}, func(ctx context.Context, tx tenancy.Tx) (cerr error) {
+		folder, cerr = svc.Create(ctx, tx, w.scope, uuid.Nil, "folder")
+		return cerr
 	}); err != nil {
 		t.Fatal(err)
 	}
-	home := projects.DefaultID(scope.Organization().ID())
-	leader, follower, ball := uuid.New(), uuid.New(), uuid.New()
-	do(ping, func(ctx context.Context, u *work.Unit) error {
-		if _, err := x.PlaceIn(ctx, u, thing, leader, folder.ID, projects.VisibilityPrivate); err != nil {
+	w.do(w.ping, func(ctx context.Context, u *work.Unit) error {
+		if _, err := w.x.PlaceIn(ctx, u, thing, w.leader, folder.ID, projects.VisibilityPrivate); err != nil {
 			return err
 		}
-		r, err := x.PlaceFollowingIn(ctx, u, thing, follower, projects.Placement{Follows: leader, Visibility: projects.VisibilityPrivate})
+		r, err := w.x.PlaceFollowingIn(ctx, u, thing, w.follower, projects.Placement{Follows: w.leader, Visibility: projects.VisibilityPrivate})
 		if err == nil && r.Project != folder.ID {
 			t.Errorf("a follower with no Project of its own is in %v, not its leader's", r.Project)
 		}
 		return err
 	})
-	do(pong, func(ctx context.Context, u *work.Unit) error {
-		_, err := x.PlaceIn(ctx, u, other, ball, home, projects.VisibilityPrivate)
+	pong := worktest.Units{Module: otherModule, Recorder: mem, Checker: w.ping.Checker}
+	w.do(pong, func(ctx context.Context, u *work.Unit) error {
+		_, err := w.x.PlaceIn(ctx, u, other, uuid.New(), projects.DefaultID(w.scope.Organization().ID()), projects.VisibilityPrivate)
 		return err
 	})
-	do(ping, func(ctx context.Context, u *work.Unit) error {
-		allowed, err := x.AllowsPublicIn(ctx, u)
-		if err != nil || allowed {
+	return w
+}
+
+// What the module holds of a resource's readers is carried to the register, and an Organization that had public resources keeps
+// them public.
+func TestAModulesUnitCarriesWhoMayReadItsResources(t *testing.T) {
+	w := newFormsWorld(t)
+	w.do(w.ping, func(ctx context.Context, u *work.Unit) error {
+		if allowed, err := w.x.AllowsPublicIn(ctx, u); err != nil || allowed {
 			t.Errorf("an Organization that said nothing allows public: %t %v", allowed, err)
 		}
-		if err := x.CarryIn(ctx, u, thing, leader, projects.Listing{Visibility: projects.VisibilityPublic, Hidden: true}); err != nil {
+		if err := w.x.CarryIn(ctx, u, thing, w.leader, projects.Listing{Visibility: projects.VisibilityPublic, Hidden: true}); err != nil {
 			return err
 		}
-		if err := x.CarryPublicIn(ctx, u, 1); err != nil {
+		if err := w.x.CarryPublicIn(ctx, u, 1); err != nil {
 			return err
 		}
-		// The follower is told to follow nothing: it stays where it is. (The unit records the changes above with it.)
-		if err := x.FollowIn(ctx, u, thing, follower, uuid.Nil); err != nil {
-			return err
-		}
-		if allowed, err = x.AllowsPublicIn(ctx, u); err != nil || !allowed {
+		if allowed, err := w.x.AllowsPublicIn(ctx, u); err != nil || !allowed {
 			t.Errorf("after the upgrade found a public one: %t %v", allowed, err)
 		}
-		held, err := x.ListingsIn(ctx, u, []uuid.UUID{leader, follower, uuid.New()})
-		want := map[uuid.UUID]projects.Listing{leader: {Visibility: projects.VisibilityPublic, Hidden: true}, follower: {Visibility: projects.VisibilityPrivate}}
-		if err != nil || len(held) != 2 || held[leader] != want[leader] || held[follower] != want[follower] {
+		// The follower is told to follow nothing: it stays where it is. (The unit records the changes above with it.)
+		if err := w.x.FollowIn(ctx, u, thing, w.follower, uuid.Nil); err != nil {
+			return err
+		}
+		held, err := w.x.ListingsIn(ctx, u, []uuid.UUID{w.leader, w.follower, uuid.New()})
+		if err != nil || len(held) != 2 || held[w.leader] != (projects.Listing{Visibility: projects.VisibilityPublic, Hidden: true}) ||
+			held[w.follower] != (projects.Listing{Visibility: projects.VisibilityPrivate}) {
 			t.Errorf("listings: %+v %v", held, err)
 		}
 		return nil
 	})
+}
 
+// The module finds the places of its own kind, a page at a time, and no other module's.
+func TestAModulesUnitFindsThePlacesOfItsOwnKind(t *testing.T) {
+	w := newFormsWorld(t)
 	var found []uuid.UUID
-	do(ping, func(ctx context.Context, u *work.Unit) error {
+	w.do(w.ping, func(ctx context.Context, u *work.Unit) error {
 		for after, more := uuid.Nil, true; more; {
-			ids, next, again, err := x.PlacedIn(ctx, u, thing, after, 1)
+			ids, next, again, err := w.x.PlacedIn(ctx, u, thing, after, 1)
 			if err != nil {
 				return err
 			}
@@ -104,9 +120,10 @@ func TestAModulesUnitFormsKeepFollowersReadersAndPlaces(t *testing.T) {
 		}
 		return nil
 	})
-	slices.SortFunc(found, func(a, b uuid.UUID) int { return slices.Compare(a[:], b[:]) })
-	want := []uuid.UUID{leader, follower}
-	slices.SortFunc(want, func(a, b uuid.UUID) int { return slices.Compare(a[:], b[:]) })
+	byID := func(a, b uuid.UUID) int { return slices.Compare(a[:], b[:]) }
+	want := []uuid.UUID{w.leader, w.follower}
+	slices.SortFunc(found, byID)
+	slices.SortFunc(want, byID)
 	if !slices.Equal(found, want) {
 		t.Errorf("the places of the module's kind: %v, want %v", found, want)
 	}

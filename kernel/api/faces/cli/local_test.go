@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"net/http"
+	"slices"
 	"strings"
 	"testing"
 
@@ -28,9 +29,7 @@ func TestALocalCommandCallsItsAreaAsThePersonSignedIn(t *testing.T) {
 	f, w := newFake(t), newWorld(t)
 	w.login(f)
 	code, out, errOut := localRun(w, func(ctx context.Context, s *cli.Session, args []string) int {
-		if s.Server() != f.srv.URL || s.Organization() != "acme" || s.Token() != f.token || len(args) != 1 || args[0] != "billing" {
-			t.Errorf("the session: %q %q, args %v", s.Server(), s.Organization(), args)
-		}
+		wantSession(t, s, f, args)
 		s.Log().Info("bringing over", "name", args[0])
 		listed, err := s.Call(ctx, "list-repositories", faces.Input{})
 		if err != nil || listed.Status != http.StatusOK || !strings.Contains(string(listed.Body), "payments") {
@@ -53,11 +52,21 @@ func TestALocalCommandCallsItsAreaAsThePersonSignedIn(t *testing.T) {
 	}
 }
 
+// wantSession holds the session to the server, the Organization, the token and the command's arguments.
+func wantSession(t *testing.T, s *cli.Session, f *fake, args []string) {
+	t.Helper()
+	if s.Server() != f.srv.URL || s.Organization() != "acme" || s.Token() != f.token || !slices.Equal(args, []string{"billing"}) {
+		t.Errorf("the session: %q %q, args %v", s.Server(), s.Organization(), args)
+	}
+}
+
 // What the server refuses is said as every command says it, and ends the command with the code of a refusal.
 func TestALocalCommandSaysWhyTheServerRefused(t *testing.T) {
 	f, w := newFake(t), newWorld(t)
 	w.login(f)
-	f.answer = func(rw http.ResponseWriter, _ *http.Request) { f.problem(rw, http.StatusForbidden, "forbidden", "Not allowed") }
+	f.answer = func(rw http.ResponseWriter, _ *http.Request) {
+		f.problem(rw, http.StatusForbidden, "forbidden", "Not allowed")
+	}
 	code, out, errOut := localRun(w, func(ctx context.Context, s *cli.Session, _ []string) int {
 		a, err := s.Call(ctx, "list-repositories", faces.Input{})
 		if err != nil {

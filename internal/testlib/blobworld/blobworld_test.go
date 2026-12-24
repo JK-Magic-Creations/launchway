@@ -46,7 +46,16 @@ func TestAModuleStartedInTheWorldKeepsBytesAndAnOrganizationCanBeDeleted(t *test
 		t.Fatalf("the world's clock says %v (asked for %v), the change to the configuration saw the store %q", world.Clock.Now(), now, stores)
 	}
 	scope := world.Organization(t, "acme")
+	keepAndReadBack(t, doorOf(t, world, caller), "bytes a module keeps")
+	deleteToTheEnd(t, world, scope.Organization().ID())
+}
 
+// request asks the module's door and answers what it said.
+type request func(method, path string, headers map[string]string, body string) *httptest.ResponseRecorder
+
+// doorOf is the module's door as the server makes it, asked by the caller.
+func doorOf(t *testing.T, world *blobworld.World, caller writer) request {
+	t.Helper()
 	doors := world.Started.Protocols()
 	if len(doors) != 1 {
 		t.Fatalf("%d doors", len(doors))
@@ -56,7 +65,7 @@ func TestAModuleStartedInTheWorldKeepsBytesAndAnOrganizationCanBeDeleted(t *test
 	if err != nil {
 		t.Fatal(err)
 	}
-	do := func(method, path string, headers map[string]string, body string) *httptest.ResponseRecorder {
+	return func(method, path string, headers map[string]string, body string) *httptest.ResponseRecorder {
 		req := httptest.NewRequestWithContext(t.Context(), method, "https://registry.example.com"+path, strings.NewReader(body))
 		req.Header.Set("Authorization", "Bearer x")
 		for k, v := range headers {
@@ -66,12 +75,16 @@ func TestAModuleStartedInTheWorldKeepsBytesAndAnOrganizationCanBeDeleted(t *test
 		door.ServeHTTP(res, req)
 		return res
 	}
+}
+
+// keepAndReadBack uploads the data through the door and reads it back.
+func keepAndReadBack(t *testing.T, do request, data string) {
+	t.Helper()
 	begun := do(http.MethodPost, "/v2/acme/uploads", nil, "")
 	path, lease := begun.Header().Get("Location"), begun.Header().Get(examplemodule.HeaderLease)
 	if begun.Code != http.StatusAccepted || path == "" {
 		t.Fatalf("start an upload: %d %q", begun.Code, begun.Body.String())
 	}
-	const data = "bytes a module keeps"
 	if res := do(http.MethodPatch, path, map[string]string{examplemodule.HeaderLease: lease, examplemodule.HeaderOffset: "0"}, data); res.Code != http.StatusAccepted {
 		t.Fatalf("send the bytes: %d %q", res.Code, res.Body.String())
 	}
@@ -83,9 +96,12 @@ func TestAModuleStartedInTheWorldKeepsBytesAndAnOrganizationCanBeDeleted(t *test
 	if res := do(http.MethodGet, path+"/content", nil, ""); res.Code != http.StatusOK || res.Body.String() != data {
 		t.Fatalf("read back: %d %q", res.Code, res.Body.String())
 	}
+}
 
+// deleteToTheEnd deletes the Organization and sweeps it until there is nothing left, past the wait before stored bytes are erased.
+func deleteToTheEnd(t *testing.T, world *blobworld.World, id uuid.UUID) {
+	t.Helper()
 	op := actortest.Operator(t.Context(), uuid.New(), uuid.New())
-	id := scope.Organization().ID()
 	if _, err := world.Cell.BeginDeletion(op, id); err != nil {
 		t.Fatal(err)
 	}

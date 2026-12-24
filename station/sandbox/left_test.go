@@ -13,6 +13,9 @@ import (
 	"github.com/jk-magic-creations/launchway-kernel/station/sandbox"
 )
 
+// reopened is the mode that gives a directory of a test back to its owner, so that it can be removed.
+var reopened = fs.ModeDir | 0o700
+
 // Left is what decides whether a workspace has to be given back before the program that made it removes it.
 func TestLeftFindsWhatOwnIsFor(t *testing.T) {
 	file := func(t *testing.T, dir string, mode fs.FileMode) {
@@ -45,7 +48,7 @@ func TestLeftFindsWhatOwnIsFor(t *testing.T) {
 				t.Fatal(err)
 			}
 			t.Cleanup(func() {
-				if err := os.Chmod(closed, 0o700); err != nil {
+				if err := os.Chmod(closed, reopened); err != nil {
 					t.Error(err)
 				}
 			})
@@ -75,7 +78,7 @@ func TestOwnSaysWhatItCouldNotDo(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() {
-		if err := os.Chmod(closed, 0o700); err != nil {
+		if err := os.Chmod(closed, reopened); err != nil {
 			t.Error(err)
 		}
 	})
