@@ -48,7 +48,7 @@ func TestTheHelpersQueueRunsAJobThatWasEnqueued(t *testing.T) {
 		t.Fatal(err)
 	}
 	queue, start := moduletest.Queue(t, moduletest.QueueParts{Cell: cell, Registry: reg, Clock: clk, Crypt: keys, Recorder: rec, Units: wall.Checker(t, cell)})
-	if err := tenancy.InOrg(t.Context(), scope, tenancy.Options{}, func(ctx context.Context, tx tenancy.Tx) error {
+	if err := wall.InOrg(t.Context(), scope, tenancy.Options{}, func(ctx context.Context, tx tenancy.Tx) error {
 		_, err := queue.Enqueue(ctx, tx, scope, kind, "hello")
 		return err
 	}); err != nil {

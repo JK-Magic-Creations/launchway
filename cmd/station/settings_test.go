@@ -12,6 +12,7 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/jk-magic-creations/launchway-kernel/internal/testlib"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/awsauth"
@@ -20,6 +21,9 @@ import (
 	"github.com/jk-magic-creations/launchway-kernel/station/client"
 	"github.com/jk-magic-creations/launchway-kernel/station/sandbox"
 )
+
+// testClock is a clock that stands still, for what only needs to be handed one.
+func testClock() clock.Clock { return clock.NewFake(time.Unix(1_800_000_000, 0)) }
 
 // The two commands a container of the Station's own image runs answer what the user map of the process says, and refuse a use that
 // names no user.
@@ -30,7 +34,7 @@ func TestTheSandboxCommandsRefuseWhatTheyCannotVouchFor(t *testing.T) {
 	}
 	vouched := sandbox.CheckUIDMap(string(text), os.Getuid()) == nil
 	var said bytes.Buffer
-	code := run([]string{"sandbox-map", strconv.Itoa(os.Getuid())}, strings.NewReader(""), io.Discard, &said, clock.Real())
+	code := run([]string{"sandbox-map", strconv.Itoa(os.Getuid())}, strings.NewReader(""), io.Discard, &said, testClock())
 	if (code == exitOK) != vouched || !vouched && !strings.Contains(said.String(), "launchway-sandbox") {
 		t.Errorf("sandbox-map ended with %d, said %q", code, said.String())
 	}
@@ -44,7 +48,7 @@ func TestTheSandboxCommandsRefuseWhatTheyCannotVouchFor(t *testing.T) {
 		"own of the world": {"sandbox-own", "-1"},
 	} {
 		said.Reset()
-		if code := run(args, strings.NewReader(""), io.Discard, &said, clock.Real()); code == exitOK || said.Len() == 0 {
+		if code := run(args, strings.NewReader(""), io.Discard, &said, testClock()); code == exitOK || said.Len() == 0 {
 			t.Errorf("%s: ended with %d, said %q", name, code, said.String())
 		}
 	}
@@ -76,7 +80,7 @@ func TestTheRoleOfAStationComesFromWhatAWSHandsIt(t *testing.T) {
 		t.Setenv(name, "")
 	}
 	var log bytes.Buffer
-	role := awsRole(t.Context(), slog.New(slog.NewTextHandler(&log, nil)), clock.Real())
+	role := awsRole(t.Context(), slog.New(slog.NewTextHandler(&log, nil)), testClock())
 	if credentials, err := role(false); !errors.Is(err, awsauth.ErrConfig) || credentials != nil {
 		t.Errorf("with nothing from AWS: %v", err)
 	}
@@ -88,11 +92,11 @@ func TestTheRoleOfAStationComesFromWhatAWSHandsIt(t *testing.T) {
 
 // Mirror pushes are turned on only with a git program that runs and a directory to work in.
 func TestMirrorPushesNeedAGitThatRuns(t *testing.T) {
-	server, err := client.New(client.Config{Server: "https://launchway.example.test", Organization: "acme", Clock: clock.Real()})
+	server, err := client.New(client.Config{Server: "https://launchway.example.test", Organization: "acme", Clock: testClock()})
 	if err != nil {
 		t.Fatal(err)
 	}
-	a, err := agent.New(agent.Config{Server: server, Clock: clock.Real(), Slots: 1})
+	a, err := agent.New(agent.Config{Server: server, Clock: testClock(), Slots: 1})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -130,7 +134,7 @@ func TestARefusalNamesItsFlag(t *testing.T) {
 	if why := (flightFlags{}).strictWhy(); why != "" {
 		t.Errorf("a Station that allows installs: %q", why)
 	}
-	_, err := flightFlags{executor: "container", memoryMiB: 1}.executorFor("station", slog.New(slog.DiscardHandler), clock.Real())
+	_, err := flightFlags{executor: "container", memoryMiB: 1}.executorFor("station", slog.New(slog.DiscardHandler), testClock())
 	var refused flagError
 	if !errors.As(err, &refused) || refused.flag != "--step-memory-mib" || !strings.Contains(logged(err), "--step-memory-mib is at least 6") {
 		t.Errorf("a step too small: %v", err)

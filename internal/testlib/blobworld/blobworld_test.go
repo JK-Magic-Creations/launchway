@@ -16,10 +16,10 @@ import (
 	"github.com/jk-magic-creations/launchway-kernel/internal/testlib/actortest"
 	"github.com/jk-magic-creations/launchway-kernel/internal/testlib/blobworld"
 	"github.com/jk-magic-creations/launchway-kernel/internal/testlib/examplemodule"
+	"github.com/jk-magic-creations/launchway-kernel/internal/testlib/wall"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/api"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/blob"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/records/entry"
-	"github.com/jk-magic-creations/launchway-kernel/kernel/tenancy/admin"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/work"
 )
 
@@ -37,7 +37,7 @@ func (writer) AuthorizeIn(context.Context, *work.Unit, api.AuthzRequest) error {
 // A module that keeps bytes is started on a cell that keeps them: what a caller sends through the module's door is stored and reads
 // back, the world's clock stands at the time asked for, the caller's change to the configuration of blob storage is made, and the
 // deletion of an Organization goes through blob storage's part in it to its end.
-func TestAModuleStartedInTheWorldKeepsBytesAndAnOrganizationCanBeDeleted(t *testing.T) {
+func TestAModuleStartedInTheWorldKeepsBytesAndItsOrganizationCanBeDeleted(t *testing.T) {
 	now := time.Now()
 	caller := writer{uuid.New()}
 	var stores string
@@ -61,7 +61,9 @@ func doorOf(t *testing.T, world *blobworld.World, caller writer) request {
 		t.Fatalf("%d doors", len(doors))
 	}
 	door, err := api.NewProtocol(api.ProtocolConfig{Module: doors[0].Module, ProtocolDecl: doors[0].Decl, Organizations: api.CellOrganizations(world.Cell),
-		Authenticator: caller, Authorizer: caller, Recorder: world.Recorder, Units: world.Units, Clock: world.Clock, Reserved: admin.CannotBeSlug})
+		Authenticator: caller, Authorizer: caller, Recorder: world.Recorder, Units: world.Units, Clock: world.Clock,
+		// The door's prefix is a word no Organization can hold, which the server is asked of tenancy.
+		Reserved: func(string) bool { return true }})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -106,11 +108,11 @@ func deleteToTheEnd(t *testing.T, world *blobworld.World, id uuid.UUID) {
 		t.Fatal(err)
 	}
 	for range 20 {
-		res, err := world.Cell.Sweep(op, id, admin.SweepOptions{})
+		done, err := wall.SweepBatches(op, world.Cell, id, 0)
 		if err != nil {
 			t.Fatal(err)
 		}
-		if res.Done {
+		if done {
 			return
 		}
 		world.Clock.Advance(world.Blobs.ErasureFence())
