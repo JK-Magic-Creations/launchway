@@ -143,5 +143,5 @@ func TestTheHistoryOfAVariableIsOfItsValuesAndBounded(t *testing.T) {
 		t.Errorf("after 106 values: %d changes, want 100", got)
 	}
 	set("us", "a\x00b", 422)
-	set("us", "AKIA" + "ABCDEFGHIJKLMNOP", 422)
+	set("us", "AKIA"+"ABCDEFGHIJKLMNOP", 422)
 }
