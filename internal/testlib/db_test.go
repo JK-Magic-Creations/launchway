@@ -21,7 +21,7 @@ import (
 	"github.com/jk-magic-creations/launchway-kernel/kernel/data"
 )
 
-//go:embed testdata/app_ddl_*.sql testdata/owner_guard_*.sql testdata/read_write.sql testdata/backup_*.sql
+//go:embed testdata/app_ddl_*.sql testdata/owner_guard_*.sql testdata/read_write.sql testdata/backup_*.sql testdata/upgrade_*.sql testdata/fill_*.sql
 var scripts embed.FS
 
 // sqlState is the PostgreSQL error code of an error, or "".
